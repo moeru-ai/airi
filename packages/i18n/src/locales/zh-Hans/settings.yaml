@@ -1587,6 +1587,7 @@ pages:
             title: 这台设备上的步骤
             description: 不随配方分享。
             empty: 首次运行时由角色编写。
+            outdated: 已失效，下次运行时由角色重写。
             delete: 删除
             delete_confirm: 再次点击删除
           cards: 卡片

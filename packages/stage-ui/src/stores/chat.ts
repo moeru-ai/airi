@@ -79,7 +79,7 @@ import { useAuthStore } from './auth'
 import { useCharacterRuntimeConfig } from './character/runtime-config'
 import { backgroundTaskNoticeText, backgroundTaskSource } from './chat/background-task-notice'
 import { cardNoticeSource, cardPlaceKey, useCardRuntimeStore } from './chat/card-runtime'
-import { useCardStepDescription } from './chat/card-step-description'
+import { useCardStepReader } from './chat/card-step-reader'
 import { createCompactPriority } from './chat/compact-priority'
 import { createMinecraftContext, createRuntimePromptContext, createUserAccountContext } from './chat/context-providers'
 import { useChatContextStore } from './chat/context-store'
@@ -348,7 +348,7 @@ export const useChatStore = defineStore('chat', () => {
   // The runtime of the recipe cards runs in the context of the chat turns, so its synced actions must exist there too.
   // A report of a card reaches its conversation as a notice, and the character answers it or stays quiet.
   const cardRuntime = useCardRuntimeStore()
-  const { describe: describeCardStep } = useCardStepDescription()
+  const cardStepReader = useCardStepReader()
   const recipeStorage = useRecipeStorageStore()
   cardRuntime.onReport(report => void notifyConversation(report.sessionId, { source: cardNoticeSource(report.recipe), text: report.text, sentByCard: { source: cardNoticeSource(report.recipe), recipeId: report.recipeId } }, { waitForCompletion: false }))
 
@@ -938,7 +938,7 @@ export const useChatStore = defineStore('chat', () => {
       // A step of a card script waits for its answer in the conversation of its card, so the tool comes with the cards.
       // Only the desktop app has the tools that such a step calls.
       ...isStageTamagotchi() && usable.some(recipe => recipe.module && recipe.cards?.length)
-        ? await createCardStepTool({ stepOf: id => cardRuntime.stepOf(id), answer: (id, answer) => cardRuntime.answerStep(id, answer), describe: describeCardStep })
+        ? await createCardStepTool({ stepOf: id => cardRuntime.stepOf(id), answer: (id, answer) => cardRuntime.answerStep(id, answer), trialRunOf: (id, signal) => cardRuntime.trialRunOf(id, signal), settleTrial: (id, verdict) => cardRuntime.settleTrial(id, verdict), rejectCode: (recipeId, step, problem) => cardRuntime.rejectCode(recipeId, step, problem), ...cardStepReader })
         : [],
       ...await createRecipeTools(usable, recipes.scriptOf, id => recipes.usable.find(recipe => recipe.id === id), async (recipe, script) => storedFor(script, await recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID))),
       // Only cards set timers, so the timers of every conversation come with the cards of usable recipes. The context
@@ -980,6 +980,7 @@ export const useChatStore = defineStore('chat', () => {
         ? await createProposeRecipeTool({
             turnId,
             scripts: isStageTamagotchi(),
+            tiesOf: (sentences, signal) => cardStepReader.tiesOf(sentences, sessionId, signal),
             recipes: () => recipes.recipes,
             blockOf: recipe => recipes.blocked.get(recipe.id),
             blockOfVersion: recipes.blockOfVersion,
@@ -2386,7 +2387,7 @@ export const useChatStore = defineStore('chat', () => {
    * press of the owner. Resolves to the receipt of the message, or to undefined when the recipe exports no `start`, so
    * the message goes to the character. A cancel before the message is stored rejects.
    */
-  async function startCard({ sessionId, messageId, text, recipeId }: ChatSubmitPayload, command: NonNullable<ReturnType<typeof commandOf>>) {
+  async function startCard({ sessionId, messageId, text, recipeId, replyToMessageId }: ChatSubmitPayload, command: NonNullable<ReturnType<typeof commandOf>>) {
     const key = JSON.stringify([sessionId, messageId])
     const abort = new AbortController()
     cardStarts.set(key, { sessionId, abort })
@@ -2401,7 +2402,7 @@ export const useChatStore = defineStore('chat', () => {
       // A reply that runs is stored at its end, so the card waits for it, as the next message of the owner does.
       await waitWithSignal(until(() => activeTurns.value.some(turn => turn.sessionId === sessionId)).toBe(false), abort.signal)
       abort.signal.throwIfAborted()
-      await chatSession.storeMessage(sessionId, { id: messageId, role: 'user', content: text, createdAt: Date.now(), commandRecipeId: recipe.id })
+      await chatSession.storeMessage(sessionId, { id: messageId, role: 'user', content: text, createdAt: Date.now(), commandRecipeId: recipe.id, ...(replyToMessageId ? { replyToMessageId } : {}) })
       const place = { sessionId, messageId: nanoid(), partId: nanoid(), kind: recipeCardKind(recipe.id, start.card) }
       await chatSession.storeMessage(sessionId, {
         id: place.messageId,

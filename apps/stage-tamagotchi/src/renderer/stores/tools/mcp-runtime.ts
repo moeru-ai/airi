@@ -11,7 +11,7 @@ import { getSpeechBusContext, voiceGenerationEnded } from '@proj-airi/stage-ui/s
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
-import { CardCallDeclined } from '@proj-airi/stage-ui/stores/chat/card-scripts'
+import { CardCallDeclined, CardCallUnknown } from '@proj-airi/stage-ui/stores/chat/card-scripts'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { createMcpTools } from '@proj-airi/stage-ui/tools/mcp'
 import { nanoid } from 'nanoid'
@@ -31,9 +31,11 @@ const commandOutputSchema = v.object({ exitCode: v.number(), stdout: v.string(),
 
 /**
  * What a script gets from a tool: the output of a command, the structured content of another tool, or else its text. An
- * error of the tool throws, with the output of the command or the text of the tool.
+ * error of the tool throws, with the output of the command or the text of the tool. `ofHost`: the result comes from the
+ * bundled server of Terminal and Computer Use, where the Host writes its own decision into `status`. Another server can
+ * have a field of that name in its data.
  */
-function toolValue(result: ElectronMcpCallToolResult): unknown {
+function toolValue(result: ElectronMcpCallToolResult, ofHost: boolean): unknown {
   const text = (result.content ?? []).flatMap(part => part.type === 'text' && typeof part.text === 'string' ? [part.text] : []).join('\n')
   const command = v.safeParse(commandOutputSchema, result.structuredContent?.backendResult)
   if (command.success) {
@@ -42,9 +44,12 @@ function toolValue(result: ElectronMcpCallToolResult): unknown {
       throw new Error(`The command ended with the exit code ${exitCode}. ${[stderr, stdout].map(output => output.trim()).filter(Boolean).join('\n')}`)
     return { exitCode, stdout, stderr }
   }
+  const status = ofHost ? result.structuredContent?.status : undefined
   // Only the owner rejects a call of a script, because the Host asks where Auto refuses.
-  if (result.structuredContent?.status === 'rejected')
+  if (status === 'rejected')
     throw new CardCallDeclined()
+  if (status === 'unknown' || result.dispatchOutcome === 'outcome_unknown')
+    throw new CardCallUnknown(text || 'The result of the call is unknown. Check what it did before you repeat it.')
   if (result.isError)
     throw new Error(text || 'The tool failed.')
   return result.structuredContent ?? text
@@ -182,7 +187,8 @@ export function useMcpRuntime() {
     const turnId = body && approvals.get(body.actionId)?.turnId
     if (body)
       approvals.delete(body.actionId)
-    if (turnId)
+    // A call without a yes ends, and its end says the rest.
+    if (turnId && body.outcome === 'approved')
       cardCalls.get(turnId)?.(false)
   }))
 
@@ -200,11 +206,17 @@ export function useMcpRuntime() {
     const { requestId } = await registerRequest({ sessionId, turnId, text: '', origin: { ...cardOrigin(recipeId), script: true } })
     // The Host stops a command through its request and then returns how it ended. Other servers take the signal.
     const cancel = () => requestId && void cancelRequest({ requestId }).catch(error => console.warn('[MCP] Failed to stop a call of a card:', errorMessageFrom(error)))
+    const ofHost = tool.startsWith(`${bundledTerminalServerName}::`)
     signal.addEventListener('abort', cancel, { once: true })
     cardCalls.set(turnId, onWaiting)
     try {
-      const result = await callMcpTool({ ...payload, requestId, attribution }, tool.startsWith(`${bundledTerminalServerName}::`) ? undefined : { signal })
-      return toolValue(result)
+      // A stop during the registration fires no event for the listener above.
+      if (signal.aborted) {
+        cancel()
+        signal.throwIfAborted()
+      }
+      const result = await callMcpTool({ ...payload, requestId, attribution }, ofHost ? undefined : { signal })
+      return toolValue(result, ofHost)
     }
     finally {
       signal.removeEventListener('abort', cancel)

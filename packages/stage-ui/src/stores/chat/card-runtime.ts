@@ -5,7 +5,7 @@ import type { CardApplied, CardDispatchOptions, CardDispatchResult, CardEventOri
 import type { CardEvent, CardRunning } from '../../libs/bubble-cards/script'
 import type { ChatSlicesPart } from '../../types/chat'
 import type { Recipe } from '../recipes'
-import type { CardDevice, CardStepAnswer, CardStepRequest } from './card-scripts'
+import type { CardDevice, CardStepAnswer, CardStepRequest, CardTrialRun, CardTrialVerdict } from './card-scripts'
 
 import { errorMessageFrom } from '@moeru/std'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
@@ -34,6 +34,7 @@ import { CardTimerOwner } from './card-timer-owner'
 import { useChatSessionStore } from './session-store'
 
 export type { CardPlace }
+export { fitsStep } from '../../database/repos/recipe-locals.repo'
 export type { RecipeLocal } from '../../database/repos/recipe-locals.repo'
 export { cardPlaceKey }
 
@@ -191,6 +192,8 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   const held = ref<Record<string, CardHeldUse>>({})
   /** The scripts that each part runs now, by the key of its place. Only the context of the runtimes writes it. */
   const running = ref<Record<string, CardRunning>>({})
+  /** How the code on trial ended, by the id of its step. Only the context of the runtimes writes it. */
+  const trials = ref<Record<string, CardTrialRun>>({})
   /** How often the steps of this device changed since the start, so an open page of a recipe reads them again. */
   const stepsChanged = ref(0)
   /** The timers of the profile and the next times that wait, for the lists. Only the context of the runtimes writes it. */
@@ -215,6 +218,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     tell: (request, text) => reportListeners.forEach(listener => listener({ sessionId: request.sessionId, recipe: request.recipe, recipeId: request.recipeId, text })),
     storeCall: (place, call) => void sessions.storePartCalls(place.sessionId, place.messageId, place.partId, [call]).catch(error => console.warn('[cards] The record of a call did not save:', error)),
     hasTurn: sessionId => hasTurn(sessionId),
+    tried: (id, run) => trials.value = { ...trials.value, [id]: run },
     declined: (place, script) => runtimes.get(cardPlaceKey(place))?.runtime.stopScript(script, 'owner'),
     waitingChanged: (place, script, waits) => runtimes.get(cardPlaceKey(place))?.runtime.setWaiting(script, waits),
   })
@@ -838,10 +842,30 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     return toRaw(scripts.stepOf(id))
   }
 
+  /**
+   * How the code on trial for the step `id` ended, once it did. A run can take minutes, so every window reads it from the
+   * state of the store. Undefined when `signal` aborts first.
+   */
+  async function trialRunOf(id: string, signal: AbortSignal) {
+    const { promise, resolve } = Promise.withResolvers<CardTrialRun | undefined>()
+    signal.addEventListener('abort', () => resolve(undefined), { once: true })
+    const stop = watch(() => trials.value[id], run => run && resolve(toRaw(run)), { immediate: true })
+    return promise.finally(stop)
+  }
+
+  /** Ends the trial of the code for a step. See `CardScripts.settleTrial`. */
+  async function settleTrial(id: string, verdict: CardTrialVerdict) {
+    await scripts.settleTrial(id, verdict)
+    const { [id]: _run, ...others } = trials.value
+    trials.value = others
+    if (verdict === 'kept')
+      stepsChanged.value++
+  }
+
   /** Answers a step. See `CardScripts.answerStep`. */
   async function answerStep(id: string, answer: CardStepAnswer) {
     const result = await scripts.answerStep(id, answer)
-    if ('code' in answer)
+    if (result === 'untried')
       stepsChanged.value++
     return result
   }
@@ -849,6 +873,16 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   /** The steps of a recipe with the code that this device keeps for them. */
   function stepsOf(recipeId: string) {
     return recipeLocalsRepo.list(recipeId)
+  }
+
+  /** Takes the code of a step out of use. The character gets it back at the next run, with `problem`. */
+  async function rejectCode(recipeId: string, name: string, problem: string) {
+    const local = await recipeLocalsRepo.get(recipeId, name)
+    if (!local)
+      return false
+    await recipeLocalsRepo.set({ ...local, problem })
+    stepsChanged.value++
+    return true
   }
 
   /** Deletes the code of a step. The character writes it again at the next run. */
@@ -1344,7 +1378,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     return () => actListeners.delete(listener)
   }
 
-  return { held, running, stepsChanged, ensureRunner, timers, timersReady, timersProblem, runnerId, partRunner, dispatch, decide, stopScript, stepOf, answerStep, stepsOf, removeStep, provideTurns, provideDevice, stopTimer, retryTimers, applyPart, endWork, takeCall, endFire, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
+  return { held, running, trials, stepsChanged, ensureRunner, timers, timersReady, timersProblem, runnerId, partRunner, dispatch, decide, stopScript, stepOf, answerStep, trialRunOf, settleTrial, stepsOf, rejectCode, removeStep, provideTurns, provideDevice, stopTimer, retryTimers, applyPart, endWork, takeCall, endFire, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
 }, {
   synced: {
     // The runtimes, their calls, the ledger, and the clock live in the one context that holds `card-timers`, so each
@@ -1355,6 +1389,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       stopScript: inTimerOwner,
       stepOf: inTimerOwner,
       answerStep: inTimerOwner,
+      settleTrial: inTimerOwner,
       stopTimer: inTimerOwner,
       retryTimers: inTimerOwner,
       applyPart: inTimerOwner,

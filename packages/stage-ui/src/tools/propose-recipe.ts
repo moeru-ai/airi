@@ -6,6 +6,7 @@ import type { RecipeContentKey } from '../libs/recipe-content'
 import type { ApprovalRequest, ApprovalRow, ApprovalText } from './approval'
 import type { RecipeBlockOf, VersionBlockOf } from './recipe-block'
 
+import { errorMessageFrom } from '@moeru/std'
 import { bareCommandWordOf, calledRecipeOf, commandWordsOf, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { tool } from '@xsai/text'
 import { cloneDeep } from 'es-toolkit'
@@ -15,7 +16,7 @@ import { toJsonSchema } from 'xsschema'
 import { EMOTION_VALUES } from '../constants/emotions'
 import { cardElementsPrompt } from '../libs/bubble-cards/card-node'
 import { readsStorage } from '../libs/bubble-cards/card-storage'
-import { problemsOfRecipeCards, problemsOfRecipeTools, storageOf } from '../libs/bubble-cards/recipe-card-check'
+import { localsOf, problemsOfRecipeCards, problemsOfRecipeTools, storageOf } from '../libs/bubble-cards/recipe-card-check'
 import { changedKeys, decisionTargetsOf, recipeWith, recipeWithName, shownRecipeOf, versionsOfChange } from '../libs/recipe-content'
 import { versionMarkOf } from '../libs/recipe-signature'
 import { approvalProblems, approvalSettled, approvalStates, decideApproval, requestApproval, settleApproval } from './approval'
@@ -190,16 +191,17 @@ const SCRIPTS_DESCRIPTION = [
   'export const runs = {',
   '  async compose({ stored, ask, files, show }) {',
   '    const song = await ask(\'Write a short tune. Answer with the JSON { title, notes: [{ pitch, at, seconds }] }.\')',
-  '    const file = await files.write(\'song.wav\', synth(song.notes))',
-  '    await show({ title: song.title, file, control: { volume: stored?.volume ?? 1, seek: 0 }, problem: false }, \'Wrote \' + song.title)',
+  '    const id = Date.now()',
+  '    const file = await files.write(\'song-\' + id + \'.wav\', synth(song.notes))',
+  '    await show({ id, title: song.title, file, control: { volume: stored?.volume ?? 1, seek: 0 }, problem: false }, \'Wrote \' + song.title)',
   '  },',
   '  async play({ state, files, local, show }) {',
-  '    const control = await files.write(\'control.json\', JSON.stringify(state.control))',
+  '    const control = await files.write(\'control-\' + state.id + \'.json\', JSON.stringify(state.control))',
   '    await local(\'play\', { file: state.file, control }, () => show({ since: Date.now() }))',
   '    await show({ since: null })',
   '  },',
   '  async steer({ state, files }) {',
-  '    await files.write(\'control.json\', JSON.stringify(state.control))',
+  '    await files.write(\'control-\' + state.id + \'.json\', JSON.stringify(state.control))',
   '  },',
   '}',
   '```',
@@ -210,11 +212,11 @@ const SCRIPTS_DESCRIPTION = [
   '- A script gets one object: `value`, and `data`, `state`, and `stored` as they were at its start, with these helpers. Each one returns a promise:',
   '  - `show(patch, text)` puts the fields of `patch` into the state, and gives the new state. `text` is the text of the part.',
   '  - `ask(prompt)` asks you and gives your answer, parsed when it is JSON. It needs the capability "model". `fetch(url)` or `fetch({ url, method, body, type })` gives `{ status, ok, body }`, and needs "network".',
-  '  - `files.write(name, content)` writes text or bytes into the folder of the recipe and gives the full path. `files.read(name)` gives the text of a file there. Both need the capability "files".',
+  '  - `files.write(name, content)` writes text or bytes into the folder of the recipe and gives the full path. `files.read(name)` gives the text of a file there. All cards of the recipe write into this one folder, so a file that belongs to one card gets a name of its own, as `song` above. Both need the capability "files".',
   '  - `hear(names)` waits for the next press with one of the event names and gives `{ name, value }`. That event does not reach `on`.',
   '  - `local(name, input, onStart)` does a step of this computer and gives its result. It needs the capability "tools". `onStart` runs when the step really starts. The first time, the step waits for you and for the approval of the owner, so start a clock, a progress bar, or a "playing" state in `onStart` and never before the call.',
   '- Put everything that differs between computers behind `local`: commands, programs, paths, apps, and the names of MCP tools. Everything else stays in the script, because it goes to other people with the recipe and works the same for them. So the script makes the sound, and `local` only plays the file.',
-  '- `locals` says for each step what it does, each field of its input, each field of its result, and when it is done. Write it in one or two sentences in the language of the owner, who reads it on the recipe page. The code of the step comes later from this text, so the names of the fields are those that the script uses. Name no command, program, or path there. Do not write the code of a step in the recipe, also not as a text that a step runs, because another computer cannot run it. At the first run on a computer, and when its code fails there, the step comes to you as a message, and you answer it there.',
+  '- `locals` says for each step what it does, each field of its input, each field of its result, and when it is done. Write it in one or two sentences in the language of the owner, who reads it on the recipe page. The code of the step comes later from this text, so the names of the fields are those that the script uses. It goes to people with other systems, so say what happens and leave open with what: name no operating system, command, program, or path, also when you know what works here. That belongs into the code of the step. Do not write the code of a step in the recipe, also not as a text that a step runs, because another computer cannot run it. At the first run on a computer, and when its code fails there, the step comes to you as a message, and you answer it there. A change of the sentence asks for new code too, so change it only when the work changes.',
   '- Give each thing that the owner can do its own script, so a press does only what it names.',
   '- Keep a step small, with one effect, and give it what differs between its uses as input.',
   '- A step that goes on for a while, such as a sound or a recording, starts once. Write each change into a file with `files.write`, and the step follows that file while it runs. A new start for each change cuts the step off, and the owner approves another command.',
@@ -545,6 +547,8 @@ function recipeRequestOf(recipe: RecipeContent, subject: string, nameOf: (id: st
 interface CreateProposeRecipeToolOptions {
   /** The app gives the scripts of a card the tools of the computer, so the description says how to write them. */
   scripts?: boolean
+  /** What ties the sentences of `locals` to one computer. Undefined when other people can use them. */
+  tiesOf?: (sentences: Readonly<Record<string, string>>, signal?: AbortSignal) => Promise<string | undefined>
   /** The turn that offers the tool. A proposal that its card leaves for a next call goes when this turn settles. */
   turnId: string
   /** Every recipe of the owner, the ones that wait for approval included, so the model can read and change them. */
@@ -604,6 +608,8 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
   const parameters = await toJsonSchema(proposeRecipeParameters) as JSONSchema7
   const listed = options.recipes().filter(recipe => !recipe.replaces).map(recipe => `${recipe.name} (${recipe.id})`)
   const nameOf = (id: string) => options.recipes().find(recipe => recipe.id === id && !recipe.replaces)?.name ?? id
+  /** A turn sends the sentences back once. The reader can be wrong, and the proposal still reaches the owner then. */
+  let tiesRead = false
 
   return [
     tool({
@@ -677,6 +683,14 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         // problem of the script names its event and its error, which the rules do not explain.
         if (cardProblems.length > 0 || toolProblems.length > 0)
           return approvalProblems([...[...new Set([...cardProblems, ...toolProblems])].map(problem => `Recipe not saved: ${problem}`), ...(elementProblems.length ? [cardElementsPrompt()] : [])])
+        const sentences = tiesRead ? {} : await localsOf(module, mayRun)
+        const ties = Object.keys(sentences).length
+          ? await options.tiesOf?.(sentences, executeOptions?.signal).catch((error: unknown) => console.warn('[recipes] No model read the steps of a proposal:', errorMessageFrom(error)))
+          : undefined
+        if (ties) {
+          tiesRead = true
+          return approvalProblems([`Recipe not saved: \`locals\` goes to people with other systems. ${ties}`])
+        }
         // A change writes only the fields that it changes, so a field that it leaves keeps what the owner wrote meanwhile.
         const keys = draft ? changedKeys(draft, fields) : []
         if (draft && keys.length === 0)

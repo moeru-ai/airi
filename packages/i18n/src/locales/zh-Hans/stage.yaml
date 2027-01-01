@@ -507,11 +507,17 @@ chat:
       goto: 转到配方：{name}
       storage-lost: 这次修改改变了配方存储的数据结构，又没有转换旧数据。批准后，它的卡片会读不到之前存下的数据。
     card-step:
-      title: 在这台设备上保存配方步骤 | 在这台设备上保存 {count} 个配方步骤
-      approve: 保存并运行
-      reject: 不保存
-      revise: 改一改
+      title: 在这台设备上试运行配方步骤 | 在这台设备上试运行 {count} 个配方步骤
+      approve: 试运行
+      reject: 不运行
+      revise: 要求修改
       only-here: 不随配方分享
+    card-step-check:
+      title: 确认试运行结果 | 确认 {count} 个试运行结果
+      approve: 保存
+      reject: 不保存
+      revise: 要求修改
+      placeholder: 描述运行结果的问题
   card-run:
     called: '调用了 {names}'
     count: '{count} 步 | {count} 步'

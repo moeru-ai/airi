@@ -1642,6 +1642,7 @@ pages:
             title: Steps on this device
             description: Not shared with the recipe.
             empty: The character writes it at the first run.
+            outdated: Out of date. The character writes it again at the next run.
             delete: Delete
             delete_confirm: Click again to delete
           cards: Cards

@@ -16,6 +16,7 @@ import { defineStore, getActivePinia, storeToRefs } from 'pinia'
 import { computed, ref, toRaw, watch } from 'vue'
 
 import { accountSyncRepo } from '../../database/repos/account-sync.repo'
+import { cardCallsRepo } from '../../database/repos/card-calls.repo'
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
 import { authedFetch } from '../../libs/auth-fetch'
 import { chatAssetIdsOf, inlineChatAssets } from '../../libs/chat-assets'
@@ -543,7 +544,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
   /**
    * Stores calls of the scripts of a card in its part: a call that the part has takes its new state, and another one goes
-   * to the end. A part keeps its newest {@link PART_CALLS_KEPT} calls. A part that is gone takes none.
+   * to the end. A part keeps its newest {@link PART_CALLS_KEPT} calls and every call that still runs. The details of the
+   * others leave this device. A part that is gone takes none.
    */
   async function storePartCalls(sessionId: string, messageId: string, partId: string, calls: ChatPartCall[]) {
     const messages = sessionMessages.value[sessionId]
@@ -551,15 +553,20 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const message = messages?.[index]
     if (message?.role !== 'assistant' || !message.slices?.some(slice => slice.type === 'part' && slice.id === partId))
       return
+    const dropped: string[] = []
     const slices = toRaw(message.slices).map((slice) => {
       if (slice.type !== 'part' || slice.id !== partId)
         return slice
-      const kept = new Map(toRaw(slice).calls?.map(call => [call.id, toRaw(call)]))
-      calls.forEach(call => kept.set(call.id, call))
-      return { ...toRaw(slice), calls: [...kept.values()].slice(-PART_CALLS_KEPT) }
+      const known = new Map(toRaw(slice).calls?.map(call => [call.id, toRaw(call)]))
+      calls.forEach(call => known.set(call.id, call))
+      const kept = [...known.values()].filter((call, index) => index >= known.size - PART_CALLS_KEPT || call.state === 'running' || call.state === 'waiting')
+      kept.forEach(call => known.delete(call.id))
+      dropped.push(...known.keys())
+      return { ...toRaw(slice), calls: kept }
     })
     replaceSessionMessages(sessionId, toRaw(messages).with(index, { ...toRaw(message), slices }), { persist: false })
     await persistSession(sessionId)
+    await cardCallsRepo.delete(sessionId, dropped)
   }
 
   /**

@@ -91,9 +91,10 @@ const requestSchema = object({
   subject: optional(string()),
   /**
    * The i18n keys of the head and the buttons. Each key takes `count`, the number of units on the card. A request with
-   * `reviseKey` lets the owner ask for changes, while the card holds one unit.
+   * `reviseKey` lets the owner ask for changes, while the card holds one unit. `feedbackKey` is the placeholder of the field
+   * that the owner writes them in.
    */
-  labels: object({ titleKey: string(), approveKey: string(), rejectKey: string(), reviseKey: optional(string()) }),
+  labels: object({ titleKey: string(), approveKey: string(), rejectKey: string(), reviseKey: optional(string()), feedbackKey: optional(string()) }),
   /**
    * The parts that the owner can keep or leave out, for example one memory entry. The rows of a unit are kept or left
    * out together.
@@ -262,7 +263,8 @@ export function requestApproval(id: string, request: ApprovalRequest, signal?: A
     openBatch = batch
   return new Promise((resolve) => {
     const settle = (decision: ApprovalDecision | undefined) => {
-      if (!resolvers.has(id))
+      // A call can ask a second question, and the end of the first one leaves it open.
+      if (resolvers.get(id) !== settle)
         return
       resolvers.delete(id)
       if (openBatch === batch)

@@ -287,12 +287,17 @@ interface ScriptHelpers {
 - `view` and `on` get the scripts that run now as their last argument. A flag in the state is wrong after a quit.
 - The check of a proposal runs no script. It runs `on` with each end of a script: an error, a stop, and no value when the script returns nothing. It also runs the event `start`.
 - The module goes to other people with the recipe, and it works the same for them. Commands, programs, paths, and the names of MCP tools differ between computers, so they stay out of it.
-- `local` runs a step of this computer. Its code lives in a table of this device. No account sync, recipe file, or signature holds it.
-- When the code of a step is missing or fails, the script waits, and the character gets the step in the chat, with the code of the script that waits. The character answers with code, which the owner approves, or with a result for this one time. The first use, another computer, and a broken command take this one path.
+- `local` runs a step of this computer. Its code lives in a table of this device, and no recipe file or signature holds it. Another device of the account has no code for the step, because the table does not sync. The chat in which the character wrote the code syncs as every chat does, with the commands in it.
+- When the code of a step is missing or fails, the script waits, and the character gets the step in the chat, with the code of the script that waits. The character answers with code, which the owner approves, or with a result for this one time. Code answers every call of the step, and a result answers only its own call. The first use, another computer, and a broken command take this one path.
 - The code loads once before the approval card shows, so broken code goes back to the character and never to the owner.
-- A second request reads the code and describes it in one sentence. The approval card shows that sentence. Before a signature, and before an export without one, the sentence replaces the one in `locals`. So another computer reads what the code really does.
+- New code runs on trial. A program can end without an error and still do nothing, for example a player that cannot read the format. After the approval, the code runs once, and the card asks the owner whether it worked. A model reads the code and its run, and a fault goes back to the character at once. This computer keeps the code after the owner says yes.
+- Code belongs to the sentence in `locals` that it was written for. When a change of the recipe, an older version, or the sync brings another sentence, the code does not run any more, and the step goes to the character again. The owner can also notice later that a step does nothing. The character then takes the code back with `builtIn_redoCardStep`.
+- A sentence in `locals` goes to people with other systems. Before a proposal reaches the owner, a model reads the sentences. A sentence that names a system, a program, or a path goes back to the character.
+- A second request reads the code and describes it in one sentence. The approval card shows that sentence. A signature, and an export without one, put this sentence in the place of the one in `locals`. So another computer reads what the code really does.
 - A call of a tool takes the approval of the host, as a call of the character does. The switches of the recipe for the approval of the chat hold for it. Auto refuses what it cannot prove. A script has nobody who takes another way, so the host then asks the owner.
-- When the owner declines a call or presses stop, the script ends. The character gets no message about it.
+- When the owner declines a call, a use, or the code of a step, or presses stop, the script ends. The character gets no message about it.
+- A call whose result got lost ends the script with that error. The character gets no request for new code, because new code runs the same action again.
+- The end of a script also ends the calls that it did not wait for, because the card then has no stop button for them.
 - The host writes a record of every call and draws it under the card, so the code of a recipe cannot hide or change it. The names and the states of the calls stay in the message. Their arguments and results stay on this device.
 
 Scripts run in every app. Only the desktop app has the tools for `local`, so only there does the character learn to write scripts.

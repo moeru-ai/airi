@@ -368,12 +368,6 @@ interface ActiveRun {
   hears?: { names: string[], resolve: (event: CardEvent) => void }
 }
 
-/** What a script reads when a use of it did not run. */
-const USE_REFUSALS: Partial<Record<CardRefusal, string>> = {
-  owner: 'The owner declined this use.',
-  replaced: 'The recipe changed while the question waited for the owner.',
-}
-
 /**
  * Runs the events of one part through its card script and applies their effects. One runtime lives for each part that
  * takes events, in the place that owns the part: the chat for a part in the chat, and the preview for a part in
@@ -522,13 +516,16 @@ export class CardPartRuntime {
   /** Gives an event to the script that waits for it: the answer of a use, or a press that it hears. */
   private toScript(event: CardEvent, origin: CardEventOrigin) {
     const runs = [...this.runs.values()]
-    const answer = runs.map(run => run.answers.get(event.name)).find(Boolean)
-    if (answer) {
+    const asking = runs.find(run => run.answers.has(event.name))
+    if (asking) {
       const value = event.value as { refused?: unknown, reason?: CardRefusal, error?: unknown } | null | undefined
-      if (value?.refused === true)
-        answer({ error: USE_REFUSALS[value.reason ?? 'owner'] ?? 'This use did not run.' })
+      // A no of the owner ends the script, as a no to a call of a tool does.
+      if (value?.refused === true && value.reason === 'owner')
+        this.stopScript(asking.name, 'owner')
+      else if (value?.refused === true)
+        asking.answers.get(event.name)!({ error: 'The recipe changed while the question waited for the owner.' })
       else
-        answer(typeof value?.error === 'string' ? { error: value.error } : { value: event.value })
+        asking.answers.get(event.name)!(typeof value?.error === 'string' ? { error: value.error } : { value: event.value })
       return true
     }
     if (origin !== 'hand' && origin !== 'model')
@@ -555,7 +552,10 @@ export class CardPartRuntime {
       const ended = await this.host.runScript!(begins, (helper, args) => this.help(run, helper, args), signal)
         .catch((error: unknown) => ({ error: errorMessageFrom(error) ?? 'The script did not run.' }))
       this.endScript(run)
-      if (signal.aborted) {
+      const stopped = signal.aborted
+      // The card has no stop button for a script that ended, so the calls that it did not wait for end with it.
+      run.controller.abort(new Error('The script ended.'))
+      if (stopped) {
         if (run.refusal)
           await this.refuse(event, run.refusal, from, false, work)
         return
@@ -605,7 +605,8 @@ export class CardPartRuntime {
       const part = this.host.read()
       if (unready || !part)
         throw new Error(unready || 'The card takes no more events.')
-      const state = { ...part.state as object | null | undefined, ...patch as object }
+      // The chat gives the part as reactive objects, and the ledger clones only plain data.
+      const state = { ...JSON.parse(JSON.stringify(part.state ?? null)) as object | null, ...patch as object }
       const applied = await this.host.apply({ state, text: typeof text === 'string' ? text : part.text, version: part.rev }, run.work)
       if (!applied || 'problem' in applied)
         throw new Error(applied?.problem ?? 'The card takes no more events.')
@@ -643,12 +644,15 @@ export class CardPartRuntime {
   /** Asks the owner for a use of a script, and gives the answer of the use after the owner allowed it. */
   private async askOwner(run: ActiveRun, use: CardUse): Promise<{ value: unknown } | { error: string }> {
     const event = `${run.name}:${nanoid()}`
-    const answer = new Promise<{ value: unknown } | { error: string }>(resolve => run.answers.set(event, resolve))
+    const { signal } = run.controller
+    const { promise, resolve, reject } = Promise.withResolvers<{ value: unknown } | { error: string }>()
+    // The end of the script takes the question away, so its answer never comes.
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    run.answers.set(event, resolve)
     const applied = await this.host.apply({ holds: [{ event, use, run: run.work }] }, run.work)
-    if (applied && !('problem' in applied))
-      return answer.finally(() => run.answers.delete(event))
-    run.answers.delete(event)
-    return { error: applied?.problem ?? 'The card takes no more events.' }
+    if (!applied || 'problem' in applied)
+      resolve({ error: applied?.problem ?? 'The card takes no more events.' })
+    return promise.finally(() => run.answers.delete(event))
   }
 
   private async run(event: CardEvent, origin: CardEventOrigin, spend: Spend, options: CardDispatchOptions, later: Promise<unknown>[]): Promise<CardDispatchResult> {

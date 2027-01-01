@@ -45,13 +45,13 @@ const home = computed(() => {
   return messageId ? { sessionId, messageId, partId } : undefined
 })
 /** The scripts that run now, also between two calls. */
-const scripts = computed(() => Object.keys((home.value && runtime.running[cardPlaceKey(home.value)]) ?? NO_RUNNING))
-const running = computed(() => scripts.value.length > 0)
+const scripts = computed(() => (home.value && runtime.running[cardPlaceKey(home.value)]) ?? NO_RUNNING)
+const running = computed(() => Object.keys(scripts.value).length > 0)
 
 function stop() {
   const place = home.value
   if (place)
-    scripts.value.forEach(name => void runtime.stopScript(place, name))
+    Object.keys(scripts.value).forEach(name => void runtime.stopScript(place, name))
 }
 
 /** The names and the icons of the helpers of the scripts. A tool keeps the name that its server gave it. */
@@ -99,11 +99,14 @@ const stateTexts: Record<ChatPartCall['state'], () => string> = {
 
 /** The line says what runs now, or where the run ended and why. */
 const line = computed(() => {
-  const last = rows.value.at(-1)
+  // Scripts run beside each other, so the newest call can be over while an earlier one still runs or waits.
+  const last = (running.value && (rows.value.find(row => row.state === 'waiting') ?? rows.value.find(row => row.state === 'running'))) || rows.value.at(-1)
+  // A step that ran on trial waits for the owner, and none of its calls does.
+  const asks = last?.state === 'done' && Object.values(scripts.value).includes('waiting')
   if (!last)
     return running.value ? { icon: 'i-svg-spinners:ring-resize', text: t('stage.chat.tool-calls.state.executing') } : undefined
   const { name, brief } = last
-  if (last.state === 'waiting')
+  if (last.state === 'waiting' || asks)
     return { icon: 'i-tabler:shield', text: last.tool === 'step' ? t('stage.chat.card-run.waiting-step') : t('stage.chat.tool-calls.computer-use.pending'), detail: brief }
   if (running.value || last.state === 'running')
     return { icon: 'i-svg-spinners:ring-resize', text: t('stage.chat.tool-calls.running-one', { name }), detail: brief }

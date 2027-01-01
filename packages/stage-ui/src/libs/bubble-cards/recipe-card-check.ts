@@ -3,6 +3,7 @@ import type { StoredRecipeValue } from './card-storage'
 import type { CardAction, CardEvent, CardRunning, CardScript, CardStorageDeclaration } from './script'
 
 import { errorMessageFrom } from '@moeru/std'
+import { isEqual } from 'es-toolkit'
 
 import { recipeToolName, recipeToolPrefix, TOOL_NAME_MAX } from '../../tools/recipe-tools'
 import { SEARCH_ICONS_TOOL_NAME } from '../../tools/search-icons'
@@ -106,7 +107,7 @@ export interface RecipeCardCheck {
 function doubledPatternsOf(source: string) {
   const patterns = source.matchAll(/(?<=[=(,:!&|?[{;\s])\/(?![/*])(?:[^/\\\n]|\\.)*\\\\[bdsw](?:[^/\\\n]|\\.)*\//gi)
   return [...new Set([...patterns].map(match => match[0]))]
-    .map(pattern => `The pattern \`${pattern}\` has two backslashes before a letter, so it looks for a backslash in the text. Write one backslash.`)
+    .map(pattern => `The pattern \`${pattern}\` has two backslashes before a letter, so it looks for a backslash in the text. Write one backslash, or \`[\\\\]\` to look for a backslash.`)
 }
 
 /**
@@ -165,9 +166,11 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
     const start = script.start()
     if (start && !cards.some(card => card.name === start.card))
       problems.push(`\`start\` names the card "${start.card}", which the recipe does not have. Its cards are: ${cards.map(card => card.name).join(', ')}.`)
-    if (/\bfiles\.(?:write|read)\(/.test(module) && !capabilities.includes('files'))
+    // Only scripts get these helpers. Another card can name a function of its own `local`.
+    const scripts = script.typeOf(['runs']) === 'object' ? module : ''
+    if (/\bfiles\.(?:write|read)\(/.test(scripts) && !capabilities.includes('files'))
       problems.push('A script uses the folder of the recipe, so the recipe must declare the capability "files" in permissions, with its purpose.')
-    if (/\blocal\(/.test(module) && !capabilities.includes('tools'))
+    if (/\blocal\(/.test(scripts) && !capabilities.includes('tools'))
       problems.push('A script does a step of this computer with `local`, so the recipe must declare the capability "tools" in permissions, with its purpose.')
     // The owner reads the permissions as what the recipe does, so each one has a use in the code.
     for (const capability of capabilities) {
@@ -180,7 +183,7 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
     // A script does not run here, so a pattern that never matches shows only in front of the owner.
     problems.push(...doubledPatternsOf(module))
     // A step without its sentence fails at the first run, in front of the owner.
-    for (const name of new Set([...module.matchAll(/\blocal\(\s*(['"`])([\w-]+)\1/g)].map(match => match[2]!))) {
+    for (const name of new Set([...scripts.matchAll(/\blocal\(\s*(['"`])([\w-]+)\1/g)].map(match => match[2]!))) {
       if (typeof script.read(['locals', name]) !== 'string')
         problems.push(`A script calls \`local("${name}")\`, and the module exports no sentence \`locals.${name}\` that says what the step does.`)
     }
@@ -210,8 +213,14 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       const start = options.stored ?? null
       const queue: Array<{ event: CardEvent, state: unknown, stored: unknown, text?: string, action?: true, fromTimer?: number }> = (reading.node ? eventsOf(reading.node) : []).map(event => ({ event, state: null, stored: start }))
       // A code word shows the card and sends this event, so it is a way in also when no element sends it.
-      if (script.start()?.card === card.name)
-        queue.push({ event: { name: 'start', value: { word: '/start', text: '' } }, state: null, stored: start })
+      if (script.start()?.card === card.name) {
+        const event = { name: 'start', value: { word: '/start', text: '' } }
+        const outcome = script.explainOn(event, card.data, null, card.name, start)
+        const pressed = 'effects' in outcome ? (['open', 'save', 'send'] as const).filter(effect => outcome.effects?.[effect] !== undefined) : []
+        if (pressed.length)
+          problems.push(`Card "${card.name}": \`on\` returns \`${pressed.join('` and `')}\` on "start", and a code word presses no button, so nothing happens. Draw a button for it.`)
+        queue.push({ event, state: null, stored: start })
+      }
       // The actions of the card run with their examples, as the model sends them.
       const listed = script.explainActions(card.data, null, card.name)
       if ('problem' in listed) {
@@ -405,29 +414,40 @@ function literalsOf(text: string) {
   return ['\'', '"', '`'].map(quote => `${quote}${text.replaceAll('\\', '\\\\').replaceAll(quote, `\\${quote}`).replaceAll('\n', '\\n')}${quote}`)
 }
 
+/** Each place of a code that holds a text as one string literal. */
+function placesOf(code: string, text: string) {
+  return literalsOf(text).flatMap(literal => code.split(literal).slice(0, -1).map((_, index, parts) => {
+    const start = parts.slice(0, index + 1).join(literal).length
+    return { start, end: start + literal.length }
+  }))
+}
+
 /**
  * The module with new sentences in `locals`, by the name of the step. The character writes each sentence as one string
- * literal. A sentence that it wrote in another way keeps its text, and so does one that occurs twice in the code.
+ * literal. A sentence that it wrote in another way keeps its text.
  *
  * @example
  * await moduleWithLocals(`export const locals = { play: 'Plays it.' }`, { play: 'Plays the file until it ends.' }, () => true)
  * // => `export const locals = { play: "Plays the file until it ends." }`
  */
 export async function moduleWithLocals(module: string, sentences: Readonly<Record<string, string>>, mayRun: () => boolean): Promise<string> {
-  const before = await localsOf(module, mayRun)
   let next = module
+  let locals = await localsOf(module, mayRun)
   for (const [name, sentence] of Object.entries(sentences)) {
-    const old = before[name]
+    const old = locals[name]
     if (old === undefined || old === sentence)
       continue
-    const literal = literalsOf(old).find(text => next.split(text).length === 2)
-    if (literal)
-      next = next.replace(literal, () => JSON.stringify(sentence))
+    const wanted = { ...locals, [name]: sentence }
+    // The same text can also stand outside `locals`, so a place counts only when `locals` then reads as it must.
+    for (const tried of placesOf(next, old).map(({ start, end }) => `${next.slice(0, start)}${JSON.stringify(sentence)}${next.slice(end)}`)) {
+      if (isEqual(await localsOf(tried, mayRun), wanted)) {
+        next = tried
+        locals = wanted
+        break
+      }
+    }
   }
-  // The literal can also stand outside `locals`, so the new code counts only when `locals` reads as it must.
-  const after = next === module ? before : await localsOf(next, mayRun)
-  const fits = Object.entries(before).every(([name, old]) => after[name] === old || after[name] === sentences[name])
-  return fits && Object.keys(after).length === Object.keys(before).length ? next : module
+  return next
 }
 
 /**

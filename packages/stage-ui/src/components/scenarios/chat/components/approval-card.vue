@@ -157,7 +157,14 @@ function toggle(unit: number) {
 /** Whether the tray holds the field of the changes that the owner asks for. */
 const revising = ref(false)
 const feedback = ref('')
+const feedbackLabel = computed(() => labels.value?.feedbackKey ? translateMetadata(t, labels.value.feedbackKey) : t('stage.chat.reply-approval.revise.placeholder'))
 const feedbackInput = useTemplateRef<HTMLTextAreaElement>('feedbackInput')
+
+// A call can ask again in its card, for example whether the code that the owner allowed worked.
+watch(() => entries.value.map(entry => entry.request.kind).join('\n'), () => {
+  sent.value = false
+  feedback.value = ''
+})
 
 function startRevising() {
   if (!open.value)
@@ -312,8 +319,8 @@ function decide(approved: boolean) {
                 ref="feedbackInput"
                 v-model="feedback"
                 rows="2"
-                :placeholder="t('stage.chat.reply-approval.revise.placeholder')"
-                :aria-label="t('stage.chat.reply-approval.revise.placeholder')"
+                :placeholder="feedbackLabel"
+                :aria-label="feedbackLabel"
                 :class="[
                   'w-full resize-none rounded-md px-2 py-1.5 text-xs outline-none',
                   'bg-white text-neutral-800 shadow-sm dark:bg-neutral-800 dark:text-neutral-100 dark:shadow-none',

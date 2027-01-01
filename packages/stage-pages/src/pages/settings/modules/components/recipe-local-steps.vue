@@ -2,7 +2,7 @@
 import type { RecipeLocal } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 
 import { localsOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
-import { useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
+import { fitsStep, useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { Button } from '@proj-airi/ui'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -38,7 +38,11 @@ watch(() => [props.recipeId, cardRuntime.stepsChanged], read, { immediate: true 
 /** The steps of the code, and after them the kept ones that the code names no more. */
 const steps = computed(() => {
   const names = new Set([...Object.keys(declared.value), ...kept.value.map(step => step.name)])
-  return [...names].map(name => ({ name, does: declared.value[name], code: kept.value.find(step => step.name === name)?.code }))
+  return [...names].map((name) => {
+    const does = declared.value[name]
+    const local = kept.value.find(step => step.name === name)
+    return { name, does, code: local?.code, outdated: local !== undefined && does !== undefined && !fitsStep(local, does) }
+  })
 })
 
 // A delete takes two presses, as the delete of the stored data beside it does.
@@ -88,7 +92,10 @@ function disarm(event: PointerEvent) {
         v-if="step.code"
         :class="['max-h-64 overflow-auto', 'rounded-lg', 'bg-white dark:bg-neutral-900', 'p-2', 'font-mono text-xs', 'text-neutral-700 dark:text-neutral-300', 'whitespace-pre-wrap break-words']"
       >{{ step.code }}</pre>
-      <p v-else :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+      <p v-if="step.outdated" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+        {{ t('settings.pages.modules.memory-long-term.recipes.code.local_steps.outdated') }}
+      </p>
+      <p v-if="!step.code" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
         {{ t('settings.pages.modules.memory-long-term.recipes.code.local_steps.empty') }}
       </p>
     </div>

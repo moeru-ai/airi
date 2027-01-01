@@ -507,11 +507,17 @@ chat:
       goto: 'Go to the recipe {name}'
       storage-lost: The change gives the stored data of this recipe a new shape and does not convert the old data. After approval, its cards no longer read what they stored.
     card-step:
-      title: Save a recipe step on this device | Save {count} recipe steps on this device
-      approve: Save and run
-      reject: Do not save
-      revise: Change it
+      title: Try a recipe step on this device | Try {count} recipe steps on this device
+      approve: Run it once
+      reject: Do not run
+      revise: Request changes
       only-here: Not shared with the recipe
+    card-step-check:
+      title: Confirm the trial result | Confirm {count} trial results
+      approve: Save
+      reject: Do not save
+      revise: Request changes
+      placeholder: Describe the problem with the result
   card-run:
     called: 'Ran: {names}'
     count: '{count} step | {count} steps'

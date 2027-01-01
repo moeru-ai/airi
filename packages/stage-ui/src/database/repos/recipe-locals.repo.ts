@@ -14,7 +14,19 @@ export interface RecipeLocal {
   code: string
   /** What the code does, in the words that the owner read on its approval card. Absent when no model described it. */
   does?: string
+  /** The sentence of `locals` that the code was written for. */
+  sentence?: string
+  /** Why the code does not do the step, for example what the owner noticed. The character reads it at the next run. */
+  problem?: string
   savedAt: number
+}
+
+/**
+ * Whether the code does the step that `sentence` of the recipe describes now. A signature puts what the code does in the
+ * place of the sentence, so the code fits both.
+ */
+export function fitsStep(local: RecipeLocal, sentence: string) {
+  return !local.problem && (local.sentence === sentence || local.does === sentence)
 }
 
 const records = prefixStorage(storage, 'recipe-locals')

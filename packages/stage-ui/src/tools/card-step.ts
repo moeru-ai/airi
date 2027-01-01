@@ -1,6 +1,6 @@
 import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
-import type { CardStepAnswer, CardStepRequest } from '../stores/chat/card-scripts'
+import type { CardStepAnswer, CardStepRequest, CardTrialRun, CardTrialVerdict } from '../stores/chat/card-scripts'
 import type { ApprovalRequest } from './approval'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -8,9 +8,9 @@ import { tool } from '@xsai/text'
 import { description, minLength, nullable, pipe, safeParse, strictObject, string } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
-import { CARD_STEP_TOOL_NAME } from '../libs/bubble-cards/card-step'
+import { CARD_STEP_TOOL_NAME, REDO_CARD_STEP_TOOL_NAME } from '../libs/bubble-cards/card-step'
 import { problemsOfStepCode } from '../libs/bubble-cards/recipe-card-check'
-import { approvalProblems, approvalSettled, requestApproval } from './approval'
+import { approvalProblems, approvalSettled, requestApproval, settleApproval } from './approval'
 
 export { CARD_STEP_TOOL_NAME }
 
@@ -18,23 +18,43 @@ const cardStepParameters = strictObject({
   step: pipe(string(), minLength(1), description('The id of the step that waits, as its message gives it.')),
   code: nullable(pipe(string(), minLength(1), description('The code that does the step on this computer from now on. Null when no code can do it.'))),
   result: nullable(pipe(string(), description('The result of the step as JSON text, when you did it yourself this time. Null with code.'))),
-  problem: nullable(pipe(string(), description('Why the step cannot be done. The script then goes on without it. Null otherwise.'))),
+  problem: nullable(pipe(string(), description('Why the step cannot be done. `local` throws it in the script. Null otherwise.'))),
+})
+
+const redoParameters = strictObject({
+  recipe: pipe(string(), minLength(1), description('The id of the recipe.')),
+  step: pipe(string(), minLength(1), description('The name of the step in `locals` of the recipe.')),
+  problem: pipe(string(), minLength(1), description('What the step does wrong, as the owner noticed it or as you found out.')),
 })
 
 /** What the model reads after an answer without code, which needs no approval. */
 const ANSWERED = JSON.stringify({ status: 'answered' })
 
-/** The approval card of the code of a step: what the code does, and the code. */
-function stepRequestOf(request: CardStepRequest, code: string, does: string): ApprovalRequest {
+const STEP_LABELS = {
+  'card-step': {
+    titleKey: 'stage.chat.reply-approval.card-step.title',
+    approveKey: 'stage.chat.reply-approval.card-step.approve',
+    rejectKey: 'stage.chat.reply-approval.card-step.reject',
+    reviseKey: 'stage.chat.reply-approval.card-step.revise',
+  },
+  'card-step-check': {
+    titleKey: 'stage.chat.reply-approval.card-step-check.title',
+    approveKey: 'stage.chat.reply-approval.card-step-check.approve',
+    rejectKey: 'stage.chat.reply-approval.card-step-check.reject',
+    reviseKey: 'stage.chat.reply-approval.card-step-check.revise',
+    feedbackKey: 'stage.chat.reply-approval.card-step-check.placeholder',
+  },
+} as const
+
+/**
+ * The card of the code of a step: what the code does, and the code. `card-step` asks whether the code can run, and
+ * `card-step-check` asks whether its run worked.
+ */
+function stepRequestOf(kind: keyof typeof STEP_LABELS, request: CardStepRequest, code: string, does: string): ApprovalRequest {
   return {
-    kind: 'card-step',
+    kind,
     subject: `${request.recipeId}:${request.name}`,
-    labels: {
-      titleKey: 'stage.chat.reply-approval.card-step.title',
-      approveKey: 'stage.chat.reply-approval.card-step.approve',
-      rejectKey: 'stage.chat.reply-approval.card-step.reject',
-      reviseKey: 'stage.chat.reply-approval.card-step.revise',
-    },
+    labels: STEP_LABELS[kind],
     units: [{
       rows: [
         { text: request.recipe, meta: [request.name], body: does, details: [{ textKey: 'stage.chat.reply-approval.card-step.only-here' }] },
@@ -47,13 +67,23 @@ function stepRequestOf(request: CardStepRequest, code: string, does: string): Ap
 /**
  * Creates the tool that answers a step of this computer, which a card script waits for. Code goes to the owner on an
  * approval card first, with the words of `describe`, which reads the code apart from the model that wrote it. After the
- * approval, this computer keeps the code, and the script runs it at once. Code that fails comes back as a new step.
+ * approval, the script runs the code on trial, and the same card asks the owner whether it worked. A fault that the run
+ * shows answers that question before the owner. This computer keeps the code after a yes.
+ *
+ * A second tool takes back code that this computer keeps, because a later run can go wrong without an error.
  */
 export async function createCardStepTool(options: {
   stepOf: (id: string) => Promise<CardStepRequest | undefined>
-  answer: (id: string, answer: CardStepAnswer) => Promise<'taken' | 'kept' | 'gone'>
+  answer: (id: string, answer: CardStepAnswer) => Promise<'taken' | 'untried' | 'gone'>
   /** Says in one sentence what the code does. Undefined when no model answered. */
   describe: (request: CardStepRequest, code: string, signal?: AbortSignal) => Promise<string | undefined>
+  /** What keeps the code from doing its step, as its run shows. Undefined when nothing does, and when no model answered. */
+  faultOf: (request: CardStepRequest, code: string, run: CardTrialRun, signal?: AbortSignal) => Promise<string | undefined>
+  /** How the code on trial ended, once it did. Undefined when `signal` aborts first. */
+  trialRunOf: (id: string, signal: AbortSignal) => Promise<CardTrialRun | undefined>
+  settleTrial: (id: string, verdict: CardTrialVerdict) => Promise<void>
+  /** Takes back the code that this computer keeps for a step. False when it keeps none. */
+  rejectCode: (recipeId: string, step: string, problem: string) => Promise<boolean>
 }): Promise<ExecutableTool[]> {
   return [
     tool({
@@ -66,7 +96,7 @@ export async function createCardStepTool(options: {
         'When the input names a file that the step follows, the command reads that file again and again while it runs, and takes each change at once. Use one command that runs until the step ends.',
         'When the work fails, let the code throw. Only an error brings the step back to you, and a result that tells of a failure reaches the card as a success.',
         'Read every path and every changing value from `input`, and quote it for the shell. A path can start with `~`, which the shell does not open inside quotes, so put `"$HOME"` in its place. The code runs again with other input.',
-        'The owner sees the code on an approval card. After the approval the script goes on with it. When the code fails, the card sends you the step again with the error. The code also counts when the owner used the card meanwhile, so always give it, and never ask the owner to keep still.',
+        'The owner sees the code on an approval card. After the approval the code runs once on this input, and the owner says whether it worked. This computer keeps only code that worked. When the run fails, or shows that the step did not do its work, or the owner says no, the result of this call says what went wrong. Then give better code for the same step. When kept code fails later, the card sends you the step again with the error. The owner can use the card meanwhile, so always give the code, and never ask the owner to keep still.',
         'Give result instead of code only when no code can do the step, for example when it needs your judgment each time. Do the step with your tools first, then give its result. Give problem when the step cannot be done here at all.',
         'A command of yours can wait for the approval of the owner, and its result comes in your next turn. Then end your reply without an answer, because the step waits for you. When the owner declines such a check, write the code from what you know, because the owner reads it before it runs.',
       ].join('\n'),
@@ -84,7 +114,7 @@ export async function createCardStepTool(options: {
         const request = await options.stepOf(step)
         if (!request)
           return approvalProblems([`No step has the id "${step}". AIRI started again since its message, so wait until the card sends the step again.`])
-        const gone = approvalProblems([`The script of the step "${request.name}" stopped meanwhile, so nothing waits for this answer. Code still counts, because this computer keeps it for the next run.`])
+        const gone = approvalProblems([`The script of the step "${request.name}" stopped meanwhile, so nothing waits for this answer. The step comes to you again at its next run.`])
         if (problem !== null)
           return await options.answer(step, { problem }) === 'taken' ? ANSWERED : gone
         if (result !== null) {
@@ -105,11 +135,57 @@ export async function createCardStepTool(options: {
           console.warn('[cards] No model described the code of a step:', errorMessageFrom(error))
           return undefined
         })
-        const decision = await requestApproval(toolCallId, stepRequestOf(request, code!, does ?? request.does), abortSignal)
-        const taken = decision?.approved ? await options.answer(step, { code: code!, does }) : undefined
-        return approvalSettled(toolCallId, decision, taken === 'taken'
-          ? 'This computer keeps the code, and the script goes on with it. When it fails, the card sends you the step again.'
-          : 'This computer keeps the code. The script stopped meanwhile, so the next press on the card runs it.')
+        const decision = await requestApproval(toolCallId, stepRequestOf('card-step', request, code!, does ?? request.does), abortSignal)
+        if (!decision?.approved) {
+          // Without a request for other code, nobody answers the step any more, so its script stops.
+          if (!decision?.feedback)
+            await options.answer(step, { declined: true })
+          return approvalSettled(toolCallId, decision, '')
+        }
+        // The question comes with the start of the run, because a run can take minutes, for example music.
+        const check = requestApproval(toolCallId, stepRequestOf('card-step-check', request, code!, does ?? request.does), abortSignal)
+        if (await options.answer(step, { code: code!, does }) !== 'taken') {
+          settleApproval(toolCallId, decision)
+          return approvalSettled(toolCallId, decision, 'The script stopped before the code ran, so nothing tried it. At the next press, the step comes to you again with this code. Give it again when it still fits.')
+        }
+        const answered = new AbortController()
+        let run: CardTrialRun | undefined
+        void options.trialRunOf(step, answered.signal).then(async (ended) => {
+          run = ended
+          if (ended?.state === 'declined')
+            return settleApproval(toolCallId, { approved: false })
+          const fault = ended?.state === 'done' ? await options.faultOf(request, code!, ended, answered.signal) : ended?.error
+          if (fault && !answered.signal.aborted)
+            settleApproval(toolCallId, { approved: false, feedback: fault })
+        }).catch(error => answered.signal.aborted || console.warn('[cards] No model read the run of a step:', errorMessageFrom(error)))
+        const verdict = await check
+        answered.abort()
+        // A reply that stops, for example when the owner speaks, says nothing about the code that the owner allowed.
+        const keeps = !verdict || verdict.approved
+        await options.settleTrial(step, keeps ? 'kept' : verdict.feedback ? 'changed' : 'declined')
+        return approvalSettled(toolCallId, verdict, 'This computer keeps the code, and the script goes on.', 'The reply stopped. This computer keeps the code.', feedback => [
+          `The code ran once and did not do the step: ${feedback}`,
+          ...(run ? [`Its calls and what they gave: ${JSON.stringify(run.calls)}`] : []),
+          `This computer did not keep the code. Call this tool again for the step "${step}" with code that does it.`,
+        ].join('\n'))
+      },
+    }),
+    tool({
+      name: REDO_CARD_STEP_TOOL_NAME,
+      description: [
+        'Takes back the code that this computer keeps for a step of a recipe. Use it when the step runs without an error and does not do its work, for example when the owner sees or hears no result.',
+        'The step then comes to you as a message at its next run, with the old code and the problem, and you answer it with other code. So run the script again after this call, with `builtIn_cardEvent` or with a press of the owner. A change of the recipe does not repair the code of a step, and a new name for the step only hides the problem.',
+      ].join('\n'),
+      inputSchema: await toJsonSchema(redoParameters) as JSONSchema7,
+      strict: true,
+      execute: async (rawInput) => {
+        const parsed = safeParse(redoParameters, rawInput)
+        if (!parsed.success)
+          return approvalProblems(['The input does not match the schema. Give recipe, step, and problem.'])
+        const { recipe, step, problem } = parsed.output
+        if (!await options.rejectCode(recipe, step, problem))
+          return approvalProblems([`This computer keeps no code for a step "${step}" of a recipe with the id "${recipe}". Read the recipe for its id and the names in \`locals\`. A step without code comes to you at its next run.`])
+        return JSON.stringify({ status: 'rejected', note: 'This computer does not run that code any more. Run the script again, and the step comes to you.' })
       },
     }),
   ]
