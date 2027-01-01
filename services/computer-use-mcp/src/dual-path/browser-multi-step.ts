@@ -114,7 +114,7 @@ function renderFixtureHtml(drafts: DraftRecord[]): string {
   }).join('\n')
 
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <title>AIRI Multi-Step Draft Verification Fixture</title>
@@ -305,7 +305,7 @@ export async function startBrowserDraftFixtureApp(): Promise<BrowserDraftFixture
             {
               ok: true,
               target: draft.id,
-              toast: '已保存',
+              toast: 'Saved',
               displayedVersion: claimedVersion,
               persisted: false,
             },
@@ -343,7 +343,7 @@ export async function startBrowserDraftFixtureApp(): Promise<BrowserDraftFixture
           {
             ok: true,
             target: draft.id,
-            toast: '已保存',
+            toast: 'Saved',
             displayedVersion: draft.version,
             executionId: draft.lastExecutionId,
             writeMarker: draft.writeMarker,

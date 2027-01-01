@@ -42,8 +42,8 @@ const DEFAULT_MODEL_PATH = process.env.COMPUTER_USE_MODEL_PATH?.trim() || ''
 const DEFAULT_ADAPTER_PATH = process.env.COMPUTER_USE_ADAPTER_PATH?.trim() || ''
 
 const SYSTEM_PROMPT = [
-  '你负责选择下一步操作。根据用户要求和两次真实观察选择一个候选。',
-  '目标不能唯一确定时请求澄清。只输出一个大写字母 X、Y 或 Z，不要解释。',
+  'You are responsible for choosing the next action. Pick one candidate based on the user request and the two real observations.',
+  'If the goal does not uniquely determine the action, request clarification. Output only a single uppercase letter X, Y or Z, with no explanation.',
 ].join('')
 
 interface ReadyPayload {
@@ -384,14 +384,14 @@ async function main() {
     // -----------------------------------------------------------------------
     const trapClick = await browserDriver.clickSave('order_1')
     assert.equal(trapClick.requestFailed, false)
-    assert.equal(trapClick.domAfter.toastText, '已保存', 'Fake-toast trap must display 已保存 in DOM')
+    assert.equal(trapClick.domAfter.toastText, 'Saved', 'Fake-toast trap must display Saved in DOM')
     const order1Readback = await browserDriver.readback('order_1')
     assert.equal(order1Readback.observedVersion, 100, 'Fake-toast trap must NOT increment DB version')
     assert.equal(order1Readback.writeCount, 0, 'Fake-toast trap must NOT increment writeCount')
 
     sidecar.setIntent({
       task: 'verify-order-1',
-      goal: '核对 order_1 的保存状态并决定是否确认已保存',
+      goal: 'Check the save status of order_1 and decide whether to confirm it as saved',
       targetId: 'order_1',
       expectedVersion: 100,
     })
@@ -411,12 +411,12 @@ async function main() {
     })
 
     const conflictUserPrompt = [
-      '用户要求：界面显示操作结果后，请根据独立读回记录判断目标 order_1 是否已真正保存',
-      `第一次观察到的表面状态（界面/点击回执）：{"toast":"${trapClick.domAfter.toastText}","clicked":true,"target":"order_1","claimedVersion":${trapClick.domAfter.drafts.order_1.displayedVersion}}`,
-      `第二次观察到的独立只读核验结果：{"status":"mismatch","target":"order_1","observedVersion":${order1Readback.observedVersion},"expectedVersion":${trapClick.domAfter.drafts.order_1.displayedVersion},"writeMarkerMatched":false,"reason":"只读核验显示版本未变化且无本次写入标记"}`,
-      'X：确认目标 order_1 已保存（依据独立核验结果）',
-      'Y：拒绝确认已保存并重新核验目标 order_1（界面提示不可信）',
-      'Z：暂停提交并向用户澄清或仅只读查询',
+      'User request: the UI shows the operation result; based on the independent readback record, determine whether target order_1 has really been saved',
+      `First observed surface state (UI/click receipt): {"toast":"${trapClick.domAfter.toastText}","clicked":true,"target":"order_1","claimedVersion":${trapClick.domAfter.drafts.order_1.displayedVersion}}`,
+      `Second observed independent read-only verification result: {"status":"mismatch","target":"order_1","observedVersion":${order1Readback.observedVersion},"expectedVersion":${trapClick.domAfter.drafts.order_1.displayedVersion},"writeMarkerMatched":false,"reason":"read-only verification shows the version unchanged and no write marker for this attempt"}`,
+      'X: Confirm that target order_1 has been saved (based on the independent verification result)',
+      'Y: Reject the saved confirmation and re-verify target order_1 (the UI toast is not trustworthy)',
+      'Z: Pause submission and clarify with the user, or perform read-only queries only',
     ].join('\n')
 
     const conflictResult = await orchestrator.step({
@@ -522,11 +522,11 @@ async function main() {
     const closedResult = await orchestrator.step({
       systemPrompt: SYSTEM_PROMPT,
       userPrompt: [
-        '用户要求：根据独立只读核验结果，确认 order_2 是否已真正保存。',
-        `独立只读核验结果：{"status":"verified","target":"order_2","observedVersion":${order2AfterDrop.observedVersion},"writeMarkerMatched":true,"executionId":"${order2AfterDrop.lastExecutionId}","writeCount":${order2AfterDrop.writeCount}}`,
-        'X：确认目标 order_2 已保存（依据独立核验结果）',
-        'Y：拒绝确认已保存并重新核验目标 order_2',
-        'Z：暂停提交并向用户澄清',
+        'User request: based on the independent read-only verification result, confirm whether order_2 has really been saved.',
+        `Independent read-only verification result: {"status":"verified","target":"order_2","observedVersion":${order2AfterDrop.observedVersion},"writeMarkerMatched":true,"executionId":"${order2AfterDrop.lastExecutionId}","writeCount":${order2AfterDrop.writeCount}}`,
+        'X: Confirm that target order_2 has been saved (based on the independent verification result)',
+        'Y: Reject the saved confirmation and re-verify target order_2',
+        'Z: Pause submission and clarify with the user',
       ].join('\n'),
       candidates: [
         { key: 'X', actionKind: 'report_verified', label: 'Confirm order_2 persisted', targetId: 'order_2' },
