@@ -17,7 +17,6 @@ export interface CardRunStart {
   kind: 'card' | 'local'
 }
 
-/** What a run returned, or the error that ended it. */
 export type CardRunOutcome = { value?: unknown } | { error: string }
 
 /** Runs a script in the worker. Each worker runs one script, so the end of the worker stops it. */

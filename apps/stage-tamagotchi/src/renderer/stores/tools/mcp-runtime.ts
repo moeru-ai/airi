@@ -100,8 +100,7 @@ export function useMcpRuntime() {
   /** Who started a request, for a turn or a call of a card of the recipe. It names the lanes that keep the session mode. */
   function cardOrigin(recipeId: string) {
     const recipe = recipes.recipes.find(recipe => recipe.id === recipeId)
-    const keeps = recipe?.keepsSessionMode
-    return { kind: 'card' as const, recipeId, ...(recipe ? { recipeName: recipe.name } : {}), ...(keeps?.length ? { keeps: [...keeps] } : {}) }
+    return { kind: 'card' as const, recipeId, ...(recipe ? { recipeName: recipe.name } : {}), ...(recipe?.keepsSessionMode?.length ? { keeps: [...recipe.keepsSessionMode] } : {}) }
   }
 
   /** Whether the owner always allows the tools of a recipe. Each new code of a step still asks before it runs. */

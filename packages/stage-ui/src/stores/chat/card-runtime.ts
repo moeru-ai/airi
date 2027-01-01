@@ -868,7 +868,6 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     return scripts.answerStep(id, answer)
   }
 
-  /** The steps of a recipe with the code that this device keeps for them. */
   function stepsOf(recipeId: string) {
     return recipeLocalsRepo.list(recipeId)
   }

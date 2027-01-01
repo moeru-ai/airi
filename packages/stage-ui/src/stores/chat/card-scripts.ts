@@ -96,7 +96,6 @@ export interface CardTrialRun {
   state: 'running' | 'done' | 'failed' | 'declined' | 'stopped'
   value?: unknown
   error?: string
-  /** The calls of the code, with what each one gave. */
   calls: Array<{ tool: string, args: unknown, result?: unknown, error?: string }>
 }
 
@@ -122,7 +121,6 @@ interface OpenStep {
 export interface CardScriptsHost {
   /** Gives a step to the character in the conversation of its card. False when the chat did not take the message. */
   tell: (request: CardStepRequest, text: string) => Promise<boolean>
-  /** Stores the state of a call in the part of its card. */
   storeCall: (place: CardPlace, call: ChatPartCall) => void
   /** The owner declined a call of a script, so the script stops. */
   declined: (place: CardPlace, script: string) => void

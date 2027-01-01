@@ -586,7 +586,7 @@ export class CardScript {
     return this.at(path, handle => this.context.typeof(handle))
   }
 
-  /** The source text of a function that the module exports, for a check that reads the code of a function without a call. */
+  /** The source text of a function that the module exports. The character reads it when a step of the script needs code. */
   sourceOf(path: readonly string[]): string {
     return this.at(path, handle => this.context.getString(handle))
   }

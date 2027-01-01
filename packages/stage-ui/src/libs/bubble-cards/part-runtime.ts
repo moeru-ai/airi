@@ -628,7 +628,6 @@ export class CardPartRuntime {
     return capability
   }
 
-  /** Asks the owner for a use of a script, and waits for the yes. */
   private async askOwner(run: ActiveRun, use: CardUse) {
     const event = `${run.name}:${nanoid()}`
     const allowed = Promise.withResolvers<void>()
