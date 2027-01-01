@@ -14,8 +14,6 @@ export const bundledTerminalServerName = 'airi-terminal'
 /** Private requests on a Main-managed stdio connection. These methods are never registered in the model tool catalog. */
 export const terminalExecuteMethod = 'airi/terminal/execute-prepared'
 export const terminalDiscardMethod = 'airi/terminal/discard-prepared'
-/** Stops a command that runs. The request that started it still answers, with the real end of the command. */
-export const terminalStopMethod = 'airi/terminal/stop-prepared'
 /** Private Main-owned Computer Use approval methods. Public MCP callers cannot reach them. */
 export const computerUseApprovalExecuteMethod = 'airi/computer-use/execute-prepared'
 export const computerUseApprovalRejectMethod = 'airi/computer-use/reject-prepared'
@@ -38,8 +36,7 @@ export const terminalSnapshotSchema = v.strictObject({
   cwdSource: v.picklist(['argument', 'runner-state']),
   /** A card script started the command. The default spawn directory of the chat stays as it is. */
   script: v.optional(v.literal(true)),
-  /** Absent for a command that runs until it ends or stops. */
-  timeoutMs: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+  timeoutMs: v.pipe(v.number(), v.integer(), v.minValue(1)),
   executorPid: v.pipe(v.number(), v.integer(), v.minValue(1)),
   executorPlatform: v.string(),
   executorCwd: v.string(),
@@ -66,7 +63,6 @@ export const terminalCommitSchema = v.strictObject({
   expiresAt: v.pipe(v.number(), v.finite()),
 })
 
-/** Names one prepared operation, to discard it or to stop it. */
 export const terminalDiscardSchema = v.strictObject({
   nonce: v.pipe(v.string(), v.minLength(32)),
   preparedId: v.string(),

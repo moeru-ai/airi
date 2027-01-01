@@ -201,18 +201,9 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
     }
   }
 
-  async function sign(saved: Recipe, terms: RecipeTerms): Promise<RecipeSignResult> {
-    if (!active.value)
-      return { state: 'failed' }
-    const recipe = await recipesStore.describeSteps(saved)
-    // A signature fits only the stored code. The code does the same as before, so the cards keep their approval mode.
-    if (recipe !== saved) {
-      const stored = await recipesStore.update(recipe.id, { module: recipe.module, keepsSessionMode: recipe.keepsSessionMode }, recipe.module)
-      if (stored === 'gone' || stored === 'name-taken')
-        return { state: 'failed' }
-    }
+  async function sign(recipe: Recipe, terms: RecipeTerms): Promise<RecipeSignResult> {
     const { member, hash: content } = await publishedOf(recipe)
-    if (!content)
+    if (!active.value || !content)
       return { state: 'failed' }
     const renewal = recipe.signed && await renewed(recipe.signed, true)
     if (renewal?.refusal)

@@ -1436,6 +1436,7 @@ pages:
           'off': 关闭
           restore: 恢复
           restore_unsaved: 先保存或放弃修改，再恢复。
+          steps: 这台设备上的步骤
           restore_name_taken: 已存在同名配方「{name}」，请将其改名后重试。
           storage_lost: 恢复后，卡片将无法读取已保存的数据。
           load_failed: 历史读取失败，请重试。
@@ -1458,10 +1459,9 @@ pages:
           pending_note: 批准后，每次使用这些能力前都会在对话中询问。
           always: '不再问：{name}'
           files_note: 可读写你选择的文件和配方自己的文件夹。
-          tools_note: 命令和桌面操作沿用聊天的审批方式。
           kinds:
             network: 联网
-            files: 读取文件
+            files: 读写文件
             model: 使用 AI
             timers: 重复定时器
             tools: 使用工具
@@ -1585,9 +1585,11 @@ pages:
           module_description: 卡片脚本的模块，在 QuickJS 中运行。
           local_steps:
             title: 这台设备上的步骤
-            description: 不随配方分享。
+            description: 不随配方分享、同步或备份。
+            code: '{name} 的代码'
             empty: 首次运行时由角色编写。
             outdated: 已失效，下次运行时由角色重写。
+            stopped: 已停用，原因：{problem}
             delete: 删除
             delete_confirm: 再次点击删除
           cards: 卡片

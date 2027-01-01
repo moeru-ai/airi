@@ -6,3 +6,5 @@ export const recipeFolder = defineInvokeEventa<string, { recipeId: string }>('ev
 export const recipeFileWrite = defineInvokeEventa<string, { recipeId: string, name: string, bytes: ArrayBuffer }>('eventa:invoke:recipe-files:write')
 /** Reads a text file from the folder of a recipe. */
 export const recipeFileRead = defineInvokeEventa<string, { recipeId: string, name: string }>('eventa:invoke:recipe-files:read')
+/** Moves the folder of a recipe to the trash. */
+export const recipeFilesRemove = defineInvokeEventa<void, { recipeId: string }>('eventa:invoke:recipe-files:remove')

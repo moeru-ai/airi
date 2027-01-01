@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import type { CardCallDetails } from '../../../../database/repos/card-calls.repo'
 import type { BubblePartPlace } from '../../../../libs/bubble-cards'
 import type { ChatPartCall } from '../../../../types/chat'
 
 import { Tooltip, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
-import { computedAsync, useMutationObserver, usePreferredReducedMotion, useResizeObserver } from '@vueuse/core'
+import { computedAsync, usePreferredReducedMotion } from '@vueuse/core'
 import { animate, createSpring } from 'animejs'
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import ToolCallPayload from './tool-call-payload.vue'
@@ -16,7 +17,9 @@ import { cardPlaceKey } from '../../../../libs/bubble-cards/card-ledger'
 import { NO_RUNNING } from '../../../../libs/bubble-cards/script'
 import { useLlmToolsStore } from '../../../../stores/ai/chat-llm/tools'
 import { useCardRuntimeStore } from '../../../../stores/chat/card-runtime'
+import { NO_DEVICE } from '../../../../stores/chat/card-scripts'
 import { toolIconOf } from '../../../../tools/icons'
+import { momentLabel } from '../../../../utils'
 import { cardActionClasses } from './card-actions'
 
 /**
@@ -29,6 +32,8 @@ defineOptions({ inheritAttrs: false })
 const props = defineProps<{
   calls: readonly ChatPartCall[]
   place: BubblePartPlace & { sessionId: string }
+  /** No card lies on the record, for example while the recipe is off. The record then has an edge of its own. */
+  alone?: boolean
 }>()
 
 const slots = defineSlots<{
@@ -61,11 +66,16 @@ const HELPERS: Readonly<Record<string, { name: () => string, icon: string }>> = 
   writeFile: { name: () => t('stage.chat.card-run.tools.write-file'), icon: 'i-tabler:file-pencil' },
   readFile: { name: () => t('stage.chat.card-run.tools.read-file'), icon: 'i-tabler:file-text' },
   step: { name: () => t('stage.chat.card-run.tools.step'), icon: 'i-tabler:message-circle' },
+  check: { name: () => t('stage.chat.card-run.tools.check'), icon: 'i-tabler:shield' },
   script: { name: () => t('stage.chat.card-run.tools.script'), icon: 'i-tabler:code' },
 }
 
 /** What each call sent and got. A call of another device has no details here. */
-const details = computedAsync(() => cardCallsRepo.list(props.place.sessionId, props.calls.map(call => call.id)), [])
+const details = computedAsync(async () => {
+  const ids = props.calls.map(call => call.id)
+  const kept = await cardCallsRepo.list(props.place.sessionId, ids)
+  return new Map(ids.map((id, index) => [id, kept[index]]))
+}, new Map<string, CardCallDetails | null | undefined>())
 
 /** The values of the arguments on one line, so two calls of one tool read apart. */
 function briefOf(args: unknown) {
@@ -74,9 +84,9 @@ function briefOf(args: unknown) {
   return Object.values(args).map(value => typeof value === 'string' ? value : JSON.stringify(value)).join(' · ')
 }
 
-const rows = computed(() => props.calls.map((call, index) => {
+const rows = computed(() => props.calls.map((call) => {
   const helper = HELPERS[call.tool]
-  const detail = details.value[index]
+  const detail = details.value.get(call.id)
   return {
     ...call,
     name: helper?.name() ?? call.tool,
@@ -97,26 +107,36 @@ const stateTexts: Record<ChatPartCall['state'], () => string> = {
   unknown: () => t('stage.chat.tool-calls.computer-use.unknown'),
 }
 
+/** The calls of the last run. The line and its count tell about this run alone. */
+const lastRun = computed(() => rows.value.filter(row => row.run === rows.value.at(-1)!.run))
+
 /** The line says what runs now, or where the run ended and why. */
 const line = computed(() => {
-  // Scripts run beside each other, so the newest call can be over while an earlier one still runs or waits.
-  const last = (running.value && (rows.value.find(row => row.state === 'waiting') ?? rows.value.find(row => row.state === 'running'))) || rows.value.at(-1)
-  // A step that ran on trial waits for the owner, and none of its calls does.
-  const asks = last?.state === 'done' && Object.values(scripts.value).includes('waiting')
+  // Calls run beside each other, so the newest one can be over while an earlier one still waits or runs.
+  const now = lastRun.value.find(row => row.state === 'waiting') ?? lastRun.value.find(row => row.state === 'running')
+  if (now?.state === 'waiting')
+    return { icon: 'i-tabler:shield', text: now.tool === 'step' ? t('stage.chat.card-run.waiting-step') : t('stage.chat.tool-calls.computer-use.pending'), detail: now.brief }
+  if (now)
+    return { icon: 'i-svg-spinners:ring-resize', text: t('stage.chat.tool-calls.running-one', { name: now.name }), detail: now.brief }
+  if (running.value)
+    return { icon: 'i-svg-spinners:ring-resize', text: t('stage.chat.tool-calls.state.executing') }
+  // A call without a known end matters more than the calls after it.
+  const last = lastRun.value.find(row => row.state === 'unknown') ?? lastRun.value.at(-1)
   if (!last)
-    return running.value ? { icon: 'i-svg-spinners:ring-resize', text: t('stage.chat.tool-calls.state.executing') } : undefined
+    return undefined
   const { name, brief } = last
-  if (last.state === 'waiting' || asks)
-    return { icon: 'i-tabler:shield', text: last.tool === 'step' ? t('stage.chat.card-run.waiting-step') : t('stage.chat.tool-calls.computer-use.pending'), detail: brief }
-  if (running.value || last.state === 'running')
-    return { icon: 'i-svg-spinners:ring-resize', text: t('stage.chat.tool-calls.running-one', { name }), detail: brief }
   if (last.state === 'unknown')
     return { icon: 'i-tabler:help', text: t('stage.chat.tool-calls.unknown-one', { name }), detail: brief }
   if (last.state === 'stopped')
     return { icon: 'i-tabler:player-stop', text: t('stage.chat.card-run.stopped', { name }), detail: brief }
+  // The step fails only when the character gave no answer. Code that failed shows as its own call.
+  if (last.state === 'error' && last.tool === 'step')
+    return { icon: 'i-tabler:circle-x', failed: true, text: t('stage.chat.card-run.unanswered') }
+  if (last.state === 'error' && last.detail?.error === NO_DEVICE)
+    return { icon: 'i-tabler:circle-x', failed: true, text: t('stage.chat.card-run.no-device') }
   if (last.state === 'error')
     return { icon: 'i-tabler:circle-x', failed: true, text: t('stage.chat.tool-calls.failed-one', { name }), detail: last.detail?.error }
-  const names = new Intl.ListFormat(locale.value, { type: 'conjunction' }).format(new Set(rows.value.map(row => row.group)))
+  const names = new Intl.ListFormat(locale.value, { type: 'conjunction' }).format(new Set(lastRun.value.map(row => row.group)))
   return { icon: 'i-tabler:check', text: t('stage.chat.card-run.called', { names }) }
 })
 
@@ -148,30 +168,6 @@ function popIn(el: Element, done: () => void) {
 const scroller = useTemplateRef<HTMLElement>('scroller')
 const list = useTemplateRef<HTMLElement>('list')
 const fadeStyle = useScrollEdgeFade(scroller, 'y', list)
-// A run that goes on keeps its newest call in view, until the reader scrolls up.
-let atEnd = true
-let top = 0
-function toEnd() {
-  if (atEnd)
-    scroller.value?.scrollTo({ top: scroller.value.scrollHeight })
-}
-function onScroll() {
-  const { scrollHeight, clientHeight, scrollTop } = scroller.value!
-  // A scroll event also comes when the list grows, and only a scroll up leaves the end.
-  if (scrollHeight - clientHeight - scrollTop < 4)
-    atEnd = true
-  else if (scrollTop < top)
-    atEnd = false
-  top = scrollTop
-}
-watch(scroller, (element) => {
-  atEnd = true
-  if (element)
-    void nextTick(toEnd)
-})
-const follow = () => running.value && toEnd()
-useMutationObserver(list, follow, { childList: true })
-useResizeObserver(list, follow)
 </script>
 
 <template>
@@ -181,7 +177,7 @@ useResizeObserver(list, follow)
       v-if="slots.actions || line"
       v-bind="$attrs"
       :class="[
-        'card-run-record', '-mt-4 pt-4', 'rounded-b-2xl', 'transition-colors duration-200',
+        'card-run-record', alone ? 'mt-2 rounded-2xl' : '-mt-4 pt-4 rounded-b-2xl', 'transition-colors duration-200',
         line ? 'card-run-record-filled bg-primary-100/70 dark:bg-primary-900/50' : '',
       ]"
     >
@@ -205,7 +201,7 @@ useResizeObserver(list, follow)
             <span :class="['font-medium', 'text-neutral-800 dark:text-neutral-100']">{{ line.text }}</span>
             <span v-if="line.detail" :class="['ms-1.5']">{{ line.detail }}</span>
           </span>
-          <span v-if="rows.length" :class="['shrink-0 tabular-nums', 'text-neutral-500 dark:text-neutral-400']">{{ t('stage.chat.card-run.count', { count: rows.length }, rows.length) }}</span>
+          <span v-if="lastRun.length" :class="['shrink-0 tabular-nums', 'text-neutral-500 dark:text-neutral-400']">{{ t('stage.chat.card-run.count', { count: lastRun.length }, lastRun.length) }}</span>
           <span :class="['i-mingcute:down-line', 'shrink-0 text-xs', 'text-neutral-500 dark:text-neutral-400', 'transition-transform duration-200', open ? 'rotate-180' : '']" aria-hidden="true" />
         </button>
         <Tooltip v-if="running" :label="t('stage.chat.card-run.stop')">
@@ -223,11 +219,11 @@ useResizeObserver(list, follow)
               ref="scroller"
               :class="['relative max-h-72 overflow-y-auto overscroll-contain', 'mask-[linear-gradient(to_bottom,transparent,black_var(--fade-top),black_calc(100%_-_var(--fade-bottom)),transparent)]']"
               :style="fadeStyle"
-              @scroll.passive="onScroll"
             >
               <div ref="list" :class="['flex flex-col gap-0.5']">
-                <TransitionVertical v-for="row in rows" :key="row.id" :duration="edgeDuration" :appear="!rowsAtOpen.has(row.id)">
+                <TransitionVertical v-for="(row, index) in rows" :key="row.id" :duration="edgeDuration" :appear="!rowsAtOpen.has(row.id)">
                   <div>
+                    <span v-if="row.run !== rows[index - 1]?.run" :class="['block px-1.5 pb-0.5 pt-1', 'text-[11px] tabular-nums', 'text-neutral-500 dark:text-neutral-400']">{{ momentLabel(row.run, Date.now(), locale) }}</span>
                     <button
                       type="button"
                       :aria-expanded="openCalls.has(row.id)"
@@ -251,9 +247,9 @@ useResizeObserver(list, follow)
                     </button>
                     <TransitionVertical :duration="edgeDuration">
                       <div v-if="openCalls.has(row.id)" :class="['flex flex-col gap-2 px-1.5 pb-2 pt-1']">
-                        <ToolCallPayload :label="t('stage.chat.tool-calls.arguments')" :payload="row.detail?.args" />
-                        <ToolCallPayload v-if="row.detail?.error" :label="t('stage.chat.card-run.error')" :payload="row.detail.error" />
-                        <ToolCallPayload v-else :label="t('stage.chat.tool-calls.result')" :payload="row.detail?.result" />
+                        <ToolCallPayload in-scroller :label="t('stage.chat.tool-calls.arguments')" :payload="row.detail?.args" />
+                        <ToolCallPayload v-if="row.detail?.error" in-scroller :label="t('stage.chat.card-run.error')" :payload="row.detail.error" />
+                        <ToolCallPayload v-else in-scroller :label="t('stage.chat.tool-calls.result')" :payload="row.detail?.result" />
                       </div>
                     </TransitionVertical>
                   </div>

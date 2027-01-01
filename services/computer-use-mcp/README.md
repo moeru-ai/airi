@@ -398,9 +398,7 @@ It does not prove that every child process exited.
 Cancellation does not undo side effects.
 Cancellation also does not prove that dispatch never happened.
 On Windows, termination ends the process tree of the shell.
-
-The Host can stop a command that it approved. The command then reports the lifecycle that it reached.
-A command of a recipe script has no time limit. It leaves the working directory of the chat as it is.
+A command of a recipe script runs until it ends or its card stops it. It leaves the working directory of the chat as it is.
 Cleanup of descendant processes is not proven.
 PTY authorization is separate from ordinary command authorization.
 

@@ -2,6 +2,7 @@ import type { DecisionAction, Recipe, RecipeCard, RecipeContent, RecipePermissio
 import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 import type { InferOutput } from 'valibot'
 
+import type { RecipeLocal } from '../database/repos/recipe-locals.repo'
 import type { RecipeContentKey } from '../libs/recipe-content'
 import type { ApprovalRequest, ApprovalRow, ApprovalText } from './approval'
 import type { RecipeBlockOf, VersionBlockOf } from './recipe-block'
@@ -15,11 +16,13 @@ import { toJsonSchema } from 'xsschema'
 
 import { EMOTION_VALUES } from '../constants/emotions'
 import { cardElementsPrompt } from '../libs/bubble-cards/card-node'
+import { REDO_CARD_STEP_TOOL_NAME } from '../libs/bubble-cards/card-step'
 import { readsStorage } from '../libs/bubble-cards/card-storage'
 import { localsOf, problemsOfRecipeCards, problemsOfRecipeTools, storageOf } from '../libs/bubble-cards/recipe-card-check'
 import { changedKeys, decisionTargetsOf, recipeWith, recipeWithName, shownRecipeOf, versionsOfChange } from '../libs/recipe-content'
 import { versionMarkOf } from '../libs/recipe-signature'
 import { approvalProblems, approvalSettled, approvalStates, decideApproval, requestApproval, settleApproval } from './approval'
+import { codeEditSchema, editCode } from './code-edits'
 import { blockedRecipeReason } from './recipe-block'
 
 export const PROPOSE_RECIPE_TOOL_NAME = 'builtIn_proposeRecipe'
@@ -37,7 +40,7 @@ const PERMISSION_USES: Record<RecipePermission['kind'], string> = {
   network: 'a card fetches',
   files: 'a card opens or saves a file, or a script uses the folder of the recipe',
   timers: 'a card sets a timer that comes again: a wake with `every`, or a wake that the event of a timer sets',
-  tools: 'a script does a step of this computer with `local`, for example a command or a tool of an MCP server',
+  tools: 'a script does a step of this computer with `local`: a command, or a tool of an MCP server',
 }
 
 const permissionUses = RECIPE_PERMISSION_KINDS.map(kind => `"${kind}": ${PERMISSION_USES[kind]}`).join('. ')
@@ -167,64 +170,30 @@ const PROPOSE_RECIPE_DESCRIPTION = [
 const SCRIPTS_DESCRIPTION = [
   '## Scripts',
   '',
-  'A card does a job of several steps with a script, an async function in `runs`. Use one when a press or a code word starts work that makes more than one call, that computes for long, or that uses this computer: its folders and files in any format, its commands, its apps, or the tools of an MCP server. The card then does the job the same way each time, without a turn of yours. The effect `open` gives the text of one file, so a folder, many files, or a format such as Excel, PDF, or an image needs a script. Shell commands and apps that a request names belong here. A card that only counts, shows, or asks once needs no script.',
+  'A card does a job of several steps with a script, an async function in `runs`. Use one when a press or a code word starts work that makes more than one call, that computes for long, or that uses this computer: its folders and files in any format, its commands, its apps, or the tools of an MCP server. The card then does the job the same way each time, without a turn of yours. The effect `open` gives the text of one file, so a folder, many files, or a format that is no text needs a script. Shell commands and apps that a request names belong here. A card that only counts, shows, or asks once needs no script.',
   '',
-  '```js',
-  'export const start = { card: \'player\', data: {}, text: \'Music\' }',
-  'export const storage = { version: 1 }',
-  'export const locals = { play: \'Plays the sound file `file` until it ends. While it plays, it follows the JSON file `control`: `volume` from 0 to 1, and `seek`, the second to go to.\' }',
-  'export const cards = {',
-  '  player: {',
-  '    view(data, state, stored, running) { /* draw the song, its volume, and a stop button while running.play */ },',
-  '    on({ name, value }, data, state, stored, running) {',
-  '      if (name === \'start\' || name === \'again\') return { run: { name: \'compose\', restart: true } }',
-  '      if (name === \'compose:done\' && (value?.error || value?.refused)) return { update: { state: { ...state, problem: true }, text: \'No song\' } }',
-  '      if (name === \'compose:done\') return { run: { name: \'play\', restart: true } }',
-  '      if (name === \'volume\' || name === \'seek\') {',
-  '        const control = { ...state.control, [name]: value }',
-  '        return { update: { state: { ...state, control } }, store: { volume: control.volume }, run: { name: \'steer\', restart: true } }',
-  '      }',
-  '      if (name === \'stop\') return { run: { name: \'play\', stop: true } }',
-  '    },',
-  '  },',
-  '}',
-  'export const runs = {',
-  '  async compose({ stored, ask, files, show }) {',
-  '    const song = await ask(\'Write a short tune. Answer with the JSON { title, notes: [{ pitch, at, seconds }] }.\')',
-  '    const id = Date.now()',
-  '    const file = await files.write(\'song-\' + id + \'.wav\', synth(song.notes))',
-  '    await show({ id, title: song.title, file, control: { volume: stored?.volume ?? 1, seek: 0 }, problem: false }, \'Wrote \' + song.title)',
-  '  },',
-  '  async play({ state, files, local, show }) {',
-  '    const control = await files.write(\'control-\' + state.id + \'.json\', JSON.stringify(state.control))',
-  '    await local(\'play\', { file: state.file, control }, () => show({ since: Date.now() }))',
-  '    await show({ since: null })',
-  '  },',
-  '  async steer({ state, files }) {',
-  '    await files.write(\'control-\' + state.id + \'.json\', JSON.stringify(state.control))',
-  '  },',
-  '}',
-  '```',
+  'Beside `cards`, the module of such a recipe exports:',
+  '- `runs`: each script by its name, as an async function.',
+  '- `locals`: each step of this computer by its name, as a sentence.',
+  '- `start`: the card that a code word shows, as `{ card, data, text }`.',
   '',
+  'How they work together:',
   '- `on` starts a script with the effect `run: { name, value }`. A start while a script of that name runs changes nothing, and with `restart: true` the new one takes its place. `run: { name, stop: true }` stops it. `run` also takes a list of these. Presses and drags work while a script runs.',
-  '- When a script ends, `on` gets the event `name:done` with the value that it returned, `{ error }`, or `{ refused: true, reason }` after the owner stopped it or a quit cut it off. A script that the card stops or restarts itself sends no event.',
-  '- `view`, `on`, and `actions` get `running` as their last argument. It holds the scripts that run now by name, for example `running.play`. The value is `"waiting"` while a step of the script waits for you or for the owner, so show then that the card gets ready. Read it instead of a flag in the state, which stays wrong after a quit.',
+  '- When a script ends, `on` gets the event `name:done` with the value that it returned or `{}`, with `{ error }`, or with `{ refused: true, reason }` after the owner stopped it or a quit cut it off. A script that the card stops or restarts itself sends no event.',
+  '- `view`, `on`, and `actions` get `running` as their last argument. It holds the scripts that run now: `running.<name>` is true while the script of that name runs. Read it instead of a flag in the state, which stays wrong after a quit.',
   '- A script gets one object: `value`, and `data`, `state`, and `stored` as they were at its start, with these helpers. Each one returns a promise:',
   '  - `show(patch, text)` puts the fields of `patch` into the state, and gives the new state. `text` is the text of the part.',
   '  - `ask(prompt)` asks you and gives your answer, parsed when it is JSON. It needs the capability "model". `fetch(url)` or `fetch({ url, method, body, type })` gives `{ status, ok, body }`, and needs "network".',
-  '  - `files.write(name, content)` writes text or bytes into the folder of the recipe and gives the full path. `files.read(name)` gives the text of a file there. All cards of the recipe write into this one folder, so a file that belongs to one card gets a name of its own, as `song` above. Both need the capability "files".',
-  '  - `hear(names)` waits for the next press with one of the event names and gives `{ name, value }`. That event does not reach `on`.',
-  '  - `local(name, input, onStart)` does a step of this computer and gives its result. It needs the capability "tools". `onStart` runs when the step really starts. The first time, the step waits for you and for the approval of the owner, so start a clock, a progress bar, or a "playing" state in `onStart` and never before the call.',
-  '- Put everything that differs between computers behind `local`: commands, programs, paths, apps, and the names of MCP tools. Everything else stays in the script, because it goes to other people with the recipe and works the same for them. So the script makes the sound, and `local` only plays the file.',
+  '  - `files.write(name, content)` writes text or bytes into the folder of the recipe and gives the full path. `files.read(name)` gives the text of a file there. All cards of the recipe write into this one folder, so a file that belongs to one card gets a name of its own. Both need the capability "files".',
+  '  - `local(name, input, onStart)` does a step of this computer and gives its result. It needs the capability "tools". `onStart` runs when the step really starts. The first time, the step waits for you and for the approval of the owner, so show in `onStart` that the work runs, and never before the call.',
+  '- Put everything that differs between computers behind `local`: commands, programs, paths, apps, and the names of MCP tools. Everything else stays in the script, because it goes to other people with the recipe and works the same for them.',
   '- `locals` says for each step what it does, each field of its input, each field of its result, and when it is done. Write it in one or two sentences in the language of the owner, who reads it on the recipe page. The code of the step comes later from this text, so the names of the fields are those that the script uses. It goes to people with other systems, so say what happens and leave open with what: name no operating system, command, program, or path, also when you know what works here. That belongs into the code of the step. Do not write the code of a step in the recipe, also not as a text that a step runs, because another computer cannot run it. At the first run on a computer, and when its code fails there, the step comes to you as a message, and you answer it there. A change of the sentence asks for new code too, so change it only when the work changes.',
   '- Give each thing that the owner can do its own script, so a press does only what it names.',
   '- Keep a step small, with one effect, and give it what differs between its uses as input.',
-  '- A step that goes on for a while, such as a sound or a recording, starts once. Write each change into a file with `files.write`, and the step follows that file while it runs. A new start for each change cuts the step off, and the owner approves another command.',
-  '- `start` names the card that a code word shows, with its data and its text. The card then gets the event `start` with the value `{ word, text }`: the code word, and what the owner wrote after it. Give a recipe with scripts a code word and a `start`. Each code word shows a new card without a state, so keep in the storage what the owner sets on the card, for example a name or a folder.',
-  '- Before the call, go through the request again, and check that a script does each part that the owner wants done for them.',
+  '- A step that goes on for a while starts once. When the owner changes something meanwhile, write the change into a file with `files.write`, and say in `locals` that the step follows that file. A new start for each change cuts the step off.',
+  '- `start` names the card that a code word shows, with its data and its text. The card then gets the event `start` with the value `{ word, text }`: the code word, and what the owner wrote after it. Give a recipe with scripts a code word and a `start`. Each code word shows a new card without a state, so keep in the storage what the owner sets on the card.',
   '- `view`, `on`, and `actions` have a tenth of a second. Compute for longer in a script.',
   '- Let an error throw. AIRI shows under the card each call that the scripts make and where they stopped, and you get a message about the error. Catch one only when the script can go on without that step.',
-  '- Write the result of a script on the card in one place: the script does it with `show`, or `on` does it in `name:done` with the value that the script returned.',
   '- On the card, show the result and what the owner can do next, and a stop button for a script that can run long. AIRI lists the calls, so the card does not.',
 ].join('\n')
 
@@ -249,11 +218,11 @@ export function composeRecipeProposalPrompt({ scripts = false }: { scripts?: boo
     ...(scripts
       ? [
           '',
-          'Work on this computer that the owner wants to repeat is such an ability too: work on folders and on files in any format, such as Excel, PDF, and photos, or on apps, settings, and other programs, at a press, a code word, or a time. The card of the recipe does it with a script, and each button does what it says: a button that names such work starts a script that calls `local`. The owner can call it a shortcut, a tool, or an automation, or complain about something that they do by hand or that goes wrong each time. Do not build it in another app or with commands of your own, and do not look at the computer first. The script finds out at its first run how this computer does it. It can do what a command or an app can do here, so leave no such part to the hand of the owner.',
+          'Work on this computer that the owner wants to repeat is such an ability too: work on folders and on files in any format, or on apps, settings, and other programs, at a press, a code word, or a time. The card of the recipe does it with a script, and each button does what it says: a button that names such work starts a script that calls `local`. The owner can call it a shortcut, a tool, or an automation, or complain about something that they do by hand or that goes wrong each time. Do not build it in another app or with commands of your own, and do not look at the computer first. The script finds out at its first run how this computer does it. It can do what a command or an app can do here, so leave no such part to the hand of the owner.',
           '',
-          'When the owner leaves something open, such as a folder, a time, or an amount, choose a good value and let the owner change it on the card. Ask first only when you cannot tell what the work is.',
+          'When the owner leaves something open, choose a good value and let the owner change it on the card. Ask first only when you cannot tell what the work is.',
           '',
-          'Propose the work itself, and not a checklist or a plan of it. When the request is too large for one recipe, propose the part that helps the owner most now, so that it works, and name the next part in your reply. When the owner wants the work to happen without them, a timer starts the script.',
+          'Propose the work itself, and not a checklist or a plan of it. When the owner wants the work to happen without them, a timer starts the script.',
         ]
       : []),
   ].join('\n')
@@ -278,14 +247,9 @@ const permissionSchema = strictObject({
   purpose: pipe(string(), minLength(1), maxLength(200), description('What the recipe uses it for, in one sentence for the owner.')),
 })
 
-const moduleEditSchema = strictObject({
-  find: pipe(string(), minLength(1), description('Text that occurs exactly once in the code now, with its spaces and line breaks.')),
-  replace: pipe(string(), description('The text that takes its place.')),
-})
-
 const proposeRecipeParameters = strictObject({
   recipe: nullable(pipe(string(), maxLength(80), description(`To change a recipe that ${READ_RECIPE_TOOL_NAME} reads, its id. A null field then keeps its value. Null for a new recipe.`))),
-  moduleEdits: nullable(pipe(array(moduleEditSchema), description('With recipe: edits of its code, in order. Null for none.'))),
+  moduleEdits: nullable(pipe(array(codeEditSchema), description('With recipe: edits of its code, in order. Null for none.'))),
   name: pipe(string(), minLength(1), description(`The name of the recipe, as the owner sees it in the list. Short and specific, in the language of the owner. A new name has ${NEW_NAME_MAX_LENGTH} characters at most.`)),
   description: pipe(string(), maxLength(1024), description('When to use the recipe, in one to three sentences in the language of the owner. Start with what it does. Then name the situations and the words of the owner that call for it later, for example "I drank a glass" for a water log, not the words that ask you to make it. Every request carries it, and you decide from it whether to use the recipe, so name the activity, not only its topic.')),
   style: pipe(picklist(['instructions', 'decision']), description('instructions: a manual that you follow. decision: one question that you answer before you reply, when the recipe fits.')),
@@ -483,14 +447,10 @@ function draftOf(recipes: readonly Recipe[], recipe: Recipe) {
 /** A null field of the call keeps the value of `version`. Returns a problem for the model when an edit does not apply. */
 function changedInput(version: ProposalInput, input: ProposalInput): ProposalInput | string {
   const given = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== null)) as Partial<ProposalInput>
-  let module = given.module ?? version.module ?? ''
-  for (const [index, edit] of (input.moduleEdits ?? []).entries()) {
-    const count = module.split(edit.find).length - 1
-    if (count !== 1)
-      return `edit ${index + 1} of moduleEdits does not apply: its find occurs ${count} times in the code. Give text that occurs once, as the code has it now.`
-    module = module.replace(edit.find, () => edit.replace)
-  }
-  return { ...version, ...given, recipe: null, moduleEdits: null, module: module || null }
+  const edited = editCode(given.module ?? version.module ?? '', input.moduleEdits ?? [], 'moduleEdits')
+  if ('problem' in edited)
+    return edited.problem
+  return { ...version, ...given, recipe: null, moduleEdits: null, module: edited.code || null }
 }
 
 /** The labels on the approval card of the fields that a change changes. The steps and a decision share one label. */
@@ -556,6 +516,8 @@ interface CreateProposeRecipeToolOptions {
   scripts?: boolean
   /** What ties the texts of a recipe to one computer. Undefined when other people can use them. */
   tiesOf?: (texts: Readonly<Record<string, string>>, signal?: AbortSignal) => Promise<string | undefined>
+  /** The code that this computer keeps for the steps of a recipe. */
+  stepsOf?: (recipeId: string) => Promise<RecipeLocal[]>
   /** The turn that offers the tool. A proposal that its card leaves for a next call goes when this turn settles. */
   turnId: string
   /** Every recipe of the owner, the ones that wait for approval included, so the model can read and change them. */
@@ -797,12 +759,19 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         if (!recipe)
           return JSON.stringify({ status: 'problems', problems: [`No recipe has the id or the name "${parsed.success ? parsed.output.name : ''}". The recipes: ${listed.join(', ') || 'none'}.`] })
         const draft = draftOf(read, recipe)
+        const steps = await options.stepsOf?.(recipe.id)
         return JSON.stringify({
           status: 'read',
           approved: recipe.approved,
           ...(draft !== recipe ? { waiting: 'A change of this recipe waits for the owner. You read the change, and a new change goes into it.' } : {}),
           // The id stays when a change renames the recipe, so the next call names the recipe by it.
           recipe: { ...inputOf(draft), recipe: recipe.id },
+          ...(steps?.length
+            ? {
+                steps: Object.fromEntries(steps.map(({ name, code, problem }) => [name, { code, ...(problem ? { problem } : {}) }])),
+                stepsNote: `The code that this computer runs for the steps in \`locals\`. A change of the recipe does not change it. When a step does not do its work, call ${REDO_CARD_STEP_TOOL_NAME}.`,
+              }
+            : {}),
         })
       },
     }),

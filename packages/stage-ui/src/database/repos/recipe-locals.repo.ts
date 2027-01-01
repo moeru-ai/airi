@@ -1,32 +1,34 @@
 import { normalizeKey, prefixStorage } from 'unstorage'
 
 import { storage } from '../storage'
+import { KEPT_ENTRIES } from './recipe-history.repo'
 
-/**
- * The code that one step of a recipe runs on this computer, for example the command that plays a sound here. The owner
- * approved it on this computer, so it stays on the device: no account sync, recipe file, or signature holds it.
- */
-export interface RecipeLocal {
-  recipeId: string
-  /** The name of the step in `locals` of the module. */
-  name: string
+/** The code of a step at one time. */
+export interface RecipeLocalVersion {
   /** A module whose default export does the step. */
   code: string
-  /** What the code does, in the words that the owner read on its approval card. Absent when no model described it. */
-  does?: string
   /** The sentence of `locals` that the code was written for. */
-  sentence?: string
+  sentence: string
   /** Why the code does not do the step, for example what the owner noticed. The character reads it at the next run. */
   problem?: string
   savedAt: number
 }
 
 /**
- * Whether the code does the step that `sentence` of the recipe describes now. A signature puts what the code does in the
- * place of the sentence, so the code fits both.
+ * The code that one step of a recipe runs on this computer, for example the command that plays a sound here. The owner
+ * confirmed a run of it, so it stays on the device: no account sync, recipe file, signature, or backup holds it.
  */
-export function fitsStep(local: RecipeLocal, sentence: string) {
-  return !local.problem && (local.sentence === sentence || local.does === sentence)
+export interface RecipeLocal extends RecipeLocalVersion {
+  recipeId: string
+  /** The name of the step in `locals` of the module. */
+  name: string
+  /** The code of before, the newest first. */
+  earlier?: RecipeLocalVersion[]
+}
+
+/** Whether the code does the step that `sentence` of the recipe describes now. */
+export function fitsStep(local: RecipeLocalVersion, sentence: string) {
+  return !local.problem && local.sentence === sentence
 }
 
 const records = prefixStorage(storage, 'recipe-locals')
@@ -48,6 +50,12 @@ export const recipeLocalsRepo = {
   },
   async set(local: RecipeLocal) {
     await records.setItemRaw(keyOf(local.recipeId, local.name), local)
+  },
+  /** Gives a step other code, and keeps the code of before. A version that comes back leaves the earlier ones. */
+  async replace(recipeId: string, name: string, next: RecipeLocalVersion) {
+    const before = await this.get(recipeId, name)
+    const earlier = before ? [{ code: before.code, sentence: before.sentence, problem: before.problem, savedAt: before.savedAt }, ...before.earlier ?? []] : []
+    await this.set({ ...next, recipeId, name, earlier: earlier.filter(version => version.code !== next.code).slice(0, KEPT_ENTRIES) })
   },
   async remove(recipeId: string, name: string) {
     await records.removeItem(keyOf(recipeId, name))

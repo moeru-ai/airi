@@ -83,7 +83,7 @@ const useChatSessionSelectionStore = defineStore('chat-session-selection', () =>
 
 /**
  * A part keeps its newest calls up to this number. The account sync drops the cards of a message over 64 KB (see
- * `messageExtraOf`), and a card that plays music makes a call at each move of its bar.
+ * `messageExtraOf`), and a card can run its scripts again and again.
  */
 const PART_CALLS_KEPT = 100
 
@@ -544,8 +544,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
   /**
    * Stores calls of the scripts of a card in its part: a call that the part has takes its new state, and another one goes
-   * to the end. A part keeps its newest {@link PART_CALLS_KEPT} calls and every call that still runs. The details of the
-   * others leave this device. A part that is gone takes none.
+   * to the end. A part keeps its newest {@link PART_CALLS_KEPT} calls. The details of the others leave this device. A part that is gone takes none.
    */
   async function storePartCalls(sessionId: string, messageId: string, partId: string, calls: ChatPartCall[]) {
     const messages = sessionMessages.value[sessionId]
@@ -559,7 +558,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
         return slice
       const known = new Map(toRaw(slice).calls?.map(call => [call.id, toRaw(call)]))
       calls.forEach(call => known.set(call.id, call))
-      const kept = [...known.values()].filter((call, index) => index >= known.size - PART_CALLS_KEPT || call.state === 'running' || call.state === 'waiting')
+      const kept = [...known.values()].slice(-PART_CALLS_KEPT)
       kept.forEach(call => known.delete(call.id))
       dropped.push(...known.keys())
       return { ...toRaw(slice), calls: kept }

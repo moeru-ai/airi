@@ -89,12 +89,18 @@ const PROCESS_GROUP_KILL_GRACE_MS = 5_000
 const OUTPUT_DRAIN_MS = 1_000
 
 /**
+ * The limit of a command of a card script, which the card stops itself: the longest time that a timer of Node takes, less
+ * the 30 seconds that the Host adds for its own limit.
+ */
+const LONGEST_TIMEOUT_MS = 2 ** 31 - 1 - 30_000
+
+/**
  * Signals the process group on POSIX systems.
  *
  * Windows Process Cleanup Boundary:
  * On Windows, child.kill() ends only the shell, and a program that the command
- * started goes on, for example a music player. `taskkill /T` walks the tree of
- * the shell and ends each process in it. A process that left the tree survives,
+ * started goes on. `taskkill /T` walks the tree of the shell and ends each process
+ * in it. A process that left the tree survives,
  * so callers must not assume full cleanup.
  */
 function signalProcessGroup(child: ChildProcess, signal: NodeJS.Signals) {
@@ -183,8 +189,7 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
       requestedCwd,
       cwdSource: requestedCwd ? 'argument' : 'runner-state',
       ...(ofScript ? { script: true as const } : {}),
-      // A card script stops its command itself, so only a limit that it gives applies.
-      ...(ofScript && input.timeoutMs === undefined ? {} : { timeoutMs: Math.max(1, input.timeoutMs ?? config.timeoutMs) }),
+      timeoutMs: Math.max(1, input.timeoutMs ?? (ofScript ? LONGEST_TIMEOUT_MS : config.timeoutMs)),
       executorPid: pid,
       executorPlatform: platform,
       executorCwd: processCwd(),
@@ -264,30 +269,28 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
       if (signal?.aborted)
         stop()
 
-      const stopTimer = timeoutMs === undefined
-        ? undefined
-        : setTimeout(() => {
-            if (finished)
-              return
+      const stopTimer = setTimeout(() => {
+        if (finished)
+          return
 
-            timedOut = true
-            finished = true
-            stop()
-            const timeoutStderr = appendTimeoutMessage(stderr, timeoutMs)
-            resolve({
-              command: input.command,
-              stdout: stdout.value,
-              stderr: timeoutStderr.value,
-              stdoutTruncated: stdout.truncated,
-              stderrTruncated: timeoutStderr.truncated,
-              stdoutOriginalLength: stdout.originalLength,
-              stderrOriginalLength: timeoutStderr.originalLength,
-              exitCode: 124,
-              effectiveCwd,
-              durationMs: Date.now() - startedAt,
-              timedOut: true,
-            })
-          }, timeoutMs)
+        timedOut = true
+        finished = true
+        stop()
+        const timeoutStderr = appendTimeoutMessage(stderr, timeoutMs)
+        resolve({
+          command: input.command,
+          stdout: stdout.value,
+          stderr: timeoutStderr.value,
+          stdoutTruncated: stdout.truncated,
+          stderrTruncated: timeoutStderr.truncated,
+          stdoutOriginalLength: stdout.originalLength,
+          stderrOriginalLength: timeoutStderr.originalLength,
+          exitCode: 124,
+          effectiveCwd,
+          durationMs: Date.now() - startedAt,
+          timedOut: true,
+        })
+      }, timeoutMs)
 
       child.stdout?.on('data', chunk => appendOutput(stdout, chunk.toString('utf-8')))
       child.stderr?.on('data', chunk => appendOutput(stderr, chunk.toString('utf-8')))

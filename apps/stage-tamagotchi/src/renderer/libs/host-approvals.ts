@@ -9,7 +9,7 @@ import { settleApproval } from '@proj-airi/stage-ui/tools/approval'
 import { useIntersectionObserver } from '@vueuse/core'
 import { computed, nextTick, onScopeDispose, shallowReactive } from 'vue'
 
-import { cardIdOf, HostApprovalCards, OUTCOME_DECISIONS } from './host-approval-card'
+import { cardIdOf, HostApprovalCards, OUTCOME_DECISIONS, scriptRecipeOf } from './host-approval-card'
 
 /** One action that waits, or waited, for the owner in this window. */
 export interface HostApproval {
@@ -79,6 +79,8 @@ export class HostApprovals {
       rootMargin: Readonly<Ref<string>>
     },
     private readonly onDecided?: (lane: 'terminal' | 'computer_use', approved: boolean) => void,
+    /** The owner always allows the tools of a recipe from now on. */
+    private readonly onAlways?: (recipeId: string) => void,
   ) {
     this.unplaced = computed(() => {
       const waiting = [...this.approvals.values()].filter(approval => !approval.settled)
@@ -128,10 +130,14 @@ export class HostApprovals {
     if (this.approvals.has(view.actionId))
       return
     this.approvals.set(view.actionId, { view, cardId: cardIdOf(view.actionId), toolCallId: view.kind === 'terminal' ? view.snapshot.toolCallId : view.toolCallId, settled: false })
-    void this.cards.open(view).then(async (approved) => {
+    void this.cards.open(view).then(async (decision) => {
+      const approved = decision?.approved
       this.markSettled(view.actionId)
       if (approved !== undefined && !this.settledByMain.has(view.actionId)) {
         this.onDecided?.(view.kind === 'terminal' ? 'terminal' : 'computer_use', approved)
+        const recipeId = scriptRecipeOf(view)
+        if (decision?.always && recipeId)
+          this.onAlways?.(recipeId)
         await this.channel.decide({ actionId: view.actionId, approved }).catch(error => console.warn('Failed to send an approval decision:', errorMessageFrom(error)))
       }
     })

@@ -7,6 +7,7 @@ import type { ElectronMcpCallToolResult } from '../../../shared/eventa'
 import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
+import { capabilityOf } from '@proj-airi/stage-ui/libs/recipe-content'
 import { getSpeechBusContext, voiceGenerationEnded } from '@proj-airi/stage-ui/services/speech/bus'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
@@ -20,8 +21,8 @@ import { onScopeDispose } from 'vue'
 import * as v from 'valibot'
 
 import { electronMcpCallTool, electronMcpGetRuntimeStatus, electronMcpListTools } from '../../../shared/eventa'
-import { recipeFileRead, recipeFileWrite, recipeFolder } from '../../../shared/eventa/recipe-files'
-import { chatRequestCancel, chatRequestFinish, chatRequestRegister, hostApprovalPresented, hostApprovalSettled } from '../../../shared/eventa/terminal-approval'
+import { recipeFileRead, recipeFilesRemove, recipeFileWrite, recipeFolder } from '../../../shared/eventa/recipe-files'
+import { chatRequestCancel, chatRequestFinish, chatRequestRegister, hostApprovalPresented, hostApprovalSettled, hostScriptCallStarted } from '../../../shared/eventa/terminal-approval'
 
 export const mcpToolIdPrefix = 'mcp:'
 
@@ -37,6 +38,12 @@ const commandOutputSchema = v.object({ exitCode: v.number(), stdout: v.string(),
  */
 function toolValue(result: ElectronMcpCallToolResult, ofHost: boolean): unknown {
   const text = (result.content ?? []).flatMap(part => part.type === 'text' && typeof part.text === 'string' ? [part.text] : []).join('\n')
+  const status = ofHost ? result.structuredContent?.status : undefined
+  // Only the owner rejects a call of a script, because the Host asks where Auto refuses.
+  if (status === 'rejected')
+    throw new CardCallDeclined()
+  if (status === 'unknown' || status === 'cancelled')
+    throw new CardCallUnknown(text || 'The result of the call is unknown. Check what it did before you repeat it.')
   const command = v.safeParse(commandOutputSchema, result.structuredContent?.backendResult)
   if (command.success) {
     const { exitCode, stdout, stderr } = command.output
@@ -44,12 +51,6 @@ function toolValue(result: ElectronMcpCallToolResult, ofHost: boolean): unknown 
       throw new Error(`The command ended with the exit code ${exitCode}. ${[stderr, stdout].map(output => output.trim()).filter(Boolean).join('\n')}`)
     return { exitCode, stdout, stderr }
   }
-  const status = ofHost ? result.structuredContent?.status : undefined
-  // Only the owner rejects a call of a script, because the Host asks where Auto refuses.
-  if (status === 'rejected')
-    throw new CardCallDeclined()
-  if (status === 'unknown' || result.dispatchOutcome === 'outcome_unknown')
-    throw new CardCallUnknown(text || 'The result of the call is unknown. Check what it did before you repeat it.')
   if (result.isError)
     throw new Error(text || 'The tool failed.')
   return result.structuredContent ?? text
@@ -70,8 +71,14 @@ export function useMcpRuntime() {
   const folderOfRecipe = useElectronEventaInvoke(recipeFolder)
   const writeRecipeFile = useElectronEventaInvoke(recipeFileWrite)
   const readRecipeFile = useElectronEventaInvoke(recipeFileRead)
+  const removeRecipeFiles = useElectronEventaInvoke(recipeFilesRemove)
 
   const requests = new Map<string, string>()
+  /**
+   * The actions of the chats that still owe a result, by their id. `noticed`: a notice brings the result after the decision
+   * of the owner, and starts another turn. The result of each other action comes in the turn that asked.
+   */
+  const pending = new Map<string, { sessionId: string, turnId?: string, noticed: boolean }>()
   const cancellations = new WeakMap<AbortSignal, Set<string>>()
   const keyOf = (sessionId: string, turnId?: string) => JSON.stringify([sessionId, turnId])
   let refreshGeneration = 0
@@ -95,6 +102,12 @@ export function useMcpRuntime() {
     return { kind: 'card' as const, recipeId, ...(recipe ? { recipeName: recipe.name } : {}), ...(keeps?.length ? { keeps: [...keeps] } : {}) }
   }
 
+  /** Whether the owner always allows the tools of a recipe. Each new code of a step still asks before it runs. */
+  function allowsTools(recipeId: string) {
+    const recipe = recipes.recipes.find(recipe => recipe.id === recipeId)
+    return recipe !== undefined && capabilityOf(recipe, 'tools', recipes.recipes) === 'allowed'
+  }
+
   const stopBeforeSend = chat.onBeforeSend(async (text, context) => {
     const { sessionId, turnId, message } = context
     // A card wrote the text of this turn, with a report or for the owner's press. The Host asks for each of its actions,
@@ -116,6 +129,11 @@ export function useMcpRuntime() {
     requests.delete(key)
     try {
       if (!finished) {
+        // A cancelled turn gets no notice.
+        for (const [actionId, action] of pending) {
+          if (action.sessionId === sessionId && action.turnId === turnId)
+            pending.delete(actionId)
+        }
         await cancelRequest({ requestId })
         return
       }
@@ -170,26 +188,26 @@ export function useMcpRuntime() {
     return callMcpTool({ ...payload, requestId, attribution }, { signal })
   }
 
-  /** The calls of cards that run now, by their turn, with the function that says whether the call waits for the owner. */
+  /** The calls of cards that run now, by their turn, with the function that says whether the call waits for the owner or runs. */
   const cardCalls = new Map<string, (waits: boolean) => void>()
-  /** The chat and the turn of each action that waits for the owner, by the id of the action. */
-  const approvals = new Map<string, { sessionId: string, turnId?: string }>()
   const eventa = useElectronEventaContext().value
   onScopeDispose(eventa.on(hostApprovalPresented, ({ body }) => {
     if (!body)
       return
     const { sessionId, turnId } = body.kind === 'terminal' ? body.submission : body
-    approvals.set(body.actionId, { sessionId, turnId })
-    if (turnId)
-      cardCalls.get(turnId)?.(true)
+    const call = cardCalls.get(turnId ?? '')
+    call?.(true)
+    if (!call)
+      pending.set(body.actionId, { sessionId, turnId, noticed: body.kind === 'terminal' })
   }))
   onScopeDispose(eventa.on(hostApprovalSettled, ({ body }) => {
-    const turnId = body && approvals.get(body.actionId)?.turnId
+    if (body && (body.outcome === 'closed' || !pending.get(body.actionId)?.noticed))
+      pending.delete(body.actionId)
+  }))
+
+  onScopeDispose(eventa.on(hostScriptCallStarted, ({ body }) => {
     if (body)
-      approvals.delete(body.actionId)
-    // A call without a yes ends, and its end says the rest.
-    if (turnId && body.outcome === 'approved')
-      cardCalls.get(turnId)?.(false)
+      cardCalls.get(body.turnId)?.(false)
   }))
 
   /**
@@ -198,31 +216,26 @@ export function useMcpRuntime() {
    */
   async function callToolForCard({ recipeId, sessionId, tool, args }: CardToolCall, signal: AbortSignal, onWaiting: (waits: boolean) => void): Promise<unknown> {
     const turnId = `card:${nanoid()}`
-    const attribution = { sessionId, turnId, toolCallId: turnId }
     // A command without a directory runs in the folder of the recipe, never where the last command of the chat ran.
     const terminal = tool === bundledTerminalToolName
-    const payload = { name: tool, arguments: terminal ? { ...args, cwd: args.cwd ?? await folderOfRecipe({ recipeId }) } : args }
-    signal.throwIfAborted()
-    const { requestId } = await registerRequest({ sessionId, turnId, text: '', origin: { ...cardOrigin(recipeId), script: true } })
-    // The Host stops a command through its request and then returns how it ended. Other servers take the signal.
-    const cancel = () => requestId && void cancelRequest({ requestId }).catch(error => console.warn('[MCP] Failed to stop a call of a card:', errorMessageFrom(error)))
     const ofHost = tool.startsWith(`${bundledTerminalServerName}::`)
-    signal.addEventListener('abort', cancel, { once: true })
+    const payload = { name: tool, arguments: terminal ? { ...args, cwd: args.cwd ?? await folderOfRecipe({ recipeId }) } : args }
+    await admit({ sessionId, turnId, text: '', origin: { ...cardOrigin(recipeId), script: true, ...(allowsTools(recipeId) ? { allowed: true as const } : {}) } })
     cardCalls.set(turnId, onWaiting)
     try {
-      // A stop during the registration fires no event for the listener above.
-      if (signal.aborted) {
-        cancel()
-        signal.throwIfAborted()
-      }
-      const result = await callMcpTool({ ...payload, requestId, attribution }, ofHost ? undefined : { signal })
-      return toolValue(result, ofHost)
+      // Another server asks nobody, so its call runs at once. The Host says when a command starts.
+      if (!ofHost)
+        onWaiting(false)
+      // The call gets a signal of its own, because the signal of a script outlives its calls.
+      const value = toolValue(await callTool(payload, { callId: turnId, attribution: { sessionId, turnId, toolCallId: turnId }, signal: AbortSignal.any([signal]) }), ofHost)
+      // A desktop action is short, so its end says that it ran.
+      if (ofHost && !terminal)
+        onWaiting(false)
+      return value
     }
     finally {
-      signal.removeEventListener('abort', cancel)
       cardCalls.delete(turnId)
-      if (requestId)
-        await finishRequest({ requestId }).catch(error => console.warn('[MCP] Failed to close a request of a card:', errorMessageFrom(error)))
+      await close(sessionId, turnId, true)
     }
   }
 
@@ -230,7 +243,8 @@ export function useMcpRuntime() {
     callTool: callToolForCard,
     writeFile: (recipeId, name, bytes) => writeRecipeFile({ recipeId, name, bytes }),
     readFile: (recipeId, name) => readRecipeFile({ recipeId, name }),
-    waitsForApproval: sessionId => [...approvals.values()].some(approval => approval.sessionId === sessionId),
+    removeFiles: recipeId => removeRecipeFiles({ recipeId }),
+    owesResult: sessionId => [...pending.values()].some(action => action.sessionId === sessionId),
   }))
 
   async function discover() {
@@ -257,5 +271,10 @@ export function useMcpRuntime() {
       return { tools, connected: Boolean(servers?.length || catalog?.length) }
   }
 
-  return { discover, cancelDiscovery }
+  /** The notice with the result of an action reached its chat. */
+  function noticeArrived(actionId: string) {
+    pending.delete(actionId)
+  }
+
+  return { discover, cancelDiscovery, noticeArrived }
 }

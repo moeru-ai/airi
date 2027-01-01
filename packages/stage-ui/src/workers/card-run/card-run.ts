@@ -4,6 +4,7 @@ import { defineInvoke, defineInvokeHandler } from '@moeru/eventa'
 import { createContext } from '@moeru/eventa/adapters/webworkers'
 import { errorMessageFrom } from '@moeru/std'
 
+import { waitWithSignal } from '../../utils/wait-with-signal'
 import { callCardRunHelper, startCardRun } from './card-run-events'
 
 /** Runs a helper of a script on the main thread. An error that it throws is thrown in the script. */
@@ -25,14 +26,10 @@ export async function runCardScript(start: CardRunStart, help: CardRunHelper, si
       return JSON.stringify({ error: errorMessageFrom(error) ?? `The helper "${helper}" failed.` })
     }
   })
-  const stopped = Promise.withResolvers<never>()
-  const stop = () => stopped.reject(signal.reason)
-  signal.addEventListener('abort', stop, { once: true })
   try {
-    return await Promise.race([defineInvoke(context, startCardRun)(start), stopped.promise])
+    return await waitWithSignal(defineInvoke(context, startCardRun)(start), signal)
   }
   finally {
-    signal.removeEventListener('abort', stop)
     worker.terminate()
   }
 }

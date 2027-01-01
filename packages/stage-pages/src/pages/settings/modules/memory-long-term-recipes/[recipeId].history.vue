@@ -19,6 +19,7 @@ import { useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import RecipeChanges from '../components/recipe-changes.vue'
+import RecipeStepHistory from '../components/recipe-step-history.vue'
 
 import { useRecipeApproval } from '../../../../composables/use-recipe-approval'
 import { recipeDrafts } from '../components/recipe-drafts'
@@ -337,6 +338,8 @@ const DOT_CLASSES = {
         </li>
       </TransitionVertical>
     </ol>
+    <!-- The code of the steps belongs to this device, so it has a list beside the history that holds the recipe. -->
+    <RecipeStepHistory v-if="status === 'ready'" :recipe-id="recipeId" :module="history.entries[0]?.content.module" :blocked="blocked.has(recipeId)" :unsaved="recipeDrafts.has(recipeId)" />
   </div>
 </template>
 

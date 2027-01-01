@@ -1,16 +1,17 @@
 import type { CardPlace } from '../../libs/bubble-cards/card-ledger'
 import type { CardScriptHelp, CardScriptRun } from '../../libs/bubble-cards/part-runtime'
+import type { ApprovalDecision } from '../../tools/approval'
 import type { ChatPartCall } from '../../types/chat'
 import type { CardRunOutcome } from '../../workers/card-run/card-run-events'
 import type { Recipe } from '../recipes'
 
 import { errorMessageFrom } from '@moeru/std'
-import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 
 import { cardCallsRepo } from '../../database/repos/card-calls.repo'
 import { fitsStep, recipeLocalsRepo } from '../../database/repos/recipe-locals.repo'
 import { CARD_STEP_TOOL_NAME } from '../../libs/bubble-cards/card-step'
+import { waitWithSignal } from '../../utils/wait-with-signal'
 import { runCardScript } from '../../workers/card-run/card-run'
 
 /**
@@ -24,8 +25,9 @@ export class CardCallDeclined extends Error {
 }
 
 /**
- * A call reached its tool, and nobody knows how it ended, for example after a lost connection. The script stops there.
- * Code that failed goes to the character, and its next version runs the same action once more.
+ * A call ended without a result that says something about the code: nobody knows how it ended, for example after a lost
+ * connection, or it closed before it ran. The script stops there. Code that failed goes to the character, and its next
+ * version runs the same action once more.
  */
 export class CardCallUnknown extends Error {}
 
@@ -43,20 +45,21 @@ export interface CardDevice {
   /**
    * Calls a tool under the approval of the Host and gives its result. An error of the tool rejects. A no of the owner
    * rejects with {@link CardCallDeclined}, and a lost result with {@link CardCallUnknown}. The call runs until it ends or
-   * `signal` stops it. `onWaiting` says when the call waits for the owner, and when the owner allowed it.
+   * `signal` stops it. `onWaiting` says when the call waits for the owner, and when it starts to run.
    */
   callTool: (call: CardToolCall, signal: AbortSignal, onWaiting: (waits: boolean) => void) => Promise<unknown>
   /** Writes a file into the folder of the recipe and gives its full path. */
   writeFile: (recipeId: string, name: string, bytes: ArrayBuffer) => Promise<string>
   /** Reads a text file from the folder of the recipe. */
   readFile: (recipeId: string, name: string) => Promise<string>
-  /** Whether a command of a chat waits for the approval of the owner. Its result starts the next turn of the chat. */
-  waitsForApproval: (sessionId: string) => boolean
+  /** Moves the folder of the recipe to the trash. */
+  removeFiles: (recipeId: string) => Promise<void>
+  /** Whether an action of the character in a chat has no result yet. The result starts the next turn of the chat. */
+  owesResult: (sessionId: string) => boolean
 }
 
 /** A step of this computer that went to the character, because its code is missing here or failed. */
 export interface CardStepRequest {
-  /** It names one `local` call. A script that starts again with the same input takes the id of its stopped call. */
   id: string
   sessionId: string
   recipeId: string
@@ -67,6 +70,7 @@ export interface CardStepRequest {
   name: string
   /** What the step does, in the words of the module. */
   does: string
+  /** The input of the call that came first. */
   input: unknown
   /** The code of the script that waits. It shows which fields of the result the recipe reads. */
   source: string
@@ -75,50 +79,43 @@ export interface CardStepRequest {
 }
 
 /**
- * The answer to a step. `code` does the step here from now on, and the owner approved it with the words in `does`.
- * `result` is the result of this one time, which the character made with its own tools. `problem` fails the step in the
- * script. `declined` says that the owner wants no code for the step, so the script stops.
+ * The answer to a step. `code` runs on trial, and the owner allowed that. `problem` fails the step in the script.
+ * `declined` says that the owner wants no code for the step, so the script stops.
  */
-export type CardStepAnswer = { code: string, does?: string } | { result: unknown } | { problem: string } | { declined: true }
+export type CardStepAnswer = { code: string } | { problem: string } | { declined: true }
 
-/** How the first run of code on trial ended. The tool that gave the code reads it. */
+/** The first run of code on trial. The tool that gave the code reads it. */
 export interface CardTrialRun {
   /**
+   * - `running`: the first call of the code runs, so the owner can see what it does.
    * - `done`: the code gave `value`.
    * - `failed`: the code threw `error`.
    * - `declined`: the owner said no to a call of the code.
    * - `stopped`: the script ended before the code, or the result of a call got lost.
    */
-  state: 'done' | 'failed' | 'declined' | 'stopped'
+  state: 'running' | 'done' | 'failed' | 'declined' | 'stopped'
   value?: unknown
   error?: string
   /** The calls of the code, with what each one gave. */
   calls: Array<{ tool: string, args: unknown, result?: unknown, error?: string }>
 }
 
-/**
- * What becomes of code on trial. `kept`: this computer keeps it. `changed`: the character writes other code, and the
- * script waits for it. `declined`: the script stops.
- */
-export type CardTrialVerdict = 'kept' | 'changed' | 'declined'
-
 /** Code that the owner allowed to run, and that this computer does not keep yet. */
 interface CodeTrial {
   request: CardStepRequest
   code: string
-  does?: string
-  verdict: PromiseWithResolvers<CardTrialVerdict>
+  /** Undefined when the reply stopped before the owner decided. The script then goes on, and nothing keeps the code. */
+  verdict: PromiseWithResolvers<ApprovalDecision | undefined>
   /** Stops the code when the verdict is no. */
   controller: AbortController
 }
 
-/** A `local` call without an answer. It stays after its script stopped, so code for the step still lands. */
+/** A step that the character works on, for every script that waits for it. */
 interface OpenStep {
   request: CardStepRequest
-  /** The character got the step. A call that waits for the code of an earlier call of the step did not go out yet. */
-  told: boolean
-  /** Gives the answer to the script. Absent after the script stopped. */
-  answer?: (answer: CardStepAnswer) => void
+  /** A turn of the chat ran after the character got the step, so the end of that turn is the end of the work. */
+  heard?: boolean
+  waiters: Set<PromiseWithResolvers<CardStepAnswer>>
 }
 
 /** What the scripts need from the chat around them. */
@@ -127,14 +124,10 @@ export interface CardScriptsHost {
   tell: (request: CardStepRequest, text: string) => void
   /** Stores the state of a call in the part of its card. */
   storeCall: (place: CardPlace, call: ChatPartCall) => void
-  /** Whether a turn of a chat runs or waits in line. */
-  hasTurn: (sessionId: string) => boolean
   /** The owner declined a call of a script, so the script stops. */
   declined: (place: CardPlace, script: string) => void
-  /** The code on trial for the step `id` ended a run. */
+  /** The code on trial for the step `id` makes its first call, or ended its run. */
   tried: (id: string, run: CardTrialRun) => void
-  /** A step of a script starts or stops to wait for the character or the owner. */
-  waitingChanged: (place: CardPlace, script: string, waits: boolean) => void
 }
 
 /** A script that runs, with what its helpers need. */
@@ -143,6 +136,7 @@ interface ScriptContext {
   place: CardPlace
   name: string
   signal: AbortSignal
+  startedAt: number
   /** What each step of this computer does, by name. */
   locals: Record<string, unknown>
   source: string
@@ -152,21 +146,8 @@ interface ScriptContext {
   starts: Map<number, () => void>
 }
 
-/** Resolves with `promise`, or rejects with the reason of `signal` once it aborts. */
-async function untilAborted<T>(promise: Promise<T>, signal: AbortSignal) {
-  signal.throwIfAborted()
-  const aborted = Promise.withResolvers<never>()
-  const stop = () => aborted.reject(signal.reason)
-  signal.addEventListener('abort', stop, { once: true })
-  try {
-    return await Promise.race([promise, aborted.promise])
-  }
-  finally {
-    signal.removeEventListener('abort', stop)
-  }
-}
-
-const NO_DEVICE = 'This device cannot do this. The desktop app of AIRI can.'
+/** The record under the card shows its own words for this error. */
+export const NO_DEVICE = 'This device cannot do this. The desktop app of AIRI can.'
 
 /** What the character reads for a step that waits. Its answer goes back with the tool of the steps. */
 function stepText(request: CardStepRequest) {
@@ -176,29 +157,37 @@ function stepText(request: CardStepRequest) {
     `Its input now: ${JSON.stringify(request.input ?? null)}`,
     `The script that waits, which shows how it uses the result:\n${request.source}`,
     ...(request.failed
-      ? [`The code that this computer has for the step does not do it: ${request.failed.error}`, `The code:\n${request.failed.code}`]
-      : ['This computer has no code for the step yet.']),
-    `Find out with your tools how this computer does it. Then answer with ${CARD_STEP_TOOL_NAME} and the step "${request.id}".`,
+      ? [
+          `This computer has code for the step that does not do it: ${request.failed.error}`,
+          `The code:\n${request.failed.code}`,
+          `Repair this code. Answer with ${CARD_STEP_TOOL_NAME}, the step "${request.id}", and \`edits\` that change only what the problem needs, so what works stays as it is. Give \`code\` only when the step needs another way.`,
+        ]
+      : [
+          'This computer has no code for the step yet.',
+          `Find out with your tools how this computer does it. Then answer with ${CARD_STEP_TOOL_NAME} and the step "${request.id}".`,
+        ]),
   ].join('\n')
 }
+
+/** One step of one recipe. Code for a step answers each script that waits for it. */
+const keyOf = (recipeId: string, name: string) => JSON.stringify([recipeId, name])
 
 /**
  * Runs the scripts of the recipe cards in the context that runs the cards. A script runs in a worker of its own, and its
  * steps of this computer run the code that this computer keeps for them.
  *
  * A step has one path for every case: the first use, another computer, and code that fails. The script waits, the
- * character answers the step in the conversation of the card, and the script goes on. Code belongs to the step of the
- * recipe, so it answers every call of the step, and it still lands after the owner pressed on the card meanwhile. A result
- * belongs to the input of one call. The open steps live in memory, because a script does not outlive its context.
+ * character answers the step in the conversation of the card, and the script goes on. The open steps live in memory,
+ * because a script does not outlive its context.
  *
- * New code runs on trial. A program can end without an error and still do nothing, for example a player that cannot read
- * the format, and only the owner hears that. So the script holds the result of the code until the verdict.
+ * New code runs on trial. A program can end without an error and still do nothing, and only the owner notices that. So the
+ * script holds the result of the code until the verdict, and this computer keeps the code after a yes.
  */
 export class CardScripts {
   private device: CardDevice | undefined
-  /** The `local` calls without an answer, by their id. */
+  /** The steps that the character works on. */
   private readonly steps = new Map<string, OpenStep>()
-  /** The code on trial, by the id of its step. */
+  /** The code on trial. */
   private readonly trials = new Map<string, CodeTrial>()
 
   constructor(private readonly host: CardScriptsHost) {}
@@ -212,77 +201,79 @@ export class CardScripts {
     }
   }
 
-  /** The step that waits for an answer under `id`. Undefined for a step that has one, and from before the start of AIRI. */
+  /** Removes the folder of a recipe that is gone. */
+  async removeFiles(recipeId: string) {
+    await this.device?.removeFiles(recipeId)
+  }
+
+  private waitingStep(id: string) {
+    return [...this.steps].find(([, open]) => open.request.id === id && open.waiters.size > 0)
+  }
+
+  /** The step that waits for an answer under `id`. Undefined when no script waits for it any more. */
   stepOf(id: string) {
-    return this.steps.get(id)?.request
+    return this.waitingStep(id)?.[1].request
   }
 
-  /** The open calls of the step that `request` describes, without the call of `request`. */
-  private otherCallsOf({ id, recipeId, name, does }: Pick<CardStepRequest, 'id' | 'recipeId' | 'name' | 'does'>) {
-    return [...this.steps.values()].filter(({ request }) => request.id !== id && request.recipeId === recipeId && request.name === name && request.does === does)
-  }
-
-  private tell(open: OpenStep) {
-    open.told = true
-    this.host.tell(open.request, stepText(open.request))
+  /** Answers a step. Code is on trial until {@link settleTrial}. False when no script waits for the step any more. */
+  answerStep(id: string, answer: CardStepAnswer) {
+    const found = this.waitingStep(id)
+    if (!found)
+      return false
+    const [key, { request, waiters }] = found
+    if ('code' in answer)
+      this.trials.set(key, { request, code: answer.code, verdict: Promise.withResolvers(), controller: new AbortController() })
+    this.steps.delete(key)
+    waiters.forEach(waiter => waiter.resolve(answer))
+    return true
   }
 
   /**
-   * Answers a step. `taken`: a script goes on with the answer, and code is on trial until {@link settleTrial}. `untried`:
-   * no script waits for the step now, so nothing can try the code, and the character gets it back at the next run. `gone`:
-   * no script waits for the result, because it belongs to one input.
+   * Ends the trial of the code for the step `id`. After a yes, this computer keeps the code. After a request for changes,
+   * the scripts wait for other code. After a no, they stop.
    */
-  async answerStep(id: string, answer: CardStepAnswer): Promise<'taken' | 'untried' | 'gone'> {
-    const step = this.steps.get(id)
-    if (!step)
-      return 'gone'
-    const others = this.otherCallsOf(step.request)
-    // A call that waits for the code of this one shares a no of the owner too. Another call got a message of its own.
-    const shared = 'code' in answer ? others : 'declined' in answer ? others.filter(open => !open.told) : []
-    const answered = [step, ...shared]
-    const taken = answered.some(open => open.answer)
-    if ('code' in answer) {
-      if (taken)
-        this.trials.set(id, { request: step.request, ...answer, verdict: Promise.withResolvers(), controller: new AbortController() })
-      else
-        await this.keepCode(step.request, answer, 'The script stopped before this code ran, so nobody knows whether it works.')
-    }
-    for (const open of answered) {
-      this.steps.delete(open.request.id)
-      open.answer?.(answer)
-    }
-    // This answer brought no code, so the next call that waited for it goes to the character with its own input.
-    const next = others.find(open => !open.told && open.answer && !shared.includes(open))
-    if (next)
-      this.tell(next)
-    if (taken)
-      return 'taken'
-    return 'code' in answer ? 'untried' : 'gone'
-  }
-
-  private async keepCode({ recipeId, name, does: sentence }: CardStepRequest, { code, does }: Pick<CodeTrial, 'code' | 'does'>, problem?: string) {
-    await recipeLocalsRepo.set({ recipeId, name, code, does, sentence, ...(problem ? { problem } : {}), savedAt: Date.now() })
-  }
-
-  /** Ends the trial of the code for the step `id`. The scripts that ran the code go on, wait for other code, or stop. */
-  async settleTrial(id: string, verdict: CardTrialVerdict) {
-    const trial = this.trials.get(id)
-    if (!trial)
+  async settleTrial(id: string, decision: ApprovalDecision | undefined) {
+    const found = [...this.trials].find(([, trial]) => trial.request.id === id)
+    if (!found)
       return
-    if (verdict === 'kept')
-      await this.keepCode(trial.request, trial)
-    this.trials.delete(id)
-    // The character answers the same step with its next code, also when the script stopped meanwhile.
-    if (verdict === 'changed')
-      this.steps.set(id, { request: trial.request, told: true })
-    trial.verdict.resolve(verdict)
-    if (verdict !== 'kept')
-      trial.controller.abort(new Error('The owner did not keep the code.'))
+    const [key, { request, code, verdict, controller }] = found
+    try {
+      if (decision?.approved)
+        await recipeLocalsRepo.replace(request.recipeId, request.name, { code, sentence: request.does, savedAt: Date.now() })
+    }
+    finally {
+      this.trials.delete(key)
+      // The character answers the same step with its next code, in the turn that runs now.
+      if (decision?.feedback)
+        this.steps.set(key, { request: { ...request, failed: { code, error: decision.feedback } }, heard: true, waiters: new Set() })
+      verdict.resolve(decision)
+      if (decision && !decision.approved)
+        controller.abort(new Error('The owner did not keep the code.'))
+    }
+  }
+
+  /**
+   * Ends the steps that the character left without an answer, for example after a model error. Their scripts fail, and
+   * the next press gives the step to the character again. `busy` says whether a turn of the chat runs or waits in line.
+   */
+  turnsChanged(sessionId: string, busy: boolean) {
+    for (const [key, open] of this.steps) {
+      if (open.request.sessionId !== sessionId)
+        continue
+      if (busy) {
+        open.heard = true
+      }
+      // The character can end a turn to wait for the result of a command, and goes on with the step in the next one.
+      else if (open.heard && !this.device?.owesResult(sessionId)) {
+        this.steps.delete(key)
+        open.waiters.forEach(waiter => waiter.reject(new Error('The character gave no answer to this step.')))
+      }
+    }
   }
 
   /** Runs a script of `recipe` until it ends or `signal` stops it. `help` answers the helpers that reach the part. */
   async run(place: CardPlace, recipe: Recipe, run: CardScriptRun, script: Pick<ScriptContext, 'locals' | 'source'>, help: CardScriptHelp, signal: AbortSignal): Promise<CardRunOutcome> {
-    const context: ScriptContext = { recipe, place, name: run.name, signal, ...script, starts: new Map() }
+    const context: ScriptContext = { recipe, place, name: run.name, signal, startedAt: Date.now(), ...script, starts: new Map() }
     const outcome = await runCardScript({
       module: recipe.module ?? '',
       name: `recipe-${recipe.id}.js`,
@@ -301,7 +292,7 @@ export class CardScripts {
    * The script cannot write or skip the record, so the owner reads what really ran.
    */
   private async recorded<T>(context: ScriptContext, tool: string, args: unknown, call: (onWaiting: (waits: boolean) => void) => Promise<T>): Promise<T> {
-    const { place, signal } = context
+    const { place, signal, startedAt } = context
     const id = nanoid()
     // A view reads the details when the state changes, so they are there before it.
     let kept = Promise.resolve()
@@ -309,7 +300,7 @@ export class CardScripts {
       kept = kept
         .then(() => cardCallsRepo.set(place.sessionId, id, { args, ...details }))
         .catch(error => console.warn('[cards] The details of a call did not save:', errorMessageFrom(error)))
-        .then(() => this.host.storeCall(place, { id, tool, state }))
+        .then(() => this.host.storeCall(place, { id, tool, state, run: startedAt }))
     }
     keep('running')
     try {
@@ -343,6 +334,8 @@ export class CardScripts {
       case 'fetch':
         return this.recorded(context, helper, args[0], () => help(helper, args))
       case 'local':
+        // The character cannot give this device what it lacks, so the script ends here.
+        this.ofDevice()
         await help('useTools', [])
         return this.runStep(context, String(args[0]), args[1], Number(args[2]))
       case 'stepStart':
@@ -354,23 +347,13 @@ export class CardScripts {
 
   /** An async function, so a device that is missing fails inside the record of its call. */
   private async callTool({ recipe, place, name, signal }: ScriptContext, tool: string, args: Record<string, unknown>, onWaiting: (waits: boolean) => void) {
-    let waited = false
     try {
-      return await this.ofDevice().callTool({ recipeId: recipe.id, sessionId: place.sessionId, tool, args }, signal, (waits) => {
-        waited = waits
-        this.host.waitingChanged(place, name, waits)
-        onWaiting(waits)
-      })
+      return await this.ofDevice().callTool({ recipeId: recipe.id, sessionId: place.sessionId, tool, args }, signal, onWaiting)
     }
     catch (error) {
       if (error instanceof CardCallDeclined)
         this.host.declined(place, name)
       throw error
-    }
-    finally {
-      // A question that closed without a yes ends the call, and the script can go on.
-      if (waited)
-        this.host.waitingChanged(place, name, false)
     }
   }
 
@@ -389,37 +372,35 @@ export class CardScripts {
     if (typeof does !== 'string')
       throw new Error(`The module exports no \`locals.${name}\`, the sentence that says what the step does.`)
     const { recipe } = context
-    let failed: CardStepRequest['failed']
     for (;;) {
       // Another press can come during a trial. It runs the same code, and the same verdict holds for it.
-      const trial = [...this.trials.values()].find(({ request }) => request.recipeId === recipe.id && request.name === name && request.does === does)
+      const open = this.trials.get(keyOf(recipe.id, name))
+      const trial = open?.request.does === does ? open : undefined
       const kept = trial ? undefined : await recipeLocalsRepo.get(recipe.id, name)
-      const code = trial?.code ?? (kept && fitsStep(kept, does) ? kept.code : undefined)
-      if (code !== undefined && code !== failed?.code) {
+      // A recipe that goes back to an earlier sentence runs the code of that time again.
+      const earlier = kept && kept.sentence !== does ? kept.earlier?.find(version => fitsStep(version, does)) : undefined
+      if (earlier)
+        await recipeLocalsRepo.replace(recipe.id, name, earlier)
+      const code = trial?.code ?? earlier?.code ?? (kept && fitsStep(kept, does) ? kept.code : undefined)
+      let failed = kept ? { code: kept.code, error: kept.problem ?? 'The recipe describes the step in another way now, so this code is out of date.' } : undefined
+      if (code !== undefined) {
         const ran = await this.runCode(context, { name, input, call, code }, trial)
-        const verdict = trial ? await this.verdictOf(context, trial) : 'kept'
-        if (verdict === 'declined')
+        const decision = trial && await this.verdictOf(context, trial, name)
+        const refused = decision?.approved === false
+        if (refused && !decision.feedback)
           this.decline(context)
-        if (verdict === 'kept') {
-          if ('value' in ran)
-            return ran.value
-          failed = { code, error: ran.error }
-        }
+        if (!refused && 'value' in ran)
+          return ran.value
+        failed = { code, error: decision?.feedback ?? ('error' in ran ? ran.error : '') }
       }
-      if (kept && code === undefined)
-        failed ??= { code: kept.code, error: kept.problem ?? 'The recipe describes the step in another way now, so this code is out of date.' }
-      const problem = failed
       const answer = await this.recorded(context, 'step', { name, input }, (onWaiting) => {
         onWaiting(true)
-        return this.askCharacter(context, { name, does, input, ...(problem ? { failed: problem } : {}) })
+        return this.askCharacter(context, { name, does, input, ...(failed ? { failed } : {}) })
       })
-      if ('result' in answer)
-        return answer.result
       if ('problem' in answer)
         throw new Error(answer.problem)
       if ('declined' in answer)
         this.decline(context)
-      failed = undefined
     }
   }
 
@@ -429,15 +410,12 @@ export class CardScripts {
     throw new CardCallDeclined()
   }
 
-  /** Waits for the verdict on the code. The card shows the script as waiting meanwhile. */
-  private async verdictOf({ place, name, signal }: ScriptContext, trial: CodeTrial) {
-    this.host.waitingChanged(place, name, true)
-    try {
-      return await untilAborted(trial.verdict.promise, signal)
-    }
-    finally {
-      this.host.waitingChanged(place, name, false)
-    }
+  /** Waits for the verdict on the code. The record says that the owner has to decide. */
+  private verdictOf(context: ScriptContext, trial: CodeTrial, name: string) {
+    return this.recorded(context, 'check', { name }, (onWaiting) => {
+      onWaiting(true)
+      return waitWithSignal(trial.verdict.promise, context.signal)
+    })
   }
 
   /** Runs the code of a step once. A trial gets the calls of the code and how it ended. */
@@ -447,12 +425,16 @@ export class CardScripts {
     const calls: CardTrialRun['calls'] = []
     const ended = (how: Omit<CardTrialRun, 'calls'>) => {
       // The owner can answer while the code still runs, and nobody reads its end then.
-      if (trial && this.trials.get(trial.request.id) === trial)
+      if (trial && this.trials.get(keyOf(context.recipe.id, name)) === trial)
         this.host.tried(trial.request.id, { ...how, calls })
     }
-    const started = () => context.starts.get(call)?.()
+    /** The first call runs, so the step starts now, and the owner can judge what the code does. */
+    const begun = () => {
+      context.starts.get(call)?.()
+      if (trial && this.trials.get(keyOf(context.recipe.id, name)) === trial)
+        this.host.tried(trial.request.id, { state: 'running', calls: [] })
+    }
     let stopped: CardCallDeclined | CardCallUnknown | undefined
-    started()
     try {
       const outcome = await runCardScript({ module: code, name: `${name}.js`, path: ['default'], input: JSON.stringify({ input }), kind: 'local' }, async (_helper, [tool, args]) => {
         const made: CardTrialRun['calls'][number] = { tool: String(tool), args }
@@ -460,9 +442,8 @@ export class CardScripts {
         try {
           const result = await this.recorded(run, made.tool, args, onWaiting => this.callTool(run, made.tool, args as Record<string, unknown>, (waits) => {
             onWaiting(waits)
-            // Nothing ran before the owner allowed the first call, so the step starts now.
             if (first && !waits)
-              started()
+              begun()
           }))
           made.result = result
           return result
@@ -474,9 +455,10 @@ export class CardScripts {
           throw error
         }
       }, signal)
+      // Code can catch the error and go on, and the run still ends with the call that the owner declined or that got lost.
+      if (stopped)
+        throw stopped
       if ('error' in outcome) {
-        if (stopped instanceof CardCallUnknown)
-          throw stopped
         ended({ state: 'failed', error: outcome.error })
         return { error: outcome.error }
       }
@@ -495,35 +477,22 @@ export class CardScripts {
     }
   }
 
-  /**
-   * Gives a step to the character and waits for the answer. While the character works on a call of the step, another call
-   * waits for that answer first, because code answers both.
-   */
+  /** Gives a step to the character and waits for the answer. A step that the character works on already goes out once. */
   private async askCharacter({ recipe, place, name: script, source, signal }: ScriptContext, step: Pick<CardStepRequest, 'name' | 'does' | 'input' | 'failed'>): Promise<CardStepAnswer> {
-    signal.throwIfAborted()
-    const { sessionId } = place
-    const id = nanoid()
-    const calls = this.otherCallsOf({ id, recipeId: recipe.id, name: step.name, does: step.does }).filter(open => open.request.sessionId === sessionId)
-    // The script stopped and started again with the same input, so the answer to the stopped call fits this one.
-    const stopped = calls.find(open => !open.answer && isEqual(open.request.input, step.input))
-    const { promise, resolve } = Promise.withResolvers<CardStepAnswer>()
-    const open: OpenStep = {
-      request: { id: stopped?.request.id ?? id, sessionId, recipeId: recipe.id, recipe: recipe.name, script, source, ...step },
-      told: stopped?.told ?? false,
-      answer: resolve,
+    const key = keyOf(recipe.id, step.name)
+    let open = this.steps.get(key)
+    if (open?.request.does !== step.does) {
+      open = { request: { id: nanoid(), sessionId: place.sessionId, recipeId: recipe.id, recipe: recipe.name, script, source, ...step }, waiters: new Set() }
+      this.steps.set(key, open)
+      this.host.tell(open.request, stepText(open.request))
     }
-    this.steps.set(open.request.id, open)
-    this.host.waitingChanged(place, script, true)
-    // A command that waits for the owner, and the turn after it, belong to the same work on the step.
-    const working = calls.some(open => open.told) && (this.host.hasTurn(sessionId) || this.device?.waitsForApproval(sessionId))
-    if (!working)
-      this.tell(open)
+    const waiter = Promise.withResolvers<CardStepAnswer>()
+    open.waiters.add(waiter)
     try {
-      return await untilAborted(promise, signal)
+      return await waitWithSignal(waiter.promise, signal)
     }
     finally {
-      open.answer = undefined
-      this.host.waitingChanged(place, script, false)
+      open.waiters.delete(waiter)
     }
   }
 }

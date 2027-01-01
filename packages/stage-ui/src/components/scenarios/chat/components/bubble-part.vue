@@ -118,11 +118,11 @@ onErrorCaptured((error) => {
 const cardWindows = inject(cardWindowsKey, undefined)
 /**
  * A card that works on its own drew the part in a reply, so it can leave for a window, and the record of its scripts
- * shows under it. The place stays once it did. A recipe that turns off takes the card away, and its window closes. The
+ * shows under it. A part with a record keeps it while its recipe is off. The place stays once it did. A recipe that turns off takes the card away, and its window closes. The
  * place then closes the gap between the frame and the text of the part.
  */
 const standalone = shallowRef(false)
-watch(() => Boolean(props.inReply && drawn.value?.card.standalone), can => standalone.value ||= can, { immediate: true, flush: 'sync' })
+watch(() => Boolean(props.inReply && (drawn.value?.card.standalone || shown.value.calls?.length)), can => standalone.value ||= can, { immediate: true, flush: 'sync' })
 
 /** The card, or the text of a part that no card draws. */
 function Content() {
@@ -151,7 +151,7 @@ defineExpose({
     <div :class="['relative z-1']">
       <Content />
     </div>
-    <CardRunRecord :calls="shown.calls ?? NO_CALLS" :place="place" />
+    <CardRunRecord :calls="shown.calls ?? NO_CALLS" :place="place" :alone="!drawn" />
   </div>
   <Content v-else />
 </template>

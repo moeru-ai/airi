@@ -16,11 +16,9 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 
 import { documentSyncRepo } from '../database/repos/document-sync.repo'
-import { fitsStep, recipeLocalsRepo } from '../database/repos/recipe-locals.repo'
 import { recipeTrustRepo } from '../database/repos/recipe-trust.repo'
 import { recipesRepo } from '../database/repos/recipes.repo'
 import { RECIPES_FEED } from '../libs/account-sync/document-feed'
-import { localsOf, moduleWithLocals } from '../libs/bubble-cards/recipe-card-check'
 import { RecipeScripts } from '../libs/bubble-cards/recipe-scripts'
 import { recipeWith, versionsOfChange } from '../libs/recipe-content'
 import { blockOf, revocationOf, verifiedTrustOf } from '../libs/recipe-signature'
@@ -254,20 +252,6 @@ export const useRecipesStore = defineStore('recipes', () => {
   }
 
   /**
-   * The recipe for other people: each step of this computer takes the sentence that describes the code of this computer,
-   * and the code stays here. The owner read the sentence on the approval card of that code. It stores nothing.
-   */
-  async function describeSteps(recipe: Recipe): Promise<Recipe> {
-    const steps = recipe.module ? await recipeLocalsRepo.list(recipe.id) : []
-    const mayRun = () => !blocked.value.has(recipe.id)
-    const now = steps.length ? await localsOf(recipe.module, mayRun) : {}
-    // Code that the recipe left behind says nothing about the step of today.
-    const sentences = Object.fromEntries(steps.flatMap(local => local.does && local.name in now && fitsStep(local, now[local.name]!) ? [[local.name, local.does]] : []))
-    const module = recipe.module && await moduleWithLocals(recipe.module, sentences, mayRun)
-    return module === recipe.module ? recipe : { ...recipe, module }
-  }
-
-  /**
    * Stores a change that the model proposes to a recipe, with only the fields that the change changes. It waits
    * unapproved until the owner decides. See `recipesRepo.proposeChange` for where it goes. Resolves to the record that
    * took it, `undefined` when the recipe is gone, or `name-taken` when another recipe has the new name.
@@ -464,7 +448,6 @@ export const useRecipesStore = defineStore('recipes', () => {
     accept,
     onDecided,
     update,
-    describeSteps,
     setPermissionAllowed,
     historyOf,
     restore,

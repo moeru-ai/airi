@@ -7,9 +7,11 @@ import { Button } from '@proj-airi/ui'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import RecipeCodeField from './recipe-code-field.vue'
+
 /**
  * The steps that the scripts of a recipe run on this device, each with the code that this device keeps for it. The
- * owner reads the code here and deletes it, and the character then writes it again at the next run.
+ * owner changes the code here or deletes it, and the character then writes it again at the next run.
  */
 const props = defineProps<{
   recipeId: string
@@ -18,6 +20,9 @@ const props = defineProps<{
   /** The recipe is harmful, so its code does not run to name its steps. The code of this device still shows. */
   blocked?: boolean
 }>()
+
+/** The code that the owner changed, by the name of its step. The page saves it with its other fields. */
+const edits = defineModel<Record<string, string>>({ required: true })
 
 const { t } = useI18n()
 const cardRuntime = useCardRuntimeStore()
@@ -41,9 +46,20 @@ const steps = computed(() => {
   return [...names].map((name) => {
     const does = declared.value[name]
     const local = kept.value.find(step => step.name === name)
-    return { name, does, code: local?.code, outdated: local !== undefined && does !== undefined && !fitsStep(local, does) }
+    return { name, does, code: local?.code, status: local && does !== undefined && !fitsStep(local, does) ? statusOf(local) : undefined }
   })
 })
+
+/** Why the code does not run now, and what comes next. */
+function statusOf({ problem }: RecipeLocal) {
+  return problem ? t('settings.pages.modules.memory-long-term.recipes.code.local_steps.stopped', { problem }) : t('settings.pages.modules.memory-long-term.recipes.code.local_steps.outdated')
+}
+
+/** Keeps an edit, or drops it when the code is the saved one again. */
+function edit(name: string, code: string, saved: string) {
+  const { [name]: _before, ...others } = edits.value
+  edits.value = code === saved ? others : { ...others, [name]: code }
+}
 
 // A delete takes two presses, as the delete of the stored data beside it does.
 const armed = ref<string>()
@@ -88,12 +104,15 @@ function disarm(event: PointerEvent) {
           @blur="armed = undefined"
         />
       </div>
-      <pre
+      <RecipeCodeField
         v-if="step.code"
-        :class="['max-h-64 overflow-auto', 'rounded-lg', 'bg-white dark:bg-neutral-900', 'p-2', 'font-mono text-xs', 'text-neutral-700 dark:text-neutral-300', 'whitespace-pre-wrap break-words']"
-      >{{ step.code }}</pre>
-      <p v-if="step.outdated" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-        {{ t('settings.pages.modules.memory-long-term.recipes.code.local_steps.outdated') }}
+        :model-value="edits[step.name] ?? step.code"
+        :label="t('settings.pages.modules.memory-long-term.recipes.code.local_steps.code', { name: step.name })"
+        :class="['max-h-64', 'rounded-lg', 'bg-white dark:bg-neutral-900']"
+        @update:model-value="edit(step.name, $event, step.code)"
+      />
+      <p v-if="step.status" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+        {{ step.status }}
       </p>
       <p v-if="!step.code" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
         {{ t('settings.pages.modules.memory-long-term.recipes.code.local_steps.empty') }}

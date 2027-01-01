@@ -8,6 +8,7 @@ import { millisecondsInMinute } from 'date-fns/constants'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 
+import { waitWithSignal } from '../../utils/wait-with-signal'
 import { sourceOf } from './card-ledger'
 import { effectsOf, wakeTimeOf } from './script'
 
@@ -357,14 +358,10 @@ interface ActiveRun {
   name: string
   work: string
   controller: AbortController
-  /** A step waits for the character or the owner. */
-  waits?: boolean
   /** The refusal that the card gets for a stop from outside it. A script that the card stopped sends no event. */
   refusal?: CardRefusal
-  /** The uses that wait for the owner, by the event that their answer comes back as. */
-  answers: Map<string, (answer: { value: unknown } | { error: string }) => void>
-  /** The names that the script waits for. Their next event goes to the script and not to `on`. */
-  hears?: { names: string[], resolve: (event: CardEvent) => void }
+  /** The uses that wait for a yes of the owner, by the event of their question. */
+  allows: Map<string, () => void>
 }
 
 /**
@@ -400,8 +397,6 @@ export class CardPartRuntime {
 
   /** Runs one event, after the events before it, and the refusals and the stops that it brings. {@link CardDispatchOptions} says how. */
   dispatch(event: CardEvent, origin: CardEventOrigin, options: CardDispatchOptions = {}): Promise<CardDispatchResult> {
-    if (this.toScript(event, origin))
-      return Promise.resolve({ status: 'done', changed: false, text: this.host.read()?.text ?? '' })
     const spend: Spend = options.budget ? { id: options.budget } : { local: options.allows ?? (origin === 'hand' ? [...PRESS_ALLOWS] : []) }
     const later: Promise<unknown>[] = []
     const run = this.queue.then(() => this.run(event, origin, spend, options, later))
@@ -434,6 +429,10 @@ export class CardPartRuntime {
    * showed. Otherwise the card gets `replaced`.
    */
   async decide(question: CardQuestion, choice: 'once' | 'always' | 'deny', current: boolean, work?: string) {
+    if (question.run) {
+      await this.decideForScript(question, choice, current)
+      return
+    }
     const timers = question.use.kind === 'timers'
     // A refusal of the owner is an answer of the owner, so it runs as a press does, without the work of the question.
     if (choice === 'deny') {
@@ -449,6 +448,19 @@ export class CardPartRuntime {
       return
     }
     await this.perform(question.use, question.event, question.from, work)
+  }
+
+  /**
+   * The answer of the owner to a use of a script. The script makes the call itself after a yes, so a stop of the script
+   * ends the call too. Without a yes, the script stops, as it does after a no to a call of a tool.
+   */
+  private async decideForScript({ run: work, event, use, purpose }: CardQuestion, choice: 'once' | 'always' | 'deny', current: boolean) {
+    const run = [...this.runs.values()].find(run => run.work === work)
+    const allowed = choice !== 'deny' && current && (choice === 'once' || await this.host.allowAlways(use.kind, purpose))
+    if (allowed)
+      run?.allows.get(event)?.()
+    else if (run)
+      this.stopScript(run.name, choice === 'deny' ? 'owner' : 'replaced')
   }
 
   /**
@@ -492,16 +504,7 @@ export class CardPartRuntime {
 
   /** The scripts that run now, as `view` and `on` read them. */
   private running(): CardRunning {
-    return Object.fromEntries([...this.runs.values()].map(run => [run.name, run.waits ? 'waiting' as const : true as const]))
-  }
-
-  /** Notes whether a step of a script waits for the character or the owner. */
-  setWaiting(name: string, waits: boolean) {
-    const run = this.runs.get(name)
-    if (!run || Boolean(run.waits) === waits)
-      return
-    run.waits = waits
-    this.host.runsChanged?.(this.running())
+    return Object.fromEntries([...this.runs.keys()].map(name => [name, true as const]))
   }
 
   /** Takes a script out of the ones that run. A newer script of the name stays. */
@@ -512,28 +515,6 @@ export class CardPartRuntime {
     this.host.runsChanged?.(this.running())
   }
 
-  /** Gives an event to the script that waits for it: the answer of a use, or a press that it hears. */
-  private toScript(event: CardEvent, origin: CardEventOrigin) {
-    const runs = [...this.runs.values()]
-    const asking = runs.find(run => run.answers.has(event.name))
-    if (asking) {
-      const value = event.value as { refused?: unknown, reason?: CardRefusal, error?: unknown } | null | undefined
-      // A no of the owner ends the script, as a no to a call of a tool does.
-      if (value?.refused === true && value.reason === 'owner')
-        this.stopScript(asking.name, 'owner')
-      else if (value?.refused === true)
-        asking.answers.get(event.name)!({ error: 'The recipe changed while the question waited for the owner.' })
-      else
-        asking.answers.get(event.name)!(typeof value?.error === 'string' ? { error: value.error } : { value: event.value })
-      return true
-    }
-    if (origin !== 'hand' && origin !== 'model')
-      return false
-    const run = runs.find(run => run.hears?.names.includes(event.name))
-    run?.hears?.resolve({ name: event.name, value: event.value })
-    return run !== undefined
-  }
-
   /**
    * Runs a script on its work. Its end comes to the card as the event `name:done`, which spends the budget of the event
    * that started it, as the answer of a call does.
@@ -541,7 +522,7 @@ export class CardPartRuntime {
   private async runScript(begins: CardScriptRun, from: CardSource | undefined, budget: string | undefined) {
     const { name, work } = begins
     this.stopScript(name)
-    const run: ActiveRun = { name, work, controller: new AbortController(), answers: new Map() }
+    const run: ActiveRun = { name, work, controller: new AbortController(), allows: new Map() }
     this.runs.set(name, run)
     this.host.runsChanged?.(this.running())
     const { signal } = run.controller
@@ -561,7 +542,7 @@ export class CardPartRuntime {
       }
       if ('error' in ended && await this.take(budget ? { id: budget } : { local: [] }, 'report'))
         this.host.failed?.(`The script "${name}" stopped with an error: ${ended.error}`)
-      await this.dispatch({ name: event, value: 'error' in ended ? { error: ended.error } : ended.value }, 'answer', { ...spend, ...(from ? { fromTimer: from } : {}), work })
+      await this.dispatch({ name: event, value: 'error' in ended ? { error: ended.error } : ended.value ?? {} }, 'answer', { ...spend, ...(from ? { fromTimer: from } : {}), work })
     }
     catch (error) {
       console.warn('[cards] The end of a script did not run:', error)
@@ -571,7 +552,7 @@ export class CardPartRuntime {
     }
   }
 
-  /** Answers a helper of a script that reaches the part, the model, or the network. */
+  /** Answers a helper of a script that reaches the part, the model, the network, or a capability. */
   private async help(run: ActiveRun, helper: string, args: unknown[]): Promise<unknown> {
     switch (helper) {
       case 'show':
@@ -584,12 +565,6 @@ export class CardPartRuntime {
         return this.requireCapability('files')
       case 'useTools':
         return this.requireCapability('tools')
-      case 'hear':
-        return new Promise<CardEvent>((resolve) => {
-          run.hears = { names: (args[0] as unknown[]).map(String), resolve }
-        }).finally(() => run.hears = undefined)
-      default:
-        throw new Error(`A script has no helper "${helper}".`)
     }
   }
 
@@ -622,8 +597,9 @@ export class CardPartRuntime {
    */
   private async use(run: ActiveRun, use: Exclude<CardUse, { kind: 'timers' }>): Promise<unknown> {
     const capability = this.requireCapability(use.kind)
-    const request = this.requestOf(use)
-    const answer = capability === 'allowed' ? await request(run.controller.signal) : await this.askOwner(run, use)
+    if (capability !== 'allowed')
+      await this.askOwner(run, use)
+    const answer = await this.requestOf(use)(run.controller.signal)
     if ('error' in answer)
       throw new Error(answer.error)
     const line = use.kind === 'model' ? lineOf(answer.value) : undefined
@@ -640,18 +616,15 @@ export class CardPartRuntime {
     return capability
   }
 
-  /** Asks the owner for a use of a script, and gives the answer of the use after the owner allowed it. */
-  private async askOwner(run: ActiveRun, use: CardUse): Promise<{ value: unknown } | { error: string }> {
+  /** Asks the owner for a use of a script, and waits for the yes. */
+  private async askOwner(run: ActiveRun, use: CardUse) {
     const event = `${run.name}:${nanoid()}`
-    const { signal } = run.controller
-    const { promise, resolve, reject } = Promise.withResolvers<{ value: unknown } | { error: string }>()
-    // The end of the script takes the question away, so its answer never comes.
-    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-    run.answers.set(event, resolve)
+    const allowed = Promise.withResolvers<void>()
+    run.allows.set(event, allowed.resolve)
     const applied = await this.host.apply({ holds: [{ event, use, run: run.work }] }, run.work)
     if (!applied || 'problem' in applied)
-      resolve({ error: applied?.problem ?? 'The card takes no more events.' })
-    return promise.finally(() => run.answers.delete(event))
+      throw new Error(applied?.problem ?? 'The card takes no more events.')
+    await waitWithSignal(allowed.promise, run.controller.signal)
   }
 
   private async run(event: CardEvent, origin: CardEventOrigin, spend: Spend, options: CardDispatchOptions, later: Promise<unknown>[]): Promise<CardDispatchResult> {

@@ -195,7 +195,8 @@ A recipe lists each capability that its code uses: `model` to ask the character,
 - The edit page of the recipe lists every capability with its purpose. The list of recipes shows none of them.
 - An approval of the recipe does not grant them. A use of `model`, `network`, or `timers` asks the owner at the moment it happens, with the purpose, unless the owner turned on "no more asking" for that capability on the edit page. An ask of an event that the model sends in its turn is no use of `model`: it goes back to that model and makes no call. That switch waits for Save like every other field.
 - A preview asks the same way, before an approval too: the approval card, the row in Settings, and the edit page. The app only asks, as a prompt of the system asks before a program acts. "Always allow" in the preview of the edit page turns on the switch of that capability.
-- A file opens only through the file picker, and a file saves only through the save of the browser, so the owner acts each time. The row of `files` on the edit page has no switch for that reason. `CARD_HELD_KINDS` in `card-ledger.ts` names the capabilities that have one.
+- The effects `open` and `save` use the file picker and the save of the browser, so the owner acts each time. The scripts read and write only the folder of their own recipe. The row of `files` on the edit page has no switch for that reason.
+- A call of `tools` takes the approval of the host. The switch of that capability lets the scripts of the recipe call the tools without a question.
 - A repeating timer runs while the owner is away, so it waits for `timers`. A one-shot timer needs no capability, because it fires once, mostly soon after the owner asked for it.
 - A next time that waits for the owner is a question in the ledger of the timers. A restart shows the question again without the event. A refusal removes it.
 - A part that a recipe shows draws also when its recipe sets a repeating timer without `timers` or `every`, for example a recipe from before that rule. The result of `builtIn_showPart` gives the model that as `advice`, so the model proposes the change. A proposal must meet both rules.
@@ -277,28 +278,30 @@ interface ScriptHelpers {
   ask: (prompt: string) => Promise<unknown>
   fetch: (request: string | object) => Promise<{ status: number, ok: boolean, body: unknown }>
   files: { write: (name: string, content: string | Uint8Array) => Promise<string>, read: (name: string) => Promise<string> }
-  hear: (names: string | string[]) => Promise<CardEvent>
   local: (name: string, input: unknown, onStart?: () => void) => Promise<unknown>
 }
 ```
 
 - Each script runs in a QuickJS of its own, in a web worker, with no limit of time or memory. A stop ends the worker.
-- At the end of a script, `on` gets the event `name:done` with the value, `{ error }`, or `{ refused: true, reason }`. A quit of the app and a new version of the code end a script with the reason `replaced`.
+- At the end of a script, `on` gets the event `name:done` with the value or `{}`, `{ error }`, or `{ refused: true, reason }`. A quit of the app and a new version of the code end a script with the reason `replaced`.
 - `view` and `on` get the scripts that run now as their last argument. A flag in the state is wrong after a quit.
-- The check of a proposal runs no script. It runs `on` with each end of a script: an error, a stop, and no value when the script returns nothing. It also runs the event `start`.
+- The check of a proposal runs no script. It runs `on` with an error and a stop of each script. It also runs the event `start` with the data that a code word shows.
 - The module goes to other people with the recipe, and it works the same for them. Commands, programs, paths, and the names of MCP tools differ between computers, so they stay out of it.
 - `local` runs a step of this computer. Its code lives in a table of this device, and no recipe file or signature holds it. Another device of the account has no code for the step, because the table does not sync. The chat in which the character wrote the code syncs as every chat does, with the commands in it.
-- When the code of a step is missing or fails, the script waits, and the character gets the step in the chat, with the code of the script that waits. The character answers with code, which the owner approves, or with a result for this one time. Code answers every call of the step, and a result answers only its own call. The first use, another computer, and a broken command take this one path.
+- When the code of a step is missing or fails, the script waits, and the character gets the step in the chat, with the code of the script that waits. The character answers with code, which the owner approves, or with the reason why this computer cannot do the step. One answer serves each script that waits for the step. The first use, another computer, and a broken command take this one path.
 - The code loads once before the approval card shows, so broken code goes back to the character and never to the owner.
-- New code runs on trial. A program can end without an error and still do nothing, for example a player that cannot read the format. After the approval, the code runs once, and the card asks the owner whether it worked. A model reads the code and its run, and a fault goes back to the character at once. This computer keeps the code after the owner says yes.
-- Code belongs to the sentence in `locals` that it was written for. When a change of the recipe, an older version, or the sync brings another sentence, the code does not run any more, and the step goes to the character again. The owner can also notice later that a step does nothing. The character then takes the code back with `builtIn_redoCardStep`.
+- New code runs on trial. A program can end without an error and still do nothing. After the approval, the code runs, and the card asks the owner whether it worked. Code that throws goes back to the character. A model also reads the code and its run, and a fault that it finds shows on the card. The owner decides, and this computer keeps the code only after a yes.
+- When a turn of the character ends without an answer, the step fails, and the record under the card says so. The next press gives the step to the character again.
+- A device without the tools for `local` fails the step at once.
+- Code belongs to the sentence in `locals` that it was written for. When the recipe gets another sentence, the code does not run any more, and the step goes to the character again. The owner can also notice later that a step does nothing. The character then takes the code back with `builtIn_redoCardStep`. It repairs the code with edits, as it changes the module of a recipe, and the approval card shows each change. The owner can change the code in Settings too. This device keeps the code of before, and the history page of the recipe compares it and brings it back. A recipe that goes back to an earlier sentence runs the code of that time again.
 - A recipe with steps goes to people with other systems. Before a proposal reaches the owner, a model reads its name, its description, its manual, and the sentences of its steps. A text that names a system, a program, or a path goes back to the character once in a turn.
-- A second request reads the code and describes it in one sentence. The approval card shows that sentence. A signature, and an export without one, put this sentence in the place of the one in `locals`. So another computer reads what the code really does.
-- A call of a tool takes the approval of the host, as a call of the character does. The switches of the recipe for the approval of the chat hold for it. Auto refuses what it cannot prove. A script has nobody who takes another way, so the host then asks the owner.
+- A second request reads the code and describes it in one sentence. The approval card shows that sentence.
+- A call of a tool takes the approval of the host, as a call of the character does. The switches of the recipe for the approval of the chat hold for it. The owner can also always allow the capability `tools` of a recipe, as each other capability, and its scripts then ask nothing. Auto refuses what it cannot prove. A script cannot take another way, so the host then asks the owner. The question waits as long as the script runs.
 - When the owner declines a call, a use, or the code of a step, or presses stop, the script ends. The character gets no message about it.
-- A call whose result got lost ends the script with that error. The character gets no request for new code, because new code runs the same action again.
+- A call whose result got lost, or that closed before it ran, ends the script with that error. The character gets no request for new code, because new code runs the same action again.
 - The end of a script also ends the calls that it did not wait for, because the card then has no stop button for them.
-- The host writes a record of every call and draws it under the card, so the code of a recipe cannot hide or change it. The names and the states of the calls stay in the message. Their arguments and results stay on this device.
+- The host writes a record of every call and draws it under the card, so the code of a recipe cannot hide or change it. The names and the states of the calls stay in the message. Their arguments and results stay on this device. A recipe that is turned off keeps the record of its card.
+- The folder of a recipe moves to the trash when the recipe is deleted.
 
 Scripts run in every app. Only the desktop app has the tools for `local`, so only there does the character learn to write scripts.
 

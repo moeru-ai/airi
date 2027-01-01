@@ -22,10 +22,11 @@ export const chatRequestSchema = v.strictObject({
     keeps: v.optional(v.array(turboLaneSchema)),
     /**
      * The script of the card makes this one call, and no turn of the chat reads it. The Host gives the result back to the
-     * call, runs a command beside the commands of the chat, and sets no time limit, for example for a command that plays
-     * music. The command ends when the card stops it.
+     * call, and runs a command beside the commands of the chat until it ends or the card stops it.
      */
     script: v.optional(v.literal(true)),
+    /** The owner always allows the tools of this recipe, so the Host runs the calls of its scripts as in Full. */
+    allowed: v.optional(v.literal(true)),
   })),
 })
 

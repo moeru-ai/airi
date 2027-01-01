@@ -35,7 +35,6 @@ const STARTER = `(() => {
       show: (patch, text) => host('show', [patch ?? {}, text]),
       ask: prompt => host('ask', [prompt]),
       fetch: request => host('fetch', [typeof request === 'string' ? { url: request } : request]),
-      hear: names => host('hear', [[names].flat()]),
       local: (name, input, onStart) => {
         const call = ++steps
         let over = false
@@ -96,12 +95,10 @@ async function run({ module, name, path, input, kind }: CardRunStart): Promise<C
       ...(content && vm.typeof(content) === 'object' ? { bytes: vm.getArrayBuffer(content).consume(bytes => bytes.value.slice().buffer) } : {}),
     }
     const answer = vm.newPromise()
-    void callHelper(request)
-      .catch((error: unknown) => JSON.stringify({ error: errorMessageFrom(error) ?? 'The helper did not answer.' }))
-      .then((text) => {
-        vm.newString(text).consume(handle => answer.resolve(handle))
-        runJobs()
-      })
+    void callHelper(request).then((text) => {
+      vm.newString(text).consume(handle => answer.resolve(handle))
+      runJobs()
+    })
     return answer.handle
   }).consume(host => vm.setProp(vm.global, '__host', host))
 

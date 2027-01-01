@@ -120,8 +120,8 @@ function Head() {
         <slot />
       </div>
     </TransitionVertical>
-    <CardRunRecord v-if="drawn || isOut" :calls="part.calls ?? NO_CALLS" :place="place" :style="width ? { maxWidth: `${width}px` } : undefined">
-      <template #actions>
+    <CardRunRecord v-if="drawn || isOut || part.calls?.length" :calls="part.calls ?? NO_CALLS" :place="place" :alone="!drawn && !isOut" :style="width ? { maxWidth: `${width}px` } : undefined">
+      <template v-if="drawn || isOut" #actions>
         <span v-if="failed" role="alert" :class="['min-w-0 truncate text-[11px]', 'text-red-600 dark:text-red-400']">{{ t('stage.chat.card-window.failed') }}</span>
         <!-- The card puts its own buttons here. -->
         <div v-show="!isOut" ref="row" :class="['flex shrink-0 items-center']" />

@@ -201,8 +201,8 @@ export class PendingActionManager {
     const now = Date.now()
     let removedExpiredRequest = false
     for (const { record: request } of this.requests.values()) {
-      // The waiting actions of an expired request expired before it. A command that runs keeps running.
       if (now >= request.expiresAt) {
+        this.cancelRequest(request.id, request.senderWebContentsId)
         this.requests.delete(request.id)
         removedExpiredRequest = true
       }
@@ -220,7 +220,7 @@ export class PendingActionManager {
       id: `req_${randomUUID().replace(/-/g, '')}`,
       senderWebContentsId,
       createdAt: now,
-      // The script of a card can run a command as long as the card needs it, for example music.
+      // The script of a card can run a command as long as the card needs it.
       expiresAt: submitted.origin?.script ? Number.POSITIVE_INFINITY : now + 15 * 60_000,
       closed: false,
       cancelled: false,
@@ -266,10 +266,12 @@ export class PendingActionManager {
 
   /**
    * Ask, Auto, or Full for one action of a request. A turn that a card started asks for each action, unless the owner let
-   * the cards of its recipe keep the mode of the session on this lane. See `chatRequestSchema.origin`.
+   * the cards of its recipe keep the mode of the session on this lane, or always allows its tools. See `chatRequestSchema.origin`.
    */
   modeForRequest(lane: TurboLane, requestId: string, sessionId: string, senderWebContentsId: number | undefined): SessionApprovalMode {
     const origin = this.requests.get(requestId)?.record.origin
+    if (origin?.allowed)
+      return 'full'
     if (origin?.kind === 'card' && !origin.keeps?.includes(lane))
       return 'ask'
     return this.grantMode(lane, sessionId, senderWebContentsId)
@@ -549,7 +551,8 @@ export class PendingActionManager {
       command: 'terminal_exec',
       status: 'pending',
       createdAt: now,
-      expiresAt: Math.min(now + this.defaultTtlMs, request.expiresAt),
+      // A card waits for its owner as long as it runs. The time limit starts with the yes (see `approve`).
+      expiresAt: request.origin?.script ? Number.POSITIVE_INFINITY : Math.min(now + this.defaultTtlMs, request.expiresAt),
       terminal: { serverName: params.serverName, snapshot },
     }
     this.actions.set(action.id, action)
@@ -597,6 +600,8 @@ export class PendingActionManager {
     }
 
     action.status = 'approved'
+    if (!Number.isFinite(action.expiresAt))
+      action.expiresAt = Date.now() + this.defaultTtlMs
     return structuredClone(action)
   }
 

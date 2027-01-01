@@ -23,6 +23,8 @@ export interface RecipeForm {
   permissions: { kind: RecipePermission['kind'], purpose: string, allowed: boolean, stored: boolean }[]
   /** Whether the turns that the cards of the recipe start keep the mode of the session, by lane of the desktop Host. */
   keepsSessionMode: Record<RecipeHostLane, boolean>
+  /** The code of the steps of this device that the owner changed, by the name of the step. */
+  steps: Record<string, string>
 }
 
 /** One answer row of a decision and the action it leads to. `reply` replies as usual, so it stores no action. */

@@ -71,11 +71,8 @@ export interface CardEffects {
  */
 export type CardRunEffect = { name: string, value?: unknown, restart?: true } | { name: string, stop: true }
 
-/**
- * The scripts of a part that run now, by name. `waiting`: a step of the script waits for the character or the owner. The
- * host passes it to the card, so a card never keeps it itself.
- */
-export type CardRunning = Readonly<Record<string, true | 'waiting'>>
+/** The scripts of a part that run now, by name. The host passes it to the card, so a card never keeps it itself. */
+export type CardRunning = Readonly<Record<string, true>>
 
 /** A part with no script that runs. */
 export const NO_RUNNING: CardRunning = Object.freeze({})
@@ -222,7 +219,7 @@ export function effectsOf(value: unknown, notes: string[] = []): CardEffects | u
   // for something that never comes.
   for (const key of EFFECT_KEYS) {
     if (key !== 'run' && key !== 'store' && Array.isArray(raw[key]))
-      notes.push(`\`${key}\` takes one object, so the list drops.${key === 'wake' ? ' Set one timer in an event, and the next one in the event of that timer.' : ''}`)
+      notes.push(`\`${key}\` takes one object, so the list drops.`)
   }
   const wake = raw.wake as { after?: unknown, at?: unknown, name?: unknown, value?: unknown, every?: unknown, stop?: unknown } | undefined
   if (typeof wake === 'object' && wake !== null && textOf(wake.name)) {
@@ -388,12 +385,6 @@ function installDates(context: QuickJSContext) {
   call.dispose()
 }
 
-/**
- * Evaluates a module in `context` and gives its exports. The clock of the script reads `clockShiftMs` ahead from the
- * start of the module. A module without top-level await settles at once, and its jobs run here.
- *
- * @throws {Error} When the module does not evaluate.
- */
 /** The code before the place of a syntax error, because a model finds a text and not the column of a long line. */
 function excerptOf(source: string, thrown: unknown) {
   const [, line, column] = /:(\d+):(\d+)/.exec((thrown as { stack?: string } | null)?.stack ?? '') ?? []
@@ -417,6 +408,12 @@ export function describeScriptError(thrown: unknown) {
   return `${name && name !== 'Error' ? `${name}: ` : ''}${message}${place ? ` (${place})` : ''}`
 }
 
+/**
+ * Evaluates a module in `context` and gives its exports. The clock of the script reads `clockShiftMs` ahead from the
+ * start of the module. A module without top-level await settles at once, and its jobs run here.
+ *
+ * @throws {Error} When the module does not evaluate.
+ */
 export function evaluateModule(runtime: QuickJSRuntime, context: QuickJSContext, source: string, name: string, clockShiftMs = 0): QuickJSHandle {
   installDates(context)
   context.unwrapResult(context.evalCode(PRELUDE, 'prelude.js')).dispose()

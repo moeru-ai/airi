@@ -92,7 +92,7 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
         toolCallId: request.attribution.toolCallId,
         serverName: request.serverName,
         toolName: request.toolName,
-        recipeName: origin?.recipeName,
+        origin,
       }, approvalSignal)
     }
     catch (error) {

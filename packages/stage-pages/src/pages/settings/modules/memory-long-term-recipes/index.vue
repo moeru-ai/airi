@@ -14,7 +14,6 @@ import { useSettingsSearchTarget } from '@proj-airi/stage-ui/composables/use-set
 import { CardBodyFold } from '@proj-airi/stage-ui/libs/cards'
 import { recipeContentOf } from '@proj-airi/stage-ui/libs/recipe-content'
 import { readRecipeFile, recipeFileNameOf, recipeFileOf } from '@proj-airi/stage-ui/libs/recipe-file'
-import { passedOnOf } from '@proj-airi/stage-ui/libs/recipe-signature'
 import { useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { useStickersStore } from '@proj-airi/stage-ui/stores/modules/stickers'
 import { useRecipeSignaturesStore } from '@proj-airi/stage-ui/stores/recipe-signatures'
@@ -317,10 +316,7 @@ const heldNotice = computed<{ tone: 'warning' | 'danger', title: string, text: s
 })
 
 async function exportRecipe(recipe: Recipe) {
-  // A signature that still fits leaves with the recipe as it is, so only a file without one takes new sentences.
-  const { signature } = await passedOnOf(recipe, signatures.judge)
-  const shared = signature ? recipe : await recipesStore.describeSteps(recipe)
-  useDownload(new Blob([await recipeFileOf(shared, signatures.judge)], { type: 'application/json' }), recipeFileNameOf(shared.name)).download()
+  useDownload(new Blob([await recipeFileOf(recipe, signatures.judge)], { type: 'application/json' }), recipeFileNameOf(recipe.name)).download()
 }
 
 async function toggleRecipeEnabled(id: string, value: boolean) {

@@ -51,7 +51,7 @@ import { validateAttribution } from '../computer-use/attribution'
 import { decideComputerUseAuto, foregroundMatchesComputerCard, groundingMatchesComputerCard } from '../computer-use/auto-policy'
 import { consultAuto } from '../computer-use/auto-review'
 import { McpClient } from './client'
-import { bindTerminalApproval, LONGEST_TIMER_MS } from './terminal-approval'
+import { bindTerminalApproval } from './terminal-approval'
 import { defaultBundledToolExposure } from './tool-exposure'
 import { createTransport } from './transport'
 
@@ -560,28 +560,21 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
 
     const capturesWaylandDisplay = isBundledWaylandSession(session)
       && (toolName === 'computer_observe' || (toolName === 'computer_verify' && payload.arguments?.check === 'screenshot_ready'))
-    // A call of a card script runs until it ends or the card stops it.
     const ofScript = requestId !== undefined && terminalApproval?.actions.isScriptRequest(requestId) === true
-    let timeout = mcpRequestTimeoutMsec
-    let maxTotalTimeout = mcpRequestMaxTotalTimeoutMsec
-    if (ofScript)
-      timeout = maxTotalTimeout = LONGEST_TIMER_MS
-    else if (capturesWaylandDisplay)
-      timeout = maxTotalTimeout = waylandMcpRequestTimeoutMsec
     const result = await session.client.callTool({
       name: toolName,
       arguments: payload.arguments ?? {},
       ...(terminalNonce ? { _meta: { [terminalOriginMetaKey]: { nonce: terminalNonce, requestId, toolCallId: attribution?.toolCallId, ...(ofScript ? { script: true as const } : {}) } } } : {}),
     }, undefined, {
-      timeout,
-      maxTotalTimeout,
+      timeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestTimeoutMsec,
+      maxTotalTimeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestMaxTotalTimeoutMsec,
       ...(callSignal ? { signal: callSignal } : {}),
     })
 
     const normalized = normalizeCallToolResult(result)
 
     if (terminalNonce && attribution && terminalApproval && normalized.structuredContent?.status === 'approval_required') {
-      return bindTerminalApproval({ options: terminalApproval, connection: { client: session.client, serverName, nonce: terminalNonce, pid: session.transport instanceof StdioClientTransport ? session.transport.pid : null, bundledTerminal: session.bundledTerminal, isCurrent: () => sessions.get(serverName) === session, lifetime: session.lifetime.signal }, payload, attribution, result: normalized })
+      return bindTerminalApproval({ options: terminalApproval, connection: { client: session.client, serverName, nonce: terminalNonce, pid: session.transport instanceof StdioClientTransport ? session.transport.pid : null, bundledTerminal: session.bundledTerminal, isCurrent: () => sessions.get(serverName) === session }, payload, attribution, result: normalized })
     }
     if (computerUseNonce && attribution && terminalApproval && normalized.structuredContent?.status === 'approval_required') {
       const pendingActionId = normalized.structuredContent.pendingActionId
@@ -683,7 +676,10 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
             const groundingSnapshot = await readLastGroundingSnapshot()
             const foregroundOk = Boolean(foreground && foregroundMatchesComputerCard(decision.card, { available: true, appName: foreground.appName, windowTitle: foreground.windowTitle }))
             const groundingOk = groundingMatchesComputerCard(decision.card, groundingSnapshot)
-            if (!foregroundOk || !groundingOk) {
+            if ((!foregroundOk || !groundingOk) && ofScript) {
+              asksOwner = true
+            }
+            else if (!foregroundOk || !groundingOk) {
               const rejected = await reject()
               if (!rejected)
                 throw new Error('The Computer Use approval was already dispatched.')

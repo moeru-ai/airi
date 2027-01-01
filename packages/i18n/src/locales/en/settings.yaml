@@ -1491,6 +1491,7 @@ pages:
           'off': 'Off'
           restore: Restore
           restore_unsaved: Save or discard your edits first, then restore.
+          steps: Steps on this device
           restore_name_taken: Another recipe is also named {name}. Rename that one, then restore.
           storage_lost: After you restore it, the cards cannot read the saved data.
           load_failed: Could not load the history. Try again.
@@ -1513,10 +1514,9 @@ pages:
           pending_note: After approval, each use asks in the chat.
           always: 'Stop asking: {name}'
           files_note: It can use the files that you choose and the folder of the recipe.
-          tools_note: Commands and desktop actions follow the approval of the chat.
           kinds:
             network: Network
-            files: Read files
+            files: Read and write files
             model: Use AI
             timers: Repeating timers
             tools: Use tools
@@ -1640,9 +1640,11 @@ pages:
           module_description: The module of the card scripts. It runs in QuickJS.
           local_steps:
             title: Steps on this device
-            description: Not shared with the recipe.
+            description: Not shared, synced, or backed up with the recipe.
+            code: Code of {name}
             empty: The character writes it at the first run.
             outdated: Out of date. The character writes it again at the next run.
+            stopped: 'Not in use: {problem}'
             delete: Delete
             delete_confirm: Click again to delete
           cards: Cards

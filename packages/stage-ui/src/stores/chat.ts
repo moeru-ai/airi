@@ -29,7 +29,7 @@ import { until } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
-import { computed, shallowRef, toRaw } from 'vue'
+import { computed, shallowRef, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { getConversationAnalyticsSurface } from '../composables'
@@ -70,6 +70,7 @@ import { createSearchIconsTool } from '../tools/search-icons'
 import { createShowPartTool, SHOW_PART_TOOL_NAME, showPartContent } from '../tools/show-part'
 import { createUseRecipeTool } from '../tools/use-recipe'
 import { createWakeWordTool } from '../tools/wake-words'
+import { waitWithSignal } from '../utils/wait-with-signal'
 import { useAccountSyncStore } from './account-sync'
 import { useLLM } from './ai/chat-llm/llm'
 import { resolveLlmTools } from './ai/chat-llm/tool-resolver'
@@ -250,17 +251,6 @@ function ownsProjectedTurn(message: ChatHistoryItem, turnId: string) {
   return message.id === turnId || `${message.id}-0` === turnId
 }
 
-/** Resolves with `promise`, or rejects with the abort reason once `signal` aborts. */
-function waitWithSignal<T>(promise: Promise<T>, signal: AbortSignal) {
-  return new Promise<T>((resolve, reject) => {
-    if (signal.aborted)
-      return reject(signal.reason)
-    const abort = () => reject(signal.reason)
-    signal.addEventListener('abort', abort, { once: true })
-    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
-  })
-}
-
 function isChatSelectionReady(providerId: string, modelId: string) {
   return !!providerId && !!modelId
 }
@@ -383,7 +373,9 @@ export const useChatStore = defineStore('chat', () => {
   const { streamingMessage } = storeToRefs(chatStream)
 
   const activeTurns = shallowRef<readonly { sessionId: string, turnId: string }[]>([])
-  cardRuntime.provideTurns(sessionId => activeTurns.value.some(turn => turn.sessionId === sessionId))
+  watch(() => activeTurns.value.map(turn => turn.sessionId), (now, before) => {
+    new Set([...now, ...before]).forEach(sessionId => cardRuntime.turnsChanged(sessionId, now.includes(sessionId)))
+  })
   const sending = shallowRef(false)
   const activeSendSessionId = shallowRef<string>()
   const activeStreamingMessage = computed(() => chatStream.activeTurns.find(turn => turn.sessionId === activeSendSessionId.value)?.message)
@@ -938,7 +930,7 @@ export const useChatStore = defineStore('chat', () => {
       // A step of a card script waits for its answer in the conversation of its card, so the tool comes with the cards.
       // Only the desktop app has the tools that such a step calls.
       ...isStageTamagotchi() && usable.some(recipe => recipe.module && recipe.cards?.length)
-        ? await createCardStepTool({ stepOf: id => cardRuntime.stepOf(id), answer: (id, answer) => cardRuntime.answerStep(id, answer), trialRunOf: (id, signal) => cardRuntime.trialRunOf(id, signal), settleTrial: (id, verdict) => cardRuntime.settleTrial(id, verdict), rejectCode: (recipeId, step, problem) => cardRuntime.rejectCode(recipeId, step, problem), ...cardStepReader })
+        ? await createCardStepTool({ stepOf: id => cardRuntime.stepOf(id), answer: (id, answer) => cardRuntime.answerStep(id, answer), trialRunOf: (id, until, signal) => cardRuntime.trialRunOf(id, until, signal), settleTrial: (id, decision) => cardRuntime.settleTrial(id, decision), rejectCode: (recipeId, step, problem) => cardRuntime.rejectCode(recipeId, step, problem), ...cardStepReader })
         : [],
       ...await createRecipeTools(usable, recipes.scriptOf, id => recipes.usable.find(recipe => recipe.id === id), async (recipe, script) => storedFor(script, await recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID))),
       // Only cards set timers, so the timers of every conversation come with the cards of usable recipes. The context
@@ -981,6 +973,7 @@ export const useChatStore = defineStore('chat', () => {
             turnId,
             scripts: isStageTamagotchi(),
             tiesOf: (texts, signal) => cardStepReader.tiesOf(texts, sessionId, signal),
+            stepsOf: recipeId => cardRuntime.stepsOf(recipeId),
             recipes: () => recipes.recipes,
             blockOf: recipe => recipes.blocked.get(recipe.id),
             blockOfVersion: recipes.blockOfVersion,

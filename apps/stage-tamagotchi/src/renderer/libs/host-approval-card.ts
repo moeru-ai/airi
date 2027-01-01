@@ -15,19 +15,31 @@ function recipeMeta(name: string | undefined): ApprovalText[] {
   return name ? [{ textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-recipe', params: { name } }] : []
 }
 
+/** The answers to a call of a card script. They are the ones of each other capability of a recipe (see `script-card.vue`). */
+const SCRIPT_ANSWERS = { approveKey: 'stage.chat.card-permission.allow-once', alwaysKey: 'stage.chat.card-permission.allow-always', rejectKey: 'stage.chat.card-permission.deny' }
+
+/** Who started the action, when a card did. */
+const originOf = (view: TerminalApprovalView) => view.kind === 'terminal' ? view.submission.origin : view.origin
+
+/** The recipe whose card script makes the call. */
+export function scriptRecipeOf(view: TerminalApprovalView) {
+  const origin = originOf(view)
+  return origin?.script ? origin.recipeId : undefined
+}
+
 function commandRequest(view: Extract<TerminalApprovalView, { kind: 'terminal' }>): ApprovalRequest {
   const { snapshot } = view
   return {
     kind: 'host-terminal',
-    labels: { titleKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-command-title', approveKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-command-allow', rejectKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-command-reject' },
+    labels: { titleKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-command-title', approveKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-command-allow', rejectKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-command-reject', ...(scriptRecipeOf(view) ? SCRIPT_ANSWERS : {}) },
     units: [{
       rows: [
-        { inset: true, text: snapshot.command, meta: [...recipeMeta(view.submission.origin?.recipeName), snapshot.effectiveCwd, snapshot.shell] },
+        { inset: true, text: snapshot.command, meta: [...recipeMeta(originOf(view)?.recipeName), snapshot.effectiveCwd, snapshot.shell] },
         {
           fields: [
             { label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-directory-source' }, value: { textKey: snapshot.cwdSource === 'argument' ? 'tamagotchi.stage.chat-window.computer-tools.approval-card-cwd-argument' : 'tamagotchi.stage.chat-window.computer-tools.approval-card-cwd-runner-state' } },
             { label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-executor' }, value: `${view.serverName} · ${snapshot.executorPlatform} · PID ${snapshot.executorPid}` },
-            { label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-expires' }, value: { time: view.expiresAt } },
+            ...(Number.isFinite(view.expiresAt) ? [{ label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-expires' }, value: { time: view.expiresAt } }] : []),
             { label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-arguments' }, value: JSON.stringify(snapshot.argv) },
             ...(view.submission.turnId ? [{ label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-turn' }, value: view.submission.turnId }] : []),
             { label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-call' }, value: snapshot.toolCallId },
@@ -43,11 +55,11 @@ function commandRequest(view: Extract<TerminalApprovalView, { kind: 'terminal' }
 function computerUseRequest(view: Extract<TerminalApprovalView, { kind: 'confirmation' }>): ApprovalRequest {
   return {
     kind: 'host-computer-use',
-    labels: { titleKey: 'tamagotchi.stage.chat-window.computer-tools.computer-use-confirm', approveKey: 'tamagotchi.stage.chat-window.computer-tools.computer-use-allow', rejectKey: 'tamagotchi.stage.chat-window.computer-tools.cancel' },
+    labels: { titleKey: 'tamagotchi.stage.chat-window.computer-tools.computer-use-confirm', approveKey: 'tamagotchi.stage.chat-window.computer-tools.computer-use-allow', rejectKey: 'tamagotchi.stage.chat-window.computer-tools.cancel', ...(scriptRecipeOf(view) ? SCRIPT_ANSWERS : {}) },
     units: [{
       rows: [{
         body: view.summary,
-        meta: [...recipeMeta(view.recipeName), ...[view.serverName, view.toolName].filter((part): part is string => Boolean(part))],
+        meta: [...recipeMeta(originOf(view)?.recipeName), ...[view.serverName, view.toolName].filter((part): part is string => Boolean(part))],
         fields: [
           ...(view.turnId ? [{ label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-turn' }, value: view.turnId }] : []),
           ...(view.toolCallId ? [{ label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-call' }, value: view.toolCallId }] : []),
@@ -73,12 +85,12 @@ export class HostApprovalCards {
   private readonly waiting = new Set<string>()
 
   /** Resolves with the decision of the owner, or none when the card closes first. */
-  async open(view: TerminalApprovalView): Promise<boolean | undefined> {
+  async open(view: TerminalApprovalView): Promise<ApprovalDecision | undefined> {
     this.waiting.add(view.actionId)
     const request = view.kind === 'terminal' ? commandRequest(view) : computerUseRequest(view)
     const decision = await requestLocalApproval(cardIdOf(view.actionId), request)
     this.waiting.delete(view.actionId)
-    return decision?.approved
+    return decision
   }
 
   /** Stops waiting in this window. The cards of other chat windows can still decide. */

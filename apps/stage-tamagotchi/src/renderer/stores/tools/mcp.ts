@@ -66,6 +66,7 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
     })
     if (!receipt)
       throw new Error('The original Terminal conversation cannot accept this notice.')
+    runtime.noticeArrived(notice.actionId)
     return { status: 'stored' as const, sessionId: receipt.sessionId, messageId: receipt.messageId }
   })
   onScopeDispose(() => {

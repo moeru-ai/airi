@@ -206,12 +206,14 @@ export interface ChatPartCall {
   id: string
   /**
    * The name of a tool with its server, for example `mail::list_unread`, or a helper of the scripts: `ask`, `fetch`,
-   * `writeFile`, and `readFile`. `step` is a step that went to the character, and `script` is the script itself, which
-   * failed outside its calls.
+   * `writeFile`, and `readFile`. `step` is a step that went to the character, `check` is the question whether new code
+   * of a step worked, and `script` is the script itself, which failed outside its calls.
    */
   tool: string
   /** `waiting` waits for the owner or the character. `unknown` was cut off, for example by a quit. */
   state: 'running' | 'waiting' | 'done' | 'error' | 'stopped' | 'unknown'
+  /** When the run of the script started, in milliseconds. The record groups the calls of one run by it. */
+  run: number
 }
 
 /** A part of a reply as its card showed it at a moment. */

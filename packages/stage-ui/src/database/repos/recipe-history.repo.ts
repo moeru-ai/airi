@@ -26,8 +26,8 @@ export interface RecipeHistoryEntry {
   content: RecipeContent
 }
 
-/** The entries that one recipe keeps. Past this count, the oldest one goes. */
-const KEPT_ENTRIES = 50
+/** The entries that one recipe keeps, and the versions that one of its steps keeps. Past this count, the oldest one goes. */
+export const KEPT_ENTRIES = 50
 
 const records = prefixStorage(storage, 'recipe-history')
 

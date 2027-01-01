@@ -378,6 +378,7 @@ app.whenReady().then(async () => {
       const manager = await setupMcpManager({
         actions: dependsOn.pendingActions,
         present: dependsOn.hostApprovals.present,
+        started: dependsOn.hostApprovals.started,
         presentComputerUse: (request, signal) => approvalDispatch.presentComputerUse?.(request, signal) ?? Promise.resolve(false),
         executeInSlot: (operation, signal) => dependsOn.computerUse.getRuntime().executeInSlot(operation, signal),
         notify: notice => deliverTerminalNotice(dependsOn.pendingActions, notice),

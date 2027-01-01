@@ -1,27 +1,30 @@
 import type { createContext } from '@moeru/eventa/adapters/electron/main'
 import type { WebContents } from 'electron'
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
 import { defineInvokeHandler } from '@moeru/eventa'
-import { app } from 'electron'
+import { app, shell } from 'electron'
 
 import * as v from 'valibot'
 
-import { recipeFileRead, recipeFileWrite, recipeFolder } from '../../../../shared/eventa/recipe-files'
+import { recipeFileRead, recipeFilesRemove, recipeFileWrite, recipeFolder } from '../../../../shared/eventa/recipe-files'
 import { requireMainFrameSender } from '../../../libs/electron/window-context'
 
 const recipeIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(256))
 /** One file name. A path leaves the folder of the recipe, so it is refused. Windows also splits a path at `\`. */
-const fileNameSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(255), v.check(name => name === basename(name) && !name.includes('\\') && name !== '.' && name !== '..', 'Give one file name without a folder.'))
+const fileNameSchema = v.pipe(v.string(), v.check(name => name === basename(name) && !name.includes('\\'), 'Give one file name without a folder.'))
 const folderSchema = v.strictObject({ recipeId: recipeIdSchema })
 const readSchema = v.strictObject({ recipeId: recipeIdSchema, name: fileNameSchema })
 const writeSchema = v.strictObject({ recipeId: recipeIdSchema, name: fileNameSchema, bytes: v.instance(ArrayBuffer) })
 
-/** Creates the folder of a recipe and gives its path. An id can hold `:`, which no file name on Windows takes. */
+/** The path of the folder of a recipe. An id can hold `:`, which no file name on Windows takes. */
+const pathOf = (recipeId: string) => join(app.getPath('userData'), 'recipe-files', encodeURIComponent(recipeId))
+
+/** Creates the folder of a recipe and gives its path. */
 async function folderOf(recipeId: string) {
-  const folder = join(app.getPath('userData'), 'recipe-files', encodeURIComponent(recipeId))
+  const folder = pathOf(recipeId)
   await mkdir(folder, { recursive: true })
   return folder
 }
@@ -48,5 +51,11 @@ export function setupRecipeFiles(context: ReturnType<typeof createContext>['cont
     requireRuntime(options)
     const { recipeId, name } = v.parse(readSchema, input)
     return readFile(join(await folderOf(recipeId), name), 'utf8')
+  })
+  defineInvokeHandler(context, recipeFilesRemove, async (input, options) => {
+    requireRuntime(options)
+    const folder = pathOf(v.parse(folderSchema, input).recipeId)
+    if (await stat(folder).then(() => true, () => false))
+      await shell.trashItem(folder)
   })
 }

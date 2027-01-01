@@ -11,7 +11,7 @@ import { BrowserWindow, ipcMain, Notification } from 'electron'
 
 import * as v from 'valibot'
 
-import { hostApprovalDecide, hostApprovalList, hostApprovalPresented, hostApprovalReveal, hostApprovalSettled } from '../../../../shared/eventa/terminal-approval'
+import { hostApprovalDecide, hostApprovalList, hostApprovalPresented, hostApprovalReveal, hostApprovalSettled, hostScriptCallStarted } from '../../../../shared/eventa/terminal-approval'
 import { showNotification } from '../../../libs/electron/notification'
 import { createWindowBroadcast } from '../../../libs/electron/window-broadcast'
 import { requireMainFrameSender } from '../../../libs/electron/window-context'
@@ -108,8 +108,13 @@ export function setupHostApprovals(params: {
     const { requestId } = action.terminal.snapshot
     const request = params.actions.validateRequest(requestId, action.attribution, { allowClosed: true })
     const view: TerminalApprovalView = { kind: 'terminal', actionId, expiresAt: action.expiresAt, serverName: action.terminal.serverName, snapshot: action.terminal.snapshot, submission: { sessionId: request.sessionId, turnId: request.turnId, text: request.text, senderWebContentsId: request.senderWebContentsId, ...(request.origin ? { origin: request.origin } : {}) } }
-    return await ask(view, { isPending: () => params.actions.get(actionId)?.status === 'pending', signal: params.actions.requestSignal(requestId, action.attribution), expiresAt: action.expiresAt })
+    return await ask(view, { isPending: () => params.actions.get(actionId)?.status === 'pending', signal: params.actions.requestSignal(requestId, action.attribution), ...(Number.isFinite(action.expiresAt) ? { expiresAt: action.expiresAt } : {}) })
   }
 
-  return { present, ask }
+  /** Tells the windows that a command of a card script starts to run. */
+  function started(turnId: string) {
+    broadcast(surfaces.windows(), hostScriptCallStarted, { turnId })
+  }
+
+  return { present, ask, started }
 }
