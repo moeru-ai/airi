@@ -169,7 +169,9 @@ export function createMarketCardService(db: Database, cards: CharacterCardServic
         for (const card of page) {
           try {
             const written = await db.transaction(async (tx) => {
-              // Only the card of the item gets the notice, so the update that the notice offers writes this card.
+              // Only the card of the item gets the notice, so the update that the notice offers writes this card. The
+              // account lock keeps an upload from changing that card between this read and the write, as in an acquisition.
+              await cards.lockAccountInTransaction(tx, card.ownerId)
               if (await cardOfItem(tx, card.ownerId, itemId) !== card.documentId)
                 return undefined
               return cards.changeInTransaction(tx, card.ownerId, card.documentId, (current) => {
