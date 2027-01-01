@@ -6,6 +6,7 @@ import { useCardRuntimeStore, versionFor } from '@proj-airi/stage-ui/stores/chat
 import { Button } from '@proj-airi/ui'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { toast } from 'vue-sonner'
 
 import RecipeCodeField from './recipe-code-field.vue'
 
@@ -72,9 +73,16 @@ async function remove(name: string) {
     return
   }
   armed.value = undefined
+  try {
+    await cardRuntime.removeStep(props.recipeId, name)
+  }
+  catch (error) {
+    console.warn('[recipes] The code of a step was not deleted:', error)
+    toast.error(t('settings.pages.modules.memory-long-term.recipes.code.local_steps.delete_failed'))
+    return
+  }
   const { [name]: _edit, ...others } = edits.value
   edits.value = others
-  await cardRuntime.removeStep(props.recipeId, name)
 }
 function disarm(event: PointerEvent) {
   if (event.pointerType === 'mouse')

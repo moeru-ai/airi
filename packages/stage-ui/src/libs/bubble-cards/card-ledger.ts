@@ -102,6 +102,8 @@ export interface CardSource {
 export interface CardFreshStep {
   name: string
   does: string
+  /** When this computer got the code that ran, which tells its versions apart. A yes confirms this one. */
+  savedAt: number
 }
 
 /**

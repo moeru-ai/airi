@@ -228,6 +228,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   const scripts = new CardScripts({
     tell: async (request, text) => (await Promise.all([...reportListeners].map(listener => listener({ sessionId: request.sessionId, recipe: request.recipe, recipeId: request.recipeId, text })))).find(turnId => turnId !== undefined),
     storeCall: (place, call) => sessions.storePartCalls(place.sessionId, place.messageId, place.partId, [call]).catch(error => console.warn('[cards] The record of a call did not save:', error)),
+    codeChanged: (recipeId, name) => stepChanged(recipeId, name),
     stop: (place, work, reason) => runtimes.get(cardPlaceKey(place))?.runtime.stopRun(work, reason),
   })
 
@@ -679,8 +680,8 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
         if (!found)
           return
         if (works) {
-          for (const { name, does } of steps)
-            await recipeLocalsRepo.mark(found.recipe.id, name, does, { unconfirmed: undefined })
+          for (const { name, does, savedAt } of steps)
+            await recipeLocalsRepo.mark(found.recipe.id, name, { sentence: does, savedAt }, { unconfirmed: undefined })
           stepsChanged.value++
           return
         }
@@ -875,17 +876,14 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     runtimes.get(cardPlaceKey(place))?.runtime.stopScript(name, 'owner')
   }
 
-  /** The steps that wait for an answer of the character. The turn and the scripts run in this context, so it needs no sync. */
-  function waitingSteps() {
-    return scripts.waitingSteps()
+  /** See `CardScripts.waitingSteps`. The turn and the scripts run in this context, so it needs no sync. */
+  function waitingSteps(sessionId: string) {
+    return scripts.waitingSteps(sessionId)
   }
 
   /** Answers a step. See `CardScripts.answerStep`. */
-  async function answerStep(id: string, answer: CardStepAnswer, released: AbortSignal) {
-    const ran = await scripts.answerStep(id, answer, released)
-    if ('code' in answer)
-      stepsChanged.value++
-    return ran
+  function answerStep(id: string, answer: CardStepAnswer, released: AbortSignal) {
+    return scripts.answerStep(id, answer, released)
   }
 
   function stepsOf(recipeId: string) {
@@ -904,7 +902,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   async function rejectCode(recipeId: string, name: string, problem: string) {
     const recipe = recipes.recipes.find(recipe => recipe.id === recipeId)
     const sentence = (await localsOf(recipe?.module, () => !recipes.blocked.has(recipeId)))[name]
-    if (sentence === undefined || !await recipeLocalsRepo.mark(recipeId, name, sentence, { problem }))
+    if (sentence === undefined || !await recipeLocalsRepo.mark(recipeId, name, { sentence }, { problem }))
       return false
     await stepChanged(recipeId, name)
     return true
@@ -927,6 +925,11 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     for (const id of before.filter(id => !now.includes(id)))
       scripts.removeFiles(id).catch(error => console.warn('[cards] The files of a recipe stayed:', errorMessageFrom(error)))
   })
+
+  /** See `CardScripts.removeAllFiles`. */
+  async function removeAllFiles() {
+    await scripts.removeAllFiles()
+  }
 
   /** Gives the scripts of the cards this computer. Returns the function that takes it back. */
   function provideDevice(device: CardDevice) {
@@ -1410,7 +1413,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     return () => actListeners.delete(listener)
   }
 
-  return { held, running, stepsChanged, ensureRunner, timers, timersReady, timersProblem, runnerId, partRunner, dispatch, decide, stopScript, waitingSteps, answerStep, stepsOf, rejectCode, saveStep, removeStep, provideDevice, stopTimer, retryTimers, applyPart, endWork, takeCall, endFire, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
+  return { held, running, stepsChanged, ensureRunner, timers, timersReady, timersProblem, runnerId, partRunner, dispatch, decide, stopScript, waitingSteps, answerStep, stepsOf, rejectCode, saveStep, removeStep, removeAllFiles, provideDevice, stopTimer, retryTimers, applyPart, endWork, takeCall, endFire, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
 }, {
   synced: {
     // The runtimes, their calls, the ledger, and the clock live in the one context that holds `card-timers`, so each
@@ -1422,6 +1425,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       rejectCode: inTimerOwner,
       saveStep: inTimerOwner,
       removeStep: inTimerOwner,
+      removeAllFiles: inTimerOwner,
       stopTimer: inTimerOwner,
       retryTimers: inTimerOwner,
       applyPart: inTimerOwner,

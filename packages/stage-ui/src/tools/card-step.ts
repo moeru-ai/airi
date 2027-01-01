@@ -27,7 +27,7 @@ const redoParameters = strictObject({
 const RUN_NOTES: Record<CardCodeRun['state'], string> = {
   done: `The script goes on with this value. Read what the calls gave: when they show that the work did not happen, take the code back with ${REDO_CARD_STEP_TOOL_NAME}. The card asks the owner at the end whether the run worked, so do not ask it yourself.`,
   failed: 'The step still waits under the same id. Repair the code with `edits`, and call this tool again.',
-  stopped: 'The script stopped, so nothing waits for this step any more. Do not answer it again.',
+  stopped: 'Nothing waits for your answer to this step any more. Do not answer it again.',
   running: 'The code still runs, and the owner wants to talk to you. End your reply. When the code fails later, the step comes to you again.',
 }
 

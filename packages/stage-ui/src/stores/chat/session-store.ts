@@ -548,6 +548,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     return 'stored'
   }
 
+  /** The messages of each session before its provisional cut, until the cut settles. */
+  const provisionalCuts = new Map<string, readonly ChatHistoryItem[]>()
+
   /**
    * Stores calls of the scripts of a card in its part: a call that the part has takes its new state, and another one goes
    * to the end. A part keeps its newest {@link PART_CALLS_KEPT} calls. The details of the others leave this device. A part that is gone takes none.
@@ -557,6 +560,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const index = messages?.findIndex(message => message.id === messageId) ?? -1
     const message = messages?.[index]
     if (message?.role !== 'assistant' || !message.slices?.some(slice => slice.type === 'part' && slice.id === partId)) {
+      // A cut that can still come back keeps the details, which then say that the call ended (see `card-run-record.vue`).
+      if (provisionalCuts.get(sessionId)?.some(message => message.id === messageId))
+        return
       // The message or its chat left while the call ran, so nothing shows its details any more.
       if (messages || !sessionMetas.value[sessionId])
         await cardCallsRepo.delete(sessionId, calls.map(call => call.id))
@@ -580,9 +586,6 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     await persistSession(sessionId)
     await cardCallsRepo.delete(sessionId, dropped)
   }
-
-  /** The messages of each session before its provisional cut, until the cut settles. */
-  const provisionalCuts = new Map<string, readonly ChatHistoryItem[]>()
 
   /**
    * Replaces the history of a loaded session. Resolves after durable storage.

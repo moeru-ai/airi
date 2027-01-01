@@ -74,7 +74,7 @@ async function recipeReferenceOf(recipe: Recipe, cards: readonly RecipeCard[], l
   }
   const start = script.start()
   if (start)
-    lines.push(`- To start the recipe, show its card "${start.card}" with the data ${JSON.stringify(start.data)}, then send it the event \`start\`. A code word of the recipe does this without you.`)
+    lines.push(`- To start the recipe, show its card "${start.card}" with the data ${JSON.stringify(start.data)}, then send it the event \`start\` with the value ${JSON.stringify({ word: `/${recipe.keywords[0] ?? ''}`, text: '' })}, where \`text\` takes what the owner said for the card. A code word of the recipe does this without you.`)
   // A card lists its actions from its state, for example a move only on the turn of the owner. builtIn_cardEvent says
   // which events the character sends.
   lines.push('- A shown part lists the actions that it takes now, which can differ from the actions of a new part.')

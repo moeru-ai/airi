@@ -1595,6 +1595,7 @@ pages:
             stopped: 已停用，原因：{problem}
             delete: 删除
             delete_confirm: 再次点击删除
+            delete_failed: 代码未删除，请重试。
           cards: 卡片
           card_name: 名称
           name_taken: 这个配方里已有一张卡片用了这个名字。

@@ -928,7 +928,7 @@ export const useChatStore = defineStore('chat', () => {
       // Only the desktop app has the tools that such a step calls.
       ...isStageTamagotchi() && usable.some(recipe => recipe.module && recipe.cards?.length)
         ? await createCardStepTool({
-            waitingSteps: () => cardRuntime.waitingSteps(),
+            waitingSteps: () => cardRuntime.waitingSteps(sessionId),
             answer: (id, answer, signal) => untilAwaited(sessionId, signal, released => cardRuntime.answerStep(id, answer, released)),
             readsRecipes: ownRecipe === undefined,
             rejectCode: async (recipeId, step, problem) => (ownRecipe === undefined || recipeId === ownRecipe) && await cardRuntime.rejectCode(recipeId, step, problem),
@@ -2422,9 +2422,10 @@ export const useChatStore = defineStore('chat', () => {
       if (!opening)
         return undefined
       const { recipe, start } = opening
-      // The name only tells apart the recipes that share the code word, so the card does not get it.
-      const sharing = commandRecipesOf(recipes.startable, text)
-      const typed = (sharing.length > 1 ? leadingNameOf(command.rest, sharing.map(entry => entry.name))?.rest : undefined) ?? command.rest
+      // The name only tells apart the recipes that share the code word, so the card does not get it. The owner can pick a
+      // recipe and go on with words that belong to the longer name of another one, so only the name of this one leaves.
+      const shared = commandRecipesOf(recipes.startable, text).length > 1
+      const typed = (shared ? leadingNameOf(command.rest, [recipe.name])?.rest : undefined) ?? command.rest
       const place = { sessionId, messageId: nanoid(), partId: nanoid(), kind: recipeCardKind(recipe.id, start.card) }
       const { status } = await chatSession.commitUserMessage(sessionId, { id: messageId, role: 'user', content: text, createdAt: Date.now(), commandRecipeId: recipe.id, ...(replyToMessageId ? { replyToMessageId } : {}) }, {
         id: place.messageId,

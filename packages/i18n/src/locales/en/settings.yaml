@@ -1650,6 +1650,7 @@ pages:
             stopped: 'Not in use: {problem}'
             delete: Delete
             delete_confirm: Click again to delete
+            delete_failed: The code was not deleted. Try again.
           cards: Cards
           card_name: Name
           name_taken: Another card of this recipe has this name.

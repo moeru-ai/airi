@@ -65,10 +65,13 @@ export const recipeLocalsRepo = {
     const earlier = before ? versionsOf(before).map(({ code, sentence, problem, unconfirmed, savedAt }) => ({ code, sentence, problem, unconfirmed, savedAt })) : []
     await this.set({ ...next, recipeId, name, earlier: earlier.filter(version => version.code !== next.code || version.sentence !== next.sentence).slice(0, KEPT_ENTRIES) })
   },
-  /** Changes what this computer knows about the code of a step for `sentence`. False when it has none. */
-  async mark(recipeId: string, name: string, sentence: string, marks: Pick<RecipeLocalVersion, 'problem' | 'unconfirmed'>) {
+  /**
+   * Changes what this computer knows about the code of a step for `sentence`, or about the version of it from `savedAt`.
+   * False when it has no such code.
+   */
+  async mark(recipeId: string, name: string, { sentence, savedAt }: Pick<RecipeLocalVersion, 'sentence'> & { savedAt?: number }, marks: Pick<RecipeLocalVersion, 'problem' | 'unconfirmed'>) {
     const local = await this.get(recipeId, name)
-    const version = local ? versionFor(local, sentence) : undefined
+    const version = local && versionsOf(local).find(entry => entry.sentence === sentence && (savedAt === undefined || entry.savedAt === savedAt))
     if (!local || !version)
       return false
     if (version === local)

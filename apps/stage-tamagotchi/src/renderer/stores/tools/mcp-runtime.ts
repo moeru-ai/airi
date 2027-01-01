@@ -6,6 +6,7 @@ import type { ElectronMcpCallToolResult } from '../../../shared/eventa'
 
 import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { getBootProfileId } from '@proj-airi/stage-shared/storage'
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { getSpeechBusContext, voiceGenerationEnded } from '@proj-airi/stage-ui/services/speech/bus'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
@@ -21,7 +22,7 @@ import { onScopeDispose } from 'vue'
 import * as v from 'valibot'
 
 import { electronMcpCallTool, electronMcpGetRuntimeStatus, electronMcpListTools } from '../../../shared/eventa'
-import { recipeFileRead, recipeFilesRemove, recipeFileWrite, recipeFolder } from '../../../shared/eventa/recipe-files'
+import { recipeFileRead, recipeFilesRemove, recipeFilesRemoveAll, recipeFileWrite, recipeFolder } from '../../../shared/eventa/recipe-files'
 import { chatRequestCancel, chatRequestFinish, chatRequestRegister, hostApprovalPresented, hostCommandStarted } from '../../../shared/eventa/terminal-approval'
 
 export const mcpToolIdPrefix = 'mcp:'
@@ -74,6 +75,9 @@ export function useMcpRuntime() {
   const writeRecipeFile = useElectronEventaInvoke(recipeFileWrite)
   const readRecipeFile = useElectronEventaInvoke(recipeFileRead)
   const removeRecipeFiles = useElectronEventaInvoke(recipeFilesRemove)
+  const removeAllRecipeFiles = useElectronEventaInvoke(recipeFilesRemoveAll)
+  /** This window works with one profile until it reloads. A script never names the profile of its files. */
+  const profileId = getBootProfileId()
 
   const requests = new Map<string, string>()
   /**
@@ -220,7 +224,7 @@ export function useMcpRuntime() {
     // A command without a directory runs in the folder of the recipe, never where the last command of the chat ran.
     const terminal = tool === bundledTerminalToolName
     const ofHost = tool.startsWith(`${bundledTerminalServerName}::`)
-    const payload = { name: tool, arguments: terminal ? { ...args, cwd: args.cwd ?? await folderOfRecipe({ recipeId }) } : args }
+    const payload = { name: tool, arguments: terminal ? { ...args, cwd: args.cwd ?? await folderOfRecipe({ profileId, recipeId }) } : args }
     await admit({ sessionId, turnId, text: '', origin: cardOrigin(recipeId), waits: true })
     cardCalls.set(turnId, onWaiting)
     try {
@@ -251,9 +255,10 @@ export function useMcpRuntime() {
 
   onScopeDispose(cards.provideDevice({
     callTool: callToolForCard,
-    writeFile: (recipeId, name, bytes) => writeRecipeFile({ recipeId, name, bytes }),
-    readFile: (recipeId, name) => readRecipeFile({ recipeId, name }),
-    removeFiles: recipeId => removeRecipeFiles({ recipeId }),
+    writeFile: (recipeId, name, bytes) => writeRecipeFile({ profileId, recipeId, name, bytes }),
+    readFile: (recipeId, name) => readRecipeFile({ profileId, recipeId, name }),
+    removeFiles: recipeId => removeRecipeFiles({ profileId, recipeId }),
+    removeAllFiles: () => removeAllRecipeFiles(),
     resultsOf,
   }))
 

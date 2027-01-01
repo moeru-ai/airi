@@ -171,7 +171,7 @@ export async function createTimerTools(options: {
         if (stop.status === 'not-found')
           return JSON.stringify({ status: 'problems', problems: [`No timer has the key ${parsed.output.key}. List the timers again.`] } satisfies StopTimerResult)
         if (stop.status === 'not-running')
-          return JSON.stringify({ status: 'problems', problems: ['No window runs the timers at the moment, for example while another window takes them over. Try again soon.'] } satisfies StopTimerResult)
+          return JSON.stringify({ status: 'problems', problems: ['No window runs the timers at the moment. Try again soon.'] } satisfies StopTimerResult)
         return JSON.stringify(stop satisfies StopTimerResult)
       },
     }),

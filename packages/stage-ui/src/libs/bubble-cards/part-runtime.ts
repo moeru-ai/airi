@@ -604,7 +604,7 @@ export class CardPartRuntime {
       run.controller.abort(new Error('The script ended.'))
       // A run that the owner stopped counts as one that ended, because a script can go on until then, for example a song.
       if (ended.fresh?.length && (stopped ? run.refusal === 'owner' : !('error' in ended)))
-        await this.host.apply({ holds: [{ event: 'check', use: { kind: 'check', script: name, steps: ended.fresh } }] }, undefined)
+        await this.host.apply({ holds: [{ event: name, use: { kind: 'check', script: name, steps: ended.fresh } }] }, undefined)
       if (stopped) {
         if (run.refusal === 'unknown')
           this.host.failed?.(`The script "${name}" stopped.`, true)
