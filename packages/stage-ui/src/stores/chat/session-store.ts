@@ -43,6 +43,7 @@ import { useFeatureFlagsStore } from '../feature-flags'
 import { useAiriCardStore } from '../modules/airi-card'
 import { useProfilesStore } from '../profiles'
 import { useSyncPreferencesStore } from '../sync-preferences'
+import { actedOnDesktop } from './retry'
 import { staysLocal, staysOnDevice } from './session-locality'
 import { characterMembersOfMeta } from './session-members'
 import { mergeLoadedSessionMessages } from './session-message-merge'
@@ -556,8 +557,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const index = messages?.findIndex(message => message.id === messageId) ?? -1
     const message = messages?.[index]
     if (message?.role !== 'assistant' || !message.slices?.some(slice => slice.type === 'part' && slice.id === partId)) {
-      // The message left while the call ran, so nothing shows its details any more.
-      if (messages)
+      // The message or its chat left while the call ran, so nothing shows its details any more.
+      if (messages || !sessionMetas.value[sessionId])
         await cardCallsRepo.delete(sessionId, calls.map(call => call.id))
       return
     }
@@ -567,7 +568,10 @@ export const useChatSessionStore = defineStore('chat-session', () => {
         return slice
       const known = new Map(toRaw(slice).calls?.map(call => [call.id, toRaw(call)]))
       calls.forEach(call => known.set(call.id, call))
-      const kept = [...known.values()].slice(-PART_CALLS_KEPT)
+      const all = [...known.values()]
+      // A retry reads from the calls whether the card acted on the desktop, so the last such call stays too.
+      const acted = all.findLast(actedOnDesktop)
+      const kept = all.filter((call, index) => index >= all.length - PART_CALLS_KEPT || call === acted)
       kept.forEach(call => known.delete(call.id))
       dropped.push(...known.keys())
       return { ...toRaw(slice), calls: kept }
@@ -576,6 +580,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     await persistSession(sessionId)
     await cardCallsRepo.delete(sessionId, dropped)
   }
+
+  /** The messages of each session before its provisional cut, until the cut settles. */
+  const provisionalCuts = new Map<string, readonly ChatHistoryItem[]>()
 
   /**
    * Replaces the history of a loaded session. Resolves after durable storage.
@@ -586,16 +593,22 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   async function replaceSessionHistory(sessionId: string, next: ChatHistoryItem[], options?: { provisional?: boolean }) {
     if (!sessionMetas.value[sessionId])
       throw new Error('Cannot replace the history of an unknown session')
-    recordMessageDeletions(sessionId, sessionMessages.value[sessionId] ?? [], next, options?.provisional ? 'provisional' : 'final')
+    const previous = sessionMessages.value[sessionId] ?? []
+    if (options?.provisional)
+      provisionalCuts.set(sessionId, previous)
+    recordMessageDeletions(sessionId, previous, next, options?.provisional ? 'provisional' : 'final')
     replaceSessionMessages(sessionId, next, { persist: false })
     await persistSession(sessionId)
   }
 
   /**
    * Ends a provisional cut of `replaceSessionHistory`. A message that the history still lacks becomes a deletion that
-   * the account sync sends. A message that the caller restored is no deletion.
+   * the account sync sends, and the details of its calls leave this device. A message that the caller restored is no
+   * deletion.
    */
   async function settleProvisionalDeletions(sessionId: string) {
+    const cut = provisionalCuts.get(sessionId)
+    provisionalCuts.delete(sessionId)
     const meta = sessionMetas.value[sessionId]
     const provisional = meta?.provisionalDeletedMessageIds
     if (!meta || !provisional)
@@ -608,6 +621,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       next.deletedMessageIds = [...new Set([...meta.deletedMessageIds ?? [], ...removed])]
     sessionMetas.value[sessionId] = next
     await persistSessionMeta(sessionId)
+    if (cut)
+      await releaseRemovedCalls(sessionId, cut, sessionMessages.value[sessionId] ?? cut)
   }
 
   /** Persists a control event under its turn's session. Retries retain the original event identity. */
@@ -2873,7 +2888,6 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     updateUserMessage,
     replaceSessionHistory,
     settleProvisionalDeletions,
-    releaseRemovedCalls,
     recordInterruption,
     persistSessionMessages,
     getSessionMessages,

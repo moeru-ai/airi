@@ -17,7 +17,7 @@ import type { ToolCallRerunPayload } from './tool-call-rerun'
 import { errorMessageFrom, errorNameFrom } from '@moeru/std'
 import { decodeBase64 } from '@moeru/std/base64'
 import { fileSource } from '@proj-airi/audio/encoding'
-import { assertRetainedContextFits, ChatSetupError, classifyFailure, commandOf, commandRecipeOf, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, invocationsOf, isBackgroundRecipe, measureRequestTokenUsage, projectTaskProviderContext, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
+import { assertRetainedContextFits, ChatSetupError, classifyFailure, commandOf, commandRecipeOf, commandRecipesOf, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, invocationsOf, isBackgroundRecipe, leadingNameOf, measureRequestTokenUsage, projectTaskProviderContext, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
 import { supportsResponsesAudioInputEndpoint } from '@proj-airi/provider-inference'
 import { INFERENCE_MAX_REQUEST_BYTES } from '@proj-airi/server-sdk-shared'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
@@ -29,7 +29,7 @@ import { until } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
-import { computed, shallowRef, toRaw, watch } from 'vue'
+import { computed, shallowRef, toRaw } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { getConversationAnalyticsSurface } from '../composables'
@@ -340,7 +340,7 @@ export const useChatStore = defineStore('chat', () => {
   const cardRuntime = useCardRuntimeStore()
   const cardStepReader = useCardStepReader()
   const recipeStorage = useRecipeStorageStore()
-  cardRuntime.onReport(async report => await notifyConversation(report.sessionId, { source: cardNoticeSource(report.recipe), text: report.text, sentByCard: { source: cardNoticeSource(report.recipe), recipeId: report.recipeId } }, { waitForCompletion: false }) !== undefined)
+  cardRuntime.onReport(async report => (await notifyConversation(report.sessionId, { source: cardNoticeSource(report.recipe), text: report.text, sentByCard: { source: cardNoticeSource(report.recipe), recipeId: report.recipeId } }))?.messageId)
 
   /** The persona of a session. A session without one falls back to the stage character. */
   function personaOf(sessionId: string) {
@@ -373,9 +373,6 @@ export const useChatStore = defineStore('chat', () => {
   const { streamingMessage } = storeToRefs(chatStream)
 
   const activeTurns = shallowRef<readonly { sessionId: string, turnId: string }[]>([])
-  watch(() => activeTurns.value.map(turn => turn.sessionId), (now, before) => {
-    new Set([...now, ...before]).forEach(sessionId => cardRuntime.turnsChanged(sessionId, now.includes(sessionId)))
-  })
   const sending = shallowRef(false)
   const activeSendSessionId = shallowRef<string>()
   const activeStreamingMessage = computed(() => chatStream.activeTurns.find(turn => turn.sessionId === activeSendSessionId.value)?.message)
@@ -2385,16 +2382,33 @@ export const useChatStore = defineStore('chat', () => {
     const abort = new AbortController()
     cardStarts.set(key, { sessionId, abort })
     try {
+      const openingOf = async () => {
+        const recipe = commandRecipeOf(recipes.startable, text, recipeId)
+        const start = recipe?.module ? (await recipes.scriptOf(recipe)).start() : undefined
+        return recipe && start && recipe.cards?.some(card => card.name === start.card) ? { recipe, start } : undefined
+      }
+      const isBusy = () => activeTurns.value.some(turn => turn.sessionId === sessionId)
+      /** The retry that cut the history and can still bring it back. The message of that retry itself goes on. */
+      const cutOf = () => {
+        const write = retryHistoryWrites.get(sessionId)
+        return write?.key === key ? undefined : write
+      }
       await recipes.ready()
-      const recipe = commandRecipeOf(recipes.startable, text, recipeId)
-      const start = recipe?.module ? (await recipes.scriptOf(recipe)).start() : undefined
+      let opening = await openingOf()
+      const runner = opening && await cardRuntime.ensureRunner()
+      // A reply that runs is stored at its end, so the card waits for it, as the next message of the owner does. The
+      // recipe can change meanwhile, for example in that reply.
+      while (opening && (cutOf() || isBusy())) {
+        await waitWithSignal<unknown>(cutOf()?.released ?? until(isBusy).toBe(false), abort.signal)
+        opening = await openingOf()
+      }
       abort.signal.throwIfAborted()
-      if (!recipe || !start || !recipe.cards?.some(card => card.name === start.card))
+      if (!opening)
         return undefined
-      const runner = await cardRuntime.ensureRunner()
-      // A reply that runs is stored at its end, so the card waits for it, as the next message of the owner does.
-      await waitWithSignal(until(() => activeTurns.value.some(turn => turn.sessionId === sessionId)).toBe(false), abort.signal)
-      abort.signal.throwIfAborted()
+      const { recipe, start } = opening
+      // The name only tells apart the recipes that share the code word, so the card does not get it.
+      const sharing = commandRecipesOf(recipes.startable, text)
+      const typed = (sharing.length > 1 ? leadingNameOf(command.rest, sharing.map(entry => entry.name))?.rest : undefined) ?? command.rest
       const place = { sessionId, messageId: nanoid(), partId: nanoid(), kind: recipeCardKind(recipe.id, start.card) }
       const { status } = await chatSession.commitUserMessage(sessionId, { id: messageId, role: 'user', content: text, createdAt: Date.now(), commandRecipeId: recipe.id, ...(replyToMessageId ? { replyToMessageId } : {}) }, {
         id: place.messageId,
@@ -2407,7 +2421,7 @@ export const useChatStore = defineStore('chat', () => {
       // The chat has this message already, with the card that it opened.
       if (status === 'existing')
         return { sessionId, messageId }
-      void cardRuntime.dispatch(place, { name: 'start', value: { word: `/${command.word}`, text: command.rest.trim() } }, 'hand')
+      void cardRuntime.dispatch(place, { name: 'start', value: { word: `/${command.word}`, text: typed.trim() } }, 'hand')
         .catch(error => console.warn('[chat] A card did not start:', errorMessageFrom(error)))
       return { sessionId, messageId, replyId: place.messageId }
     }
@@ -2599,7 +2613,6 @@ export const useChatStore = defineStore('chat', () => {
       try {
         // An accepted retry makes the cut a deletion. A rollback restored the messages, so they are no deletion.
         await chatSession.settleProvisionalDeletions(sessionId)
-        await chatSession.releaseRemovedCalls(sessionId, storedMessages, chatSession.getSessionMessagesIfLoaded(sessionId) ?? storedMessages)
       }
       finally {
         // The next sends of the session wait for this release, also when the save above fails.

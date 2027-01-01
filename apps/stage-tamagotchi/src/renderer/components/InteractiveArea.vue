@@ -391,8 +391,10 @@ const hostApprovals = new HostApprovals(useHostApprovalChannel(), {
   trackDesktopToolApprovalResolved({ lane, outcome: approved ? 'approved' : 'rejected' })
 }, (recipeId) => {
   const purpose = recipesStore.recipes.find(recipe => recipe.id === recipeId)?.permissions?.find(permission => permission.kind === 'tools')?.purpose
-  if (purpose !== undefined)
-    void recipesStore.setPermissionAllowed(recipeId, 'tools', purpose, true)
+  return () => {
+    if (purpose !== undefined)
+      void recipesStore.setPermissionAllowed(recipeId, 'tools', purpose, true)
+  }
 })
 provide(hostApprovalsKey, hostApprovals)
 onScopeDispose(() => hostApprovals.dispose())

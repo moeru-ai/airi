@@ -80,8 +80,11 @@ export class HostApprovals {
       rootMargin: Readonly<Ref<string>>
     },
     private readonly onDecided?: (lane: 'terminal' | 'computer_use', approved: boolean) => void,
-    /** The owner always allows the tools of a recipe from now on. */
-    private readonly onAlways?: (recipeId: string) => void,
+    /**
+     * What "always" grants for a recipe, read when its question shows. The recipe can declare another purpose while the
+     * question waits, and the yes does not hold for that one. The returned function makes the grant.
+     */
+    private readonly alwaysOf?: (recipeId: string) => () => void,
   ) {
     this.unplaced = computed(() => {
       const waiting = [...this.approvals.values()].filter(approval => !approval.settled)
@@ -131,15 +134,16 @@ export class HostApprovals {
     if (this.approvals.has(view.actionId))
       return
     this.approvals.set(view.actionId, { view, cardId: cardIdOf(view.actionId), toolCallId: view.kind === 'terminal' ? view.snapshot.toolCallId : view.toolCallId, settled: false })
+    const recipeId = scriptRecipeOf(view)
+    const grant = recipeId === undefined ? undefined : this.alwaysOf?.(recipeId)
     void this.cards.open(view).then(async (decision) => {
       const approved = decision?.approved
       this.markSettled(view.actionId)
       if (approved !== undefined && !this.settledByMain.has(view.actionId)) {
         this.onDecided?.(view.kind === 'terminal' ? 'terminal' : 'computer_use', approved)
         const taken = await this.channel.decide({ actionId: view.actionId, approved }).catch(error => console.warn('Failed to send an approval decision:', errorMessageFrom(error)))
-        const recipeId = scriptRecipeOf(view)
-        if (taken && decision?.always && recipeId)
-          this.onAlways?.(recipeId)
+        if (taken && decision?.always)
+          grant?.()
       }
     })
   }

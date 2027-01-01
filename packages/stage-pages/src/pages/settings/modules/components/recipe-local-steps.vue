@@ -15,7 +15,7 @@ import RecipeCodeField from './recipe-code-field.vue'
  */
 const props = defineProps<{
   recipeId: string
-  /** The saved code of the recipe, which names the steps. */
+  /** The code of the recipe as the page edits it, which names the steps. A step saves for the sentence that shows here. */
   module?: string
   /** The recipe is harmful, so its code does not run to name its steps. The code of this device still shows. */
   blocked?: boolean

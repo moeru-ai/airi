@@ -22,7 +22,7 @@ import * as v from 'valibot'
 
 import { electronMcpCallTool, electronMcpGetRuntimeStatus, electronMcpListTools } from '../../../shared/eventa'
 import { recipeFileRead, recipeFilesRemove, recipeFileWrite, recipeFolder } from '../../../shared/eventa/recipe-files'
-import { chatRequestCancel, chatRequestFinish, chatRequestRegister, hostApprovalPresented, hostApprovalSettled, hostScriptCallStarted } from '../../../shared/eventa/terminal-approval'
+import { chatRequestCancel, chatRequestFinish, chatRequestRegister, hostApprovalPresented, hostScriptCallStarted } from '../../../shared/eventa/terminal-approval'
 
 export const mcpToolIdPrefix = 'mcp:'
 
@@ -77,10 +77,10 @@ export function useMcpRuntime() {
 
   const requests = new Map<string, string>()
   /**
-   * The actions of the chats that still owe a result, by their id. `noticed`: a notice brings the result after the decision
-   * of the owner, and starts another turn. The result of each other action comes in the turn that asked.
+   * The commands of the chats that wait for the owner, by the id of their action. A notice brings the result of each one
+   * and starts a turn. `next` resolves at the end of that turn to its id, or to undefined when no such turn comes.
    */
-  const pending = new Map<string, { sessionId: string, turnId?: string, noticed: boolean }>()
+  const pending = new Map<string, { sessionId: string, turnId?: string, next: PromiseWithResolvers<string | undefined> }>()
   const cancellations = new WeakMap<AbortSignal, Set<string>>()
   const keyOf = (sessionId: string, turnId?: string) => JSON.stringify([sessionId, turnId])
   let refreshGeneration = 0
@@ -131,9 +131,9 @@ export function useMcpRuntime() {
     try {
       if (!finished) {
         // A cancelled turn gets no notice.
-        for (const [actionId, action] of pending) {
+        for (const action of pending.values()) {
           if (action.sessionId === sessionId && action.turnId === turnId)
-            pending.delete(actionId)
+            action.next.resolve(undefined)
         }
         await cancelRequest({ requestId })
         return
@@ -198,12 +198,12 @@ export function useMcpRuntime() {
     const { sessionId, turnId } = body.kind === 'terminal' ? body.submission : body
     const call = cardCalls.get(turnId ?? '')
     call?.(true)
-    if (!call)
-      pending.set(body.actionId, { sessionId, turnId, noticed: body.kind === 'terminal' })
-  }))
-  onScopeDispose(eventa.on(hostApprovalSettled, ({ body }) => {
-    if (body && (body.outcome === 'closed' || !pending.get(body.actionId)?.noticed))
-      pending.delete(body.actionId)
+    // The result of a desktop action comes in the turn that asked for it.
+    if (call || body.kind !== 'terminal')
+      return
+    const next = Promise.withResolvers<string | undefined>()
+    pending.set(body.actionId, { sessionId, turnId, next })
+    void next.promise.then(() => pending.delete(body.actionId))
   }))
 
   onScopeDispose(eventa.on(hostScriptCallStarted, ({ body }) => {
@@ -240,12 +240,21 @@ export function useMcpRuntime() {
     }
   }
 
+  /** See `CardDevice.resultsOf`. */
+  async function resultsOf(turnId: string): Promise<void> {
+    await Promise.all([...pending.values()].filter(action => action.turnId === turnId).map(async (action) => {
+      const next = await action.next.promise
+      if (next !== undefined)
+        await resultsOf(next)
+    }))
+  }
+
   onScopeDispose(cards.provideDevice({
     callTool: callToolForCard,
     writeFile: (recipeId, name, bytes) => writeRecipeFile({ recipeId, name, bytes }),
     readFile: (recipeId, name) => readRecipeFile({ recipeId, name }),
     removeFiles: recipeId => removeRecipeFiles({ recipeId }),
-    owesResult: sessionId => [...pending.values()].some(action => action.sessionId === sessionId),
+    resultsOf,
   }))
 
   async function discover() {
@@ -272,10 +281,10 @@ export function useMcpRuntime() {
       return { tools, connected: Boolean(servers?.length || catalog?.length) }
   }
 
-  /** The notice with the result of an action reached its chat, or the chat did not take it. No other notice comes. */
-  function noticeEnded(actionId: string) {
-    pending.delete(actionId)
+  /** Takes the turn that the notice of an action started. Undefined when the chat did not take the notice. */
+  function noticeArrived(actionId: string, turn: Promise<string> | undefined) {
+    pending.get(actionId)?.next.resolve(turn)
   }
 
-  return { discover, cancelDiscovery, noticeEnded }
+  return { discover, cancelDiscovery, noticeArrived }
 }

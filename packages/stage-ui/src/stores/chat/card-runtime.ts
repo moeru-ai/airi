@@ -215,11 +215,11 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
 
   /** The runtime of each part, with the kind of its card. */
   const runtimes = new Map<string, { runtime: CardPartRuntime, host: CardPartHost, kind: string }>()
-  /** Each listener resolves to whether its chat took the report. */
-  const reportListeners = new Set<(report: CardReport) => Promise<boolean>>()
+  /** Each listener resolves at the end of the turn that reads the report. See `CardScriptsHost.tell`. */
+  const reportListeners = new Set<(report: CardReport) => Promise<string | undefined>>()
   const actListeners = new Set<(act: CardAct) => void>()
   const scripts = new CardScripts({
-    tell: async (request, text) => (await Promise.all([...reportListeners].map(listener => listener({ sessionId: request.sessionId, recipe: request.recipe, recipeId: request.recipeId, text })))).includes(true),
+    tell: async (request, text) => (await Promise.all([...reportListeners].map(listener => listener({ sessionId: request.sessionId, recipe: request.recipe, recipeId: request.recipeId, text })))).find(turnId => turnId !== undefined),
     storeCall: (place, call) => void sessions.storePartCalls(place.sessionId, place.messageId, place.partId, [call]).catch(error => console.warn('[cards] The record of a call did not save:', error)),
     tried: (id, run) => trials.value = { ...trials.value, [id]: run },
     declined: (place, script) => runtimes.get(cardPlaceKey(place))?.runtime.stopScript(script, 'owner'),
@@ -897,11 +897,6 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     stepsChanged.value++
   }
 
-  /** A turn of a chat started or ended. See `CardScripts.turnsChanged`. */
-  function turnsChanged(sessionId: string, busy: boolean) {
-    scripts.turnsChanged(sessionId, busy)
-  }
-
   // The folder of a recipe goes with the recipe.
   watch(() => recipes.recipes.map(recipe => recipe.id), (now, before) => {
     for (const id of before.filter(id => !now.includes(id)))
@@ -1379,7 +1374,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   }
 
   /** Listens to the reports of the cards. Returns the function that stops it. */
-  function onReport(listener: (report: CardReport) => Promise<boolean>) {
+  function onReport(listener: (report: CardReport) => Promise<string | undefined>) {
     reportListeners.add(listener)
     return () => reportListeners.delete(listener)
   }
@@ -1390,7 +1385,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     return () => actListeners.delete(listener)
   }
 
-  return { held, running, trials, stepsChanged, ensureRunner, timers, timersReady, timersProblem, runnerId, partRunner, dispatch, decide, stopScript, stepOf, answerStep, trialRunOf, settleTrial, stepsOf, rejectCode, saveStep, removeStep, turnsChanged, provideDevice, stopTimer, retryTimers, applyPart, endWork, takeCall, endFire, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
+  return { held, running, trials, stepsChanged, ensureRunner, timers, timersReady, timersProblem, runnerId, partRunner, dispatch, decide, stopScript, stepOf, answerStep, trialRunOf, settleTrial, stepsOf, rejectCode, saveStep, removeStep, provideDevice, stopTimer, retryTimers, applyPart, endWork, takeCall, endFire, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
 }, {
   synced: {
     // The runtimes, their calls, the ledger, and the clock live in the one context that holds `card-timers`, so each

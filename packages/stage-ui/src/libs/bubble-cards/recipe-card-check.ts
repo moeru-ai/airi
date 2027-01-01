@@ -82,11 +82,11 @@ async function withModule<T>(module: string, mayRun: () => boolean, use: (script
 
 /**
  * A card as a part of it draws now: what keeps it from drawing, and the actions that it lists, both from the same data,
- * state, and storage. The actions also read the scripts that run now. The actions only tell the model what the card takes, so a problem of the actions goes to
- * `advice`, and the card still draws. `script` must stay loaded until this returns.
+ * state, storage, and running scripts. The actions only tell the model what the card takes, so a problem of the actions
+ * goes to `advice`, and the card still draws. `script` must stay loaded until this returns.
  */
 export function readCardNow(script: CardScript, card: string, data: unknown, state: unknown, stored: unknown, running?: CardRunning): { problems: string[], advice: string[], actions: CardAction[] } {
-  const view = script.explainView(data, state, card, stored)
+  const view = script.explainView(data, state, card, stored, running)
   if ('problem' in view)
     return { problems: [`Card "${card}": ${view.problem}`], advice: [], actions: [] }
   const problems = readCardNode(view.value, 'check').problems.map(problem => `Card "${card}": ${problem}`)

@@ -202,7 +202,7 @@ const fadeStyle = useScrollEdgeFade(scroller, 'y', list)
             <span v-if="line.detail" :class="['ms-1.5']">{{ line.detail }}</span>
           </span>
           <span v-if="lastRun.length" :class="['shrink-0 tabular-nums', 'text-neutral-500 dark:text-neutral-400']">{{ t('stage.chat.card-run.count', { count: lastRun.length }, lastRun.length) }}</span>
-          <span :class="['i-mingcute:down-line', 'shrink-0 text-xs', 'text-neutral-500 dark:text-neutral-400', 'transition-transform duration-200', open ? 'rotate-180' : '']" aria-hidden="true" />
+          <span :class="['i-mingcute:down-line', 'shrink-0 text-xs', 'text-neutral-500 dark:text-neutral-400', 'transition-transform duration-200 motion-reduce:transition-none', open ? 'rotate-180' : '']" aria-hidden="true" />
         </button>
         <Tooltip v-if="running" :label="t('stage.chat.card-run.stop')">
           <button type="button" :aria-label="t('stage.chat.card-run.stop')" :class="cardActionClasses" @click="stop">

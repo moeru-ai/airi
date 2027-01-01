@@ -516,6 +516,8 @@ async function save() {
   let result: RecipeEditResult | undefined
   try {
     result = await props.onChange?.(changes, 'module' in changes ? changes.module : base.value?.module, grantsOf())
+    if (result === 'saved' || result === 'lanes-left')
+      await saveSteps(submitted)
   }
   catch (error) {
     console.warn('[recipes] The recipe did not save:', error)
@@ -527,7 +529,6 @@ async function save() {
   // The store reads the recipes again after each write. Until it has the recipe, the form stays on the version that it showed.
   const stored = recipesStore.recipes.find(entry => entry.id === draftKey) ?? props.recipe
   if (result === 'saved' || result === 'lanes-left') {
-    await saveSteps(submitted)
     // The fields that the save wrote are the owner's, so they conflict no more. The form moves onto the version that
     // the save stored, from the form as it saved.
     conflicted.value = conflicted.value.filter(key => !(key in changes))
@@ -732,7 +733,7 @@ function discard() {
         </section>
 
         <!-- Only the desktop app runs code of its own device. A waiting change shows the steps of the recipe that it replaces. -->
-        <RecipeLocalSteps v-if="recipe && isStageTamagotchi()" v-model="form.steps" :recipe-id="recipe.replaces ?? recipe.id" :module="recipe.module" :blocked="blocked" />
+        <RecipeLocalSteps v-if="recipe && isStageTamagotchi()" v-model="form.steps" :recipe-id="recipe.replaces ?? recipe.id" :module="preview.module" :blocked="blocked" />
 
         <section :class="['flex flex-col', 'gap-2']">
           <div>

@@ -54,8 +54,11 @@ export interface CardDevice {
   readFile: (recipeId: string, name: string) => Promise<string>
   /** Moves the folder of the recipe to the trash. */
   removeFiles: (recipeId: string) => Promise<void>
-  /** Whether an action of the character in a chat has no result yet. The result starts the next turn of the chat. */
-  owesResult: (sessionId: string) => boolean
+  /**
+   * Waits for the results that a turn of the character still gets. A command that waits for the owner brings its result in
+   * a new turn, so this also waits for the end of that turn and for its results.
+   */
+  resultsOf: (turnId: string) => Promise<void>
 }
 
 /** A step of this computer that went to the character, because its code is missing here or failed. */
@@ -107,20 +110,23 @@ interface CodeTrial {
   verdict: PromiseWithResolvers<ApprovalDecision | undefined>
   /** Stops the code when the verdict is no. */
   controller: AbortController
+  /** The script whose run the verdict is about, which is the first one. Another script that waits runs the code too. */
+  sample?: ScriptContext
 }
 
 /** A step that the character works on, for every script that waits for it. */
 interface OpenStep {
   request: CardStepRequest
-  /** A turn of the chat ran after the character got the step, so the end of that turn is the end of the work. */
-  heard?: boolean
   waiters: Set<PromiseWithResolvers<CardStepAnswer>>
 }
 
 /** What the scripts need from the chat around them. */
 export interface CardScriptsHost {
-  /** Gives a step to the character in the conversation of its card. False when the chat did not take the message. */
-  tell: (request: CardStepRequest, text: string) => Promise<boolean>
+  /**
+   * Gives a step to the character in the conversation of its card. Resolves at the end of the turn that reads it, to the id
+   * of that turn, or to undefined when the chat did not take the message.
+   */
+  tell: (request: CardStepRequest, text: string) => Promise<string | undefined>
   storeCall: (place: CardPlace, call: ChatPartCall) => void
   /** The owner declined a call of a script, so the script stops. */
   declined: (place: CardPlace, script: string) => void
@@ -140,8 +146,8 @@ interface ScriptContext {
   source: string
   /** The last call of the script failed, so the record already shows where the script stopped. */
   callFailed?: boolean
-  /** Nobody knows how a call of the script ended. A later call that works does not change this. */
-  callUnknown?: boolean
+  /** The first call whose result got lost. A later call that works does not change this. */
+  lost?: CardCallUnknown
   /** Wakes the script when the code of a step starts, by the number of its `local` call. */
   starts: Map<number, () => void>
 }
@@ -245,33 +251,18 @@ export class CardScripts {
       this.trials.delete(key)
       // The character answers the same step with its next code, in the turn that runs now.
       if (decision?.feedback)
-        this.steps.set(key, { request: { ...request, failed: { code, error: decision.feedback } }, heard: true, waiters: new Set() })
+        this.steps.set(key, { request: { ...request, failed: { code, error: decision.feedback } }, waiters: new Set() })
       verdict.resolve(decision)
       if (decision && !decision.approved)
         controller.abort(new Error('The owner did not keep the code.'))
     }
   }
 
-  /**
-   * Ends the steps that the character left without an answer, for example after a model error. Their scripts fail, and
-   * the next press gives the step to the character again. `busy` says whether a turn of the chat runs or waits in line.
-   */
-  turnsChanged(sessionId: string, busy: boolean) {
-    for (const [key, open] of this.steps) {
-      if (open.request.sessionId !== sessionId)
-        continue
-      if (busy) {
-        open.heard = true
-      }
-      // The character can end a turn to wait for the result of a command, and goes on with the step in the next one.
-      else if (open.heard && !this.device?.owesResult(sessionId)) {
-        this.leaveStep(key, open)
-      }
-    }
-  }
-
-  /** Ends a step that gets no answer. */
-  private leaveStep(key: string, open: OpenStep) {
+  /** Ends the step `id` when the character gave no answer to it. The next press gives the step to the character again. */
+  private leaveStep(key: string, id: string) {
+    const open = this.steps.get(key)
+    if (open?.request.id !== id)
+      return
     this.steps.delete(key)
     open.waiters.forEach(waiter => waiter.reject(new Error('The character gave no answer to this step.')))
   }
@@ -286,10 +277,13 @@ export class CardScripts {
       input: JSON.stringify({ value: run.value, data: run.part.data ?? null, state: run.part.state ?? null, stored: run.stored ?? null }),
       kind: 'card',
     }, (helper, args, bytes) => this.help(context, help, helper, args, bytes), signal)
+    // The script can catch the error and go on, and the run still ends with the call that got lost.
+    if (context.lost)
+      return { error: context.lost.message, unknown: true }
     // An error between two calls leaves no failed call, so the record names the script itself.
     if ('error' in outcome && !context.callFailed)
       await this.recorded(context, 'script', { name: run.name }, () => Promise.reject(new Error(outcome.error))).catch(() => {})
-    return 'error' in outcome && context.callUnknown ? { ...outcome, unknown: true } : outcome
+    return outcome
   }
 
   /**
@@ -316,7 +310,8 @@ export class CardScripts {
     }
     catch (error) {
       context.callFailed = true
-      context.callUnknown ||= error instanceof CardCallUnknown
+      if (error instanceof CardCallUnknown)
+        context.lost ??= error
       const state = signal.aborted ? 'stopped' : error instanceof CardCallUnknown ? 'unknown' : 'error'
       keep(state, { error: errorMessageFrom(error) })
       throw error
@@ -379,8 +374,8 @@ export class CardScripts {
       throw new Error(`The module exports no \`locals.${name}\`, the sentence that says what the step does.`)
     const { recipe } = context
     // The script can catch the error of a lost call. Its next step can then repeat what that call already did.
-    if (context.callUnknown)
-      throw new Error('The result of an earlier call is unknown, so the step did not run.')
+    if (context.lost)
+      throw context.lost
     for (;;) {
       // Another press can come during a trial. It runs the same code, and the same verdict holds for it.
       const open = this.trials.get(keyOf(recipe.id, name))
@@ -429,20 +424,24 @@ export class CardScripts {
     const signal = trial ? AbortSignal.any([context.signal, trial.controller.signal]) : context.signal
     const run: ScriptContext = { ...context, signal }
     const calls: CardTrialRun['calls'] = []
-    const ended = (how: Omit<CardTrialRun, 'calls'>) => {
-      // The owner can answer while the code still runs, and nobody reads its end then.
-      if (trial && this.trials.get(keyOf(context.recipe.id, name)) === trial)
+    if (trial)
+      trial.sample ??= context
+    /** Tells how the trial goes. The owner can answer while the code still runs, and nobody reads its end then. */
+    const report = (how: Omit<CardTrialRun, 'calls'>) => {
+      if (trial?.sample === context && this.trials.get(keyOf(context.recipe.id, name)) === trial)
         this.host.tried(trial.request.id, { ...how, calls })
     }
     /** The first call runs, so the step starts now, and the owner can judge what the code does. */
     const begun = () => {
       context.starts.get(call)?.()
-      if (trial && this.trials.get(keyOf(context.recipe.id, name)) === trial)
-        this.host.tried(trial.request.id, { state: 'running', calls: [] })
+      report({ state: 'running' })
     }
     let stopped: CardCallDeclined | CardCallUnknown | undefined
     try {
       const outcome = await runCardScript({ module: code, name: `${name}.js`, path: ['default'], input: JSON.stringify({ input }), kind: 'local' }, async (_helper, [tool, args]) => {
+        // Code can catch the error and go on. Another call can then repeat what the lost one did, or pass the no of the owner.
+        if (stopped)
+          throw stopped
         const made: CardTrialRun['calls'][number] = { tool: String(tool), args }
         const first = calls.push(made) === 1
         try {
@@ -461,18 +460,18 @@ export class CardScripts {
           throw error
         }
       }, signal)
-      // Code can catch the error and go on, and the run still ends with the call that the owner declined or that got lost.
+      // The run ends with the call that the owner declined or that got lost, also when the code caught the error.
       if (stopped)
         throw stopped
       if ('error' in outcome) {
-        ended({ state: 'failed', error: outcome.error })
+        report({ state: 'failed', error: outcome.error })
         return { error: outcome.error }
       }
-      ended({ state: 'done', value: outcome.value })
+      report({ state: 'done', value: outcome.value })
       return { value: outcome.value }
     }
     catch (error) {
-      ended({ state: stopped instanceof CardCallDeclined ? 'declined' : 'stopped' })
+      report({ state: stopped instanceof CardCallDeclined ? 'declined' : 'stopped' })
       // The verdict stopped the code, and the script itself goes on with it.
       if (trial?.controller.signal.aborted && !context.signal.aborted)
         return { error: errorMessageFrom(error) ?? 'The code stopped.' }
@@ -480,7 +479,7 @@ export class CardScripts {
     }
     finally {
       context.callFailed = run.callFailed
-      context.callUnknown ||= run.callUnknown
+      context.lost ??= run.lost
     }
   }
 
@@ -492,10 +491,11 @@ export class CardScripts {
       const asked: OpenStep = { request: { id: nanoid(), sessionId: place.sessionId, recipeId: recipe.id, recipe: recipe.name, script, source, ...step }, waiters: new Set() }
       open = asked
       this.steps.set(key, asked)
-      // A chat without a model takes no message, so no turn comes that could end the step.
-      void this.host.tell(asked.request, stepText(asked.request)).then((taken) => {
-        if (!taken && this.steps.get(key) === asked)
-          this.leaveStep(key, asked)
+      // The turn that reads the step is the work on it. A chat without a model takes no message and has no such turn.
+      void this.host.tell(asked.request, stepText(asked.request)).then(async (turnId) => {
+        if (turnId !== undefined)
+          await this.device?.resultsOf(turnId)
+        this.leaveStep(key, asked.request.id)
       })
     }
     const waiter = Promise.withResolvers<CardStepAnswer>()

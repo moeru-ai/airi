@@ -620,12 +620,14 @@ export class CardScript {
    * @param state What the card wrote back, or `undefined` before its first update.
    * @param card The name of the card in `cards`.
    * @param stored The storage of the recipe, for a module that declares one.
+   * @param running The scripts of the part that run now.
    * @default card the card at the top of the module
    * @default stored null
+   * @default running none
    */
-  explainView(data: unknown, state: unknown, card?: string, stored: unknown = null): { value: unknown } | { problem: string } {
+  explainView(data: unknown, state: unknown, card?: string, stored: unknown = null, running: CardRunning = NO_RUNNING): { value: unknown } | { problem: string } {
     const path = card ? ['cards', card, 'view'] : ['view']
-    const outcome = this.invoke(path, [data, state, stored, NO_RUNNING])
+    const outcome = this.invoke(path, [data, state, stored, running])
     if ('missing' in outcome) {
       if (!card)
         return { problem: 'The module exports no `view` function.' }
