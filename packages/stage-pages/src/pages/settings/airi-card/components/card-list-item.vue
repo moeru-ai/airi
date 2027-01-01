@@ -61,9 +61,10 @@ const refused = computed(() => props.syncState === 'refused')
         {{ name }}
       </h2>
       <div :class="['mt-1 flex items-center justify-between gap-2']">
-        <span :class="['min-w-0 truncate text-xs text-neutral-500 dark:text-neutral-400']">
-          <span class="tabular-nums">v{{ version }}</span>
-          <span v-if="marketSource" data-market-source :data-market-item="marketSource.itemId">
+        <!-- A long version gets clipped first, so the market label that tells a market card from the bundled one stays. -->
+        <span :class="['min-w-0 flex gap-1 text-xs text-neutral-500 dark:text-neutral-400']">
+          <span class="truncate tabular-nums">v{{ version }}</span>
+          <span v-if="marketSource" :class="['shrink-0 whitespace-nowrap']" data-market-source :data-market-item="marketSource.itemId">
             · {{ t('settings.pages.card.market.source') }}
           </span>
         </span>
