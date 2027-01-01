@@ -27,6 +27,18 @@ export interface MarketAcquisition {
   content: Record<string, unknown>
 }
 
+/**
+ * The card that getting the item writes: the account's live card of the item, so the market default character that a
+ * device wrote and a later acquisition are one card. Without a live card it is `market-<itemId>`, which restores a card
+ * that the user deleted. An account can hold several live cards of the item, for example two devices that both used
+ * the default character before sign-in. The server card then wins, then the first id, so every retry picks the same.
+ */
+function cardOfItem(itemId: string, rows: { documentId: string, deletedAt: Date | null }[]) {
+  const serverCardId = marketCardDocumentId(itemId)
+  const live = rows.filter(row => row.deletedAt === null).map(row => row.documentId).sort()
+  return live.includes(serverCardId) ? serverCardId : live[0] ?? serverCardId
+}
+
 function sourceOf(fields: Record<string, unknown>) {
   const parsed = v.safeParse(MarketCardSourceSchema, fields[MARKET_CARD_SOURCE_KEY])
   return parsed.success ? parsed.output : undefined
@@ -51,13 +63,15 @@ export function createMarketCardService(db: Database, cards: CharacterCardServic
       if (!content.success)
         return false
 
-      const documentId = marketCardDocumentId(acquisition.itemId)
       const written = await db.transaction(async (tx) => {
-        const [row] = await tx.select({ marketEventId: characterCards.marketEventId })
+        // Every card of the item in the account, deleted ones too. A device that started from the market default
+        // character wrote its card with the same source, and the indexed column finds it.
+        const rows = await tx.select({ documentId: characterCards.documentId, marketEventId: characterCards.marketEventId, deletedAt: characterCards.deletedAt })
           .from(characterCards)
-          .where(and(eq(characterCards.ownerId, acquisition.userId), eq(characterCards.documentId, documentId)))
-        if (row?.marketEventId === acquisition.eventId)
+          .where(and(eq(characterCards.marketItemId, acquisition.itemId), eq(characterCards.ownerId, acquisition.userId)))
+        if (rows.some(row => row.marketEventId === acquisition.eventId))
           return undefined
+        const documentId = cardOfItem(acquisition.itemId, rows)
 
         let stale = false
         const result = await cards.changeInTransaction(tx, acquisition.userId, documentId, (current) => {

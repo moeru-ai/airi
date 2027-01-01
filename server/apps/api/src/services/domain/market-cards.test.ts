@@ -169,15 +169,62 @@ describe('marketCardService', () => {
     expect((await cardOf('user-b', 'iru'))?.fields['/extensions/airi/market']).toEqual({ itemId: 'iru', version: 1, latestVersion: 2 })
   })
 
-  it('tells a card that a device wrote from the market default character about a new version', async () => {
-    await cards.push('user-1', marketCardDocumentId('iru'), [
-      { key: '/name', baseRevision: 0, value: 'Iru' },
+  async function fieldsOf(ownerId: string, documentId: string) {
+    const { documents } = await cards.list(ownerId)
+    const document = documents.find(candidate => candidate.id === documentId)
+    return document && Object.fromEntries(document.fields.map(field => [field.key, field.value]))
+  }
+
+  // A device keeps the random id of its starter card and writes only the source of the market default character.
+  function writeStarterCard(documentId: string, name = 'Iru') {
+    return cards.push('user-1', documentId, [
+      { key: '/name', baseRevision: 0, value: name },
       { key: '/extensions/airi/market', baseRevision: 0, value: { itemId: 'iru', version: 1 } },
     ])
+  }
+
+  it('tells a card that a device wrote from the market default character about a new version', async () => {
+    await writeStarterCard('starter-1')
 
     await market.receiveUpdate({ itemId: 'iru', version: 2 })
 
-    expect((await cardOf('user-1', 'iru'))?.fields['/extensions/airi/market']).toEqual({ itemId: 'iru', version: 1, latestVersion: 2 })
+    expect((await fieldsOf('user-1', 'starter-1'))?.['/extensions/airi/market']).toEqual({ itemId: 'iru', version: 1, latestVersion: 2 })
+  })
+
+  // Found in the review of https://github.com/moeru-ai/airi/pull/4022
+  it('writes the card that a device wrote from the market default character and adds no second card', async () => {
+    await writeStarterCard('starter-1', 'My Iru')
+
+    await acquire('event-1', 2, { name: 'Iru', description: 'New' })
+
+    const { documents } = await cards.list('user-1')
+    expect(documents.map(document => document.id)).toEqual(['starter-1'])
+    expect(await fieldsOf('user-1', 'starter-1')).toEqual({ '/name': 'Iru', '/description': 'New', '/extensions/airi/market': { itemId: 'iru', version: 2 } })
+    // A second delivery finds its event on that card.
+    await acquire('event-1', 2, { name: 'Iru', description: 'New' })
+    expect((await cards.list('user-1')).documents.map(document => document.revision)).toEqual([documents[0].revision])
+  })
+
+  it('writes the server card of the item when the account has several live cards of it', async () => {
+    await acquire('event-1', 1, { name: 'Iru' })
+    // A device that used the default character before sign-in uploads it as its own card. Its id sorts first.
+    await writeStarterCard('a-starter')
+
+    await acquire('event-2', 2, { name: 'Iru', description: 'New' })
+
+    expect((await cardOf('user-1', 'iru'))?.fields['/description']).toBe('New')
+    expect((await fieldsOf('user-1', 'a-starter'))?.['/description']).toBeUndefined()
+  })
+
+  it('makes the server card when the card that a device wrote was deleted', async () => {
+    await writeStarterCard('starter-1')
+    const { documents } = await cards.list('user-1')
+    await cards.remove('user-1', 'starter-1', documents[0].revision)
+
+    await acquire('event-1', 1, { name: 'Iru' })
+
+    expect(await cardOf('user-1', 'iru')).toMatchObject({ deleted: false, fields: { '/name': 'Iru' } })
+    expect((await cards.list('user-1')).documents.find(document => document.id === 'starter-1')?.deletedAt).not.toBeNull()
   })
 
   it('returns false for content without a card', async () => {

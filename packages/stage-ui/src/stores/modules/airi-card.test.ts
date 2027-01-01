@@ -1068,13 +1068,13 @@ describe('airi-card store', () => {
     it('gives the unedited starter card the cloud template of its language', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()
+      const cardId = cardStore.activeCardId
       answerCloudTemplate('en', 'The template of the market')
 
       await expect(cardStore.refreshStarterCard()).resolves.toBe(true)
 
       expect(cloudDefault).toHaveBeenCalledWith(expect.objectContaining({ path: { kind: 'character' }, query: { locale: 'en' } }))
-      // The starter card takes the id of its market item, see the next test.
-      expect(cardStore.activeCardId).toBe('market-market-iru')
+      expect(cardStore.activeCardId).toBe(cardId)
       expect(cardStore.activeCard?.description).toBe('The template of the market')
     })
 
@@ -1143,7 +1143,8 @@ describe('airi-card store', () => {
       expect(cardStore.activeCard?.description).toBe('My own persona')
     })
 
-    it('gives the market starter card the id and the source of its item', async () => {
+    // Found in the review of https://github.com/moeru-ai/airi/pull/4022
+    it('gives the market starter card the source of its item and keeps its own id', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()
       const starterId = cardStore.activeCardId
@@ -1151,50 +1152,34 @@ describe('airi-card store', () => {
 
       await expect(cardStore.refreshStarterCard()).resolves.toBe(true)
 
-      expect(cardStore.activeCardId).toBe('market-market-iru')
-      expect(cardStore.cards.has(starterId)).toBe(false)
+      // A device does not know the cards of the account before sign-in, so it never takes an id that the account can hold.
+      expect(cardStore.activeCardId).toBe(starterId)
       expect(cardStore.activeCard?.extensions.airi.market).toEqual({ itemId: 'market-iru', version: 1 })
     })
 
-    it('keeps the card of the account and drops the starter card when the account already holds the item', async () => {
+    it('drops the market source when the starter card falls back to the bundled template', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()
-      const starterId = cardStore.activeCardId
-      cardStore.cards.set('market-market-iru', { ...structuredClone(toRaw(cardStore.activeCard!)), description: 'From the market website' })
       answerCloudTemplate('en', 'The template of the market')
+      await cardStore.refreshStarterCard()
 
+      cloudDefault.mockReset()
+      cloudDefault.mockRejectedValue(new Error('No cloud template'))
       await expect(cardStore.refreshStarterCard()).resolves.toBe(true)
 
-      expect(cardStore.cards.has(starterId)).toBe(false)
-      expect(cardStore.activeCardId).toBe('market-market-iru')
-      expect(cardStore.activeCard?.description).toBe('From the market website')
+      expect(cardStore.activeCard?.extensions.airi.market).toBeUndefined()
     })
 
-    it('creates one market character for an item that the device already holds', async () => {
+    it('drops the market source from a duplicate', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()
       answerCloudTemplate('en', 'The template of the market')
+      await cardStore.refreshStarterCard()
 
-      const first = await cardStore.createCharacterFromTemplate()
-      const second = await cardStore.createCharacterFromTemplate()
+      const copyId = await cardStore.addCard({ ...structuredClone(toRaw(cardStore.activeCard!)), name: 'My Iru' }, 'duplicate')
 
-      expect(first).toBe('market-market-iru')
-      expect(second).toBe(first)
-    })
-
-    // Found in the review of https://github.com/moeru-ai/airi/pull/4022
-    it('brings a deleted market character back from the recycle bin when it is created again', async () => {
-      const cardStore = useAiriCardStore()
-      await cardStore.initialize()
-      answerCloudTemplate('en', 'The template of the market')
-      const cardId = await cardStore.createCharacterFromTemplate()
-      await cardStore.removeCard(cardId)
-      expect(cardStore.cards.has(cardId)).toBe(false)
-
-      await expect(cardStore.createCharacterFromTemplate()).resolves.toBe(cardId)
-
-      expect(cardStore.cards.has(cardId)).toBe(true)
-      expect(await cardStore.restoreCardFromTrash(cardId)).toBe(false)
+      expect(cardStore.cards.get(copyId)?.extensions.airi.market).toBeUndefined()
+      expect(cardStore.activeCard?.extensions.airi.market).toEqual({ itemId: 'market-iru', version: 1 })
     })
 
     it('applies the refreshed starter template default Avatar Model even when the bundled ID remains (Issue #2855)', async () => {

@@ -326,22 +326,6 @@ describe('card synchronization across windows', () => {
       expect(onError).not.toHaveBeenCalled()
     })
 
-    // Found in the review of https://github.com/moeru-ai/airi/pull/4022
-    it('takes the account copy of a card with the starter card id without a conflict copy', async () => {
-      const { leader, onError } = await createWindows()
-      const starterCardId = leader.cards.activeCardId
-      // A market default character has the id of its item, and the account can already hold an edited copy of it.
-      server.seed(starterCardId, { '/name': 'Iru', '/version': '1.0.0', '/description': 'Edited in the account' })
-
-      signIn(leader.auth, accountId())
-      await expect.poll(() => leader.cards.cards.get(starterCardId)?.description, { timeout: 8000 }).toBe('Edited in the account')
-      await leader.cards.synchronizeCards()
-
-      expect([...leader.cards.cards.keys()]).toEqual([starterCardId])
-      expect(server.documents.get(starterCardId)?.deletedAt).toBeNull()
-      expect(onError).not.toHaveBeenCalled()
-    })
-
     it('uploads a starter card that the user edited', async () => {
       const { leader } = await createWindows()
       const starterCardId = leader.cards.activeCardId

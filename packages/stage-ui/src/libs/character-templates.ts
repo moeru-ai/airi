@@ -1,5 +1,6 @@
 import { marketServiceGetMarketDefault } from '@proj-airi/cloud-client'
-import { integer, looseObject, minValue, number, object, pipe, safeParse, string } from 'valibot'
+import { MarketCardSourceSchema } from '@proj-airi/server-sdk-shared/v2'
+import { looseObject, object, safeParse, string } from 'valibot'
 
 /** The longest wait for the cloud template. The bundled template stays in use when Cloud does not answer in time. */
 const CLOUD_TEMPLATE_TIMEOUT_MS = 5000
@@ -7,9 +8,10 @@ const CLOUD_TEMPLATE_TIMEOUT_MS = 5000
 const cloudTemplateSchema = object({
   locale: string(),
   detail: object({
-    item: object({ id: string() }),
+    // The same rules as the market source that the card stores, so the account accepts the card.
+    item: object({ id: MarketCardSourceSchema.entries.itemId }),
     latest: object({
-      version: pipe(number(), integer(), minValue(1)),
+      version: MarketCardSourceSchema.entries.version,
       // `newAiriCard` normalizes the rest of the card. These members are the ones that it needs.
       content: looseObject({ card: looseObject({ name: string(), version: string() }) }),
     }),

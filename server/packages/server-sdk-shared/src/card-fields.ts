@@ -108,8 +108,8 @@ export function joinCardFields(fields: Record<string, unknown>): Record<string, 
 }
 
 /**
- * The id of the card that a market item becomes in an account. Every writer uses it: the server when the user gets the
- * item, and a device that starts from the market default character. So the same item is always one card.
+ * The id of the card that the server writes when the user gets a market item and the account has no live card of it.
+ * A device never uses it: a card from the market default character keeps its own id and carries the source.
  */
 export function marketCardDocumentId(itemId: string) {
   return `market-${itemId}`

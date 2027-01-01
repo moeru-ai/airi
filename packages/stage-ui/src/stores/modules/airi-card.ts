@@ -15,7 +15,6 @@ import type { CharacterAvatarModelReference } from '../../types/avatar-model'
 import localeMessages from '@proj-airi/i18n/locales'
 
 import { errorMessageFrom } from '@moeru/std'
-import { marketCardDocumentId } from '@proj-airi/server-sdk-shared/v2'
 import { defineProfileSetting, getProfileSettingValue, PROFILE_CHAT_SCOPE_ID, readDeletedCharacterIds, setProfileSettingValue, softDeleteProfileSetting, useProfileCharactersRef, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { inspectLive2DModelControls } from '@proj-airi/stage-ui-live2d/controls/manifest'
 import { isLive2DControlEnabled } from '@proj-airi/stage-ui-live2d/controls/policy'
@@ -442,10 +441,11 @@ export const useAiriCardStore = defineStore('airi-card', () => {
    * by an import from another AI app. Required so a new call site
    * can't silently degrade creation attribution.
    */
-  const addCard = async (card: AiriCard | Card | ccv3.CharacterCardV3, source: 'scratch' | 'import' | 'duplicate' | 'template' | 'migration', displayModelId?: string, cardId?: string) => {
-    // A card from the market takes the id of its item. Every other card gets a new id.
-    const newCardId = cardId ?? nanoid()
+  const addCard = async (card: AiriCard | Card | ccv3.CharacterCardV3, source: 'scratch' | 'import' | 'duplicate' | 'template' | 'migration', displayModelId?: string) => {
+    const newCardId = nanoid()
     const newCard = newAiriCard(toRaw(card))
+    if (source === 'duplicate')
+      dropMarketSource(newCard)
     cards.value.set(newCardId, newCard)
 
     if (displayModelId)
@@ -816,6 +816,14 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     }
   }
 
+  /**
+   * Removes the market source from a copy that this device made of a card. A copy is the user's own character, not the
+   * market item: the server sends it no update notice, and getting the item writes the original card, not the copy.
+   */
+  function dropMarketSource(card: AiriCard) {
+    Reflect.deleteProperty(card.extensions.airi, 'market')
+  }
+
   function newAiriCard(card: Card | ccv3.CharacterCardV3): AiriCard {
     // Handle ccv3 format if needed
     if ('data' in card) {
@@ -957,25 +965,21 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     return false
   }
 
-  /**
-   * The unedited and unused starter card, when the account already has a card on the server.
-   *
-   * `heldByAccount` is `true` when the account has a card with the same id: a market character that the account got,
-   * or a starter card that an earlier run uploaded before it failed on another card. The run then takes the account's
-   * copy in place of the local one and removes nothing, because a removal would sync back as a deletion.
-   */
+  /** The unedited and unused starter card, when the account already has a card on the server. */
   async function findReplaceableStarterCard(client: DocumentSyncClient) {
     const seed = uneditedStarterSeed()
     if (!seed)
       return
     const { documents } = await client.list()
-    const heldByAccount = documents.some(document => document.id === seed.cardId && document.deletedAt === null)
+    // An earlier run can upload the starter card and then fail on another card. The account owns that card now,
+    // and a removal here would sync back to the account as a deletion.
+    if (documents.some(document => document.id === seed.cardId))
+      return
     if (!documents.some(document => document.deletedAt === null))
       return
     if (await isCardUsed(seed.cardId))
       return
-    const cardId = uneditedStarterSeed()?.cardId
-    return cardId ? { cardId, heldByAccount } : undefined
+    return uneditedStarterSeed()?.cardId
   }
 
   /** Removes the starter card that the cards of the account replace. The card never reached the server. */
@@ -995,9 +999,6 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       await activateCard(firstCardId())
   }
 
-  /** The parts that the server accepted, by card id. The sync leader writes them after each run. */
-  const syncedCardFields = ref<Record<string, DocumentFields>>({})
-
   /** Counts the starter template refreshes, so an older answer cannot replace a newer one. */
   let starterRefreshGeneration = 0
 
@@ -1005,24 +1006,23 @@ export const useAiriCardStore = defineStore('airi-card', () => {
    * The character template in the current language. Online, it is the template that the market admin panel chose
    * for this language. Offline, without a cloud template, or when Cloud only has another language, it is the
    * bundled template, which follows the locale.
-   *
-   * A market template carries its source, and `marketCardId` is the id that the same item has when the user gets it
-   * on the market. So the market default character and a later acquisition of it are one card.
    */
-  async function resolveCharacterTemplate(): Promise<{ card: AiriCard, marketCardId?: string }> {
+  async function resolveCharacterTemplate() {
     // The market template rolls out behind a Cloud flag. Without it, no request leaves the device.
     if (!useFeatureFlagsStore(pinia).isEnabled(MARKET_CHARACTER_TEMPLATE_FLAG.key))
-      return { card: builtInCard.value }
+      return builtInCard.value
     const cloud = await fetchCloudCharacterTemplate(getCloudUrl(), locale.value)
     if (cloud && servesDeviceLanguage(cloud.locale, locale.value)) {
       const parsed = safeParse(synchronizedCardSchema, cloud.card)
       if (parsed.success) {
+        // The card keeps its own id and carries the source of its item. When the user gets the item on the market, the
+        // server writes the account's card of that item, so the default character and the acquisition are one card.
         const card = newAiriCard(parsed.output)
-        card.extensions.airi.market = { itemId: cloud.source.itemId, version: cloud.source.version }
-        return { card, marketCardId: marketCardDocumentId(cloud.source.itemId) }
+        card.extensions.airi.market = cloud.source
+        return card
       }
     }
-    return { card: builtInCard.value }
+    return builtInCard.value
   }
 
   /**
@@ -1040,7 +1040,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     // A language change during a request starts another refresh. Only the latest one writes the card.
     const generation = ++starterRefreshGeneration
-    const { card: template, marketCardId } = await resolveCharacterTemplate()
+    const template = await resolveCharacterTemplate()
     if (generation !== starterRefreshGeneration)
       return false
 
@@ -1050,31 +1050,16 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       return false
     if (generation !== starterRefreshGeneration || uneditedStarterSeed()?.cardId !== seed.cardId)
       return false
-
-    // A market template takes the id of its item, so getting the same item on the market later writes this card and
-    // adds no second one. Only a card that never reached the account moves: a moved synced card would sync as a deletion.
-    const cardId = marketCardId && !(seed.cardId in syncedCardFields.value) ? marketCardId : seed.cardId
-    if (cardId !== seed.cardId && cards.value.has(cardId)) {
-      // The account already holds the item, for example from the market website. The unused starter card goes.
-      cards.value.delete(seed.cardId)
-      starterSeed.value = null
-      if (activeCardId.value === seed.cardId)
-        await activateCard(cardId)
-      return true
-    }
-
     const fields = splitCard(toRaw(template))
-    if (cardId === seed.cardId && isEqual(fields, seed.fields))
+    if (isEqual(fields, seed.fields))
       return false
 
-    if (cardId !== seed.cardId)
-      cards.value.delete(seed.cardId)
-    cards.value.set(cardId, structuredClone(toRaw(template)))
-    starterSeed.value = { cardId, fields }
+    cards.value.set(seed.cardId, structuredClone(toRaw(template)))
+    starterSeed.value = { cardId: seed.cardId, fields }
     if (activeCardId.value === seed.cardId) {
       // A full starter-template replacement has no user override to preserve, so apply the template default avatar.
       selectedAvatarModelId.value = undefined
-      await activateCard(cardId)
+      await activateCard(seed.cardId)
     }
     return true
   }
@@ -1086,18 +1071,13 @@ export const useAiriCardStore = defineStore('airi-card', () => {
    * @returns The id of the new card.
    */
   async function createCharacterFromTemplate() {
-    const { card: template, marketCardId } = await resolveCharacterTemplate()
-    // A market template is one card per item. A device that still holds it activates it. A copy in the recycle bin
-    // comes back with its chats and memories, which stayed keyed by the same id.
-    if (marketCardId && (cards.value.has(marketCardId) || await restoreCardFromTrash(marketCardId))) {
-      if (!cards.value.has(activeCardId.value))
-        await activateCard(marketCardId)
-      return marketCardId
-    }
-    return addCard(structuredClone(toRaw(template)), 'template', undefined, marketCardId)
+    const template = await resolveCharacterTemplate()
+    return addCard(structuredClone(toRaw(template)), 'template')
   }
 
   // The leader writes these after each run. Every window reads them to show the cloud state of a card.
+  /** The parts that the server accepted, by card id. */
+  const syncedCardFields = ref<Record<string, DocumentFields>>({})
   /** The cards that the server refused in the last run. */
   const refusedCardIds = ref<string[]>([])
 
@@ -1185,7 +1165,9 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     for (const { id, card } of copies) {
       if (!card || rejected.has(id))
         continue
-      cards.value.set(nanoid(), newAiriCard({ ...card, name: t('settings.pages.card.sync.conflict_copy_name', { name: card.name }) }))
+      const copy = newAiriCard({ ...card, name: t('settings.pages.card.sync.conflict_copy_name', { name: card.name }) })
+      dropMarketSource(copy)
+      cards.value.set(nanoid(), copy)
     }
 
     for (const id of changes.removals)
@@ -1258,10 +1240,9 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     // second copy of it. Check on each run until the account accepts the card or the device removes it: a first run
     // can save the downloaded cards and then fail, and its retry must not upload the starter card.
     const pendingStarterCardId = starterSeed.value?.cardId
-    const replacedStarter = pendingStarterCardId && !storedState?.documents[pendingStarterCardId]
+    const replacedStarterCardId = pendingStarterCardId && !storedState?.documents[pendingStarterCardId]
       ? await findReplaceableStarterCard(client)
       : undefined
-    const replacedStarterCardId = replacedStarter?.cardId
 
     const { state, refused } = await synchronize({
       client,
@@ -1269,9 +1250,8 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       // The new account starts its own run from the `userId` watcher.
       isCurrent,
       saveState: state => documentSyncRepo.saveState(SYNC_STATE_NAME, ownerId, state),
-      // A starter card that the account replaces does not leave this device. The user can edit it while the run waits
-      // for the server: an edited card is an ordinary card again and goes up, so no edit is overwritten.
-      readLocal: () => Object.fromEntries([...toRaw(cards.value)].filter(([id]) => id !== replacedStarterCardId || uneditedStarterSeed()?.cardId !== id).map(([id, card]) => [id, splitCardForSync(id, card)])),
+      // A starter card that the account replaces does not leave this device.
+      readLocal: () => Object.fromEntries([...toRaw(cards.value)].filter(([id]) => id !== replacedStarterCardId).map(([id, card]) => [id, splitCardForSync(id, card)])),
       // A card that the user deleted keeps a record with `deletedAt`. Only these cards send a deletion.
       readDeleted: () => readDeletedCharacterIds(),
       async applyLocal(changes) {
@@ -1298,9 +1278,8 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     if (userId.value !== ownerId)
       return
-    // The account's copy of a card with the same id already took the place of the starter card in this run.
-    if (replacedStarter && !replacedStarter.heldByAccount)
-      await removeReplacedStarterCard(replacedStarter.cardId)
+    if (replacedStarterCardId)
+      await removeReplacedStarterCard(replacedStarterCardId)
     // A starter card that an account accepted belongs to that account. Another account must not replace it, because
     // its chats and memory live in that account, and the removal would sync back there as a deletion.
     if (starterSeed.value && state.documents[starterSeed.value.cardId])

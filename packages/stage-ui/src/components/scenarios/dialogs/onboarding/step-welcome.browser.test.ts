@@ -177,8 +177,8 @@ describe('onboarding language choice', () => {
     i18n.global.locale.value = 'zh-Hans'
 
     await expect.poll(() => cardStore.activeCard?.description).toBe('Market template (zh-Hans)')
-    // Each language has its own market item, and the unsynced starter card follows the item of the chosen language.
-    expect(cardStore.activeCardId).toBe('market-iru-zh-Hans')
+    // Each language has its own market item, and the starter card carries the item of the chosen language.
+    expect(cardStore.activeCard?.extensions.airi.market).toEqual({ itemId: 'iru-zh-Hans', version: 1 })
     cloudDefault.mockReset()
     cloudDefault.mockRejectedValue(new Error('No cloud template'))
   })
