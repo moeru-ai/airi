@@ -10,6 +10,8 @@ import { useRecipeSignaturesStore } from '../stores/recipe-signatures'
 /** The last result of each stored recipe, so a page that opens after another one shows it in its first frame. */
 const lastViews = new WeakMap<Recipe, { judge: RecipeJudge | undefined, view: RecipeSignatureView }>()
 
+const NO_VIEWS: readonly RecipeSignatureView[] = Object.freeze([])
+
 async function lookAt(recipe: Recipe, judge: RecipeJudge | undefined) {
   const view = await signatureViewOf(recipe, judge)
   lastViews.set(toRaw(recipe), { judge, view })
@@ -48,9 +50,16 @@ export function useRecipeSignatures(recipes: () => readonly Recipe[]) {
       list.forEach(recipe => void signatures.renew(recipe))
   }, { immediate: true })
 
-  const authorIds = computed(() => [...new Set([...views.value?.values() ?? []].flatMap(({ release }) => release
-    ? [release.author.id, ...release.sources?.map(source => source.author.id) ?? []]
-    : []))].sort().join('\n'))
+  const authorIds = computed(() => {
+    const ids = new Set<string>()
+    for (const { release } of views.value?.values() ?? NO_VIEWS) {
+      if (!release)
+        continue
+      ids.add(release.author.id)
+      release.sources?.forEach(source => ids.add(source.author.id))
+    }
+    return [...ids].sort().join('\n')
+  })
   watch([authorIds, () => signatures.signedIn] as const, ([ids]) => {
     if (ids)
       void signatures.lookUpAuthors(ids.split('\n'))

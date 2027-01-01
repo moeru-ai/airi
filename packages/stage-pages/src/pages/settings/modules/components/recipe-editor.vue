@@ -264,7 +264,8 @@ const sessionModeShown = computed(() => isStageTamagotchi() && Boolean(props.rec
 const recipeStorage = useRecipeStorageStore()
 /** The storage that the saved code declares. The cards read the storage with the saved code, so a draft does not change it. */
 const declaredStorage = ref<CardStorageDeclaration>()
-watch(() => props.recipe?.module, async (module) => {
+// `storageOf` runs the module, so a blocked recipe declares nothing. What its cards stored still shows.
+watch(() => props.blocked ? undefined : props.recipe?.module, async (module) => {
   declaredStorage.value = await storageOf(module)
 }, { immediate: true })
 /**

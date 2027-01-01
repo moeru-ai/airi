@@ -8,7 +8,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useRecipeAuthors } from '../../../../composables/use-recipe-authors'
-import { useRecipeStandings } from './recipe-standings'
+import { isSignable, useRecipeStandings } from './recipe-standings'
 
 /** The author, the version, and the signature of a recipe in one row of the edit page. A click opens the signature page. */
 const props = defineProps<{
@@ -42,7 +42,7 @@ const name = computed(() => {
 })
 
 /** The owner can sign the recipe now, so the row offers it, and the standing goes under the name. */
-const signable = computed(() => signatures.signedIn && !props.blocked && props.recipe.approved && ['unsigned', 'changed', 'invalid'].includes(props.view.standing))
+const signable = computed(() => signatures.signedIn && isSignable(props.recipe, props.view.standing, props.blocked))
 const standing = computed(() => labels.value[props.view.standing])
 const tone = computed(() => TONE_CLASSES[signable.value ? 'neutral' : tones[props.view.standing]])
 const facts = computed(() => [

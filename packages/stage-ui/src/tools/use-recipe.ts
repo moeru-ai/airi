@@ -1,6 +1,7 @@
 import type { Recipe, RecipeDecision } from '@proj-airi/core-agent'
 import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
+import type { RecipeBlockOf } from './recipe-block'
 import type { RecipeManual } from './recipe-reference'
 
 import { calledRecipeOf } from '@proj-airi/core-agent'
@@ -9,6 +10,7 @@ import { array, description, literal, maxLength, minLength, object, optional, pi
 import { toJsonSchema } from 'xsschema'
 
 import { askedQuestionOf, JUDGE_RECIPE_TOOL_NAME, parseJson } from './judge-recipe'
+import { blockedRecipeReason } from './recipe-block'
 
 export const USE_RECIPE_TOOL_NAME = 'builtIn_useRecipe'
 
@@ -23,9 +25,6 @@ export type UseRecipeResult
   = | { status: 'loaded', name: string, instructions: string, cards?: string }
     | { status: 'started', name: string, task: string }
     | { status: 'pending' | 'disabled' | 'unknown' | 'refused', name: string, usable: string[], reason?: string }
-
-/** The block of AIRI Cloud that covers a recipe, if one does. */
-export type RecipeBlockOf = (recipe: Recipe) => { reason: string, caseId: string } | undefined
 
 /** How the host starts a background recipe. Only the host makes the run exist. */
 export type StartRecipe = (recipe: Recipe, task: string) => Promise<{ status: 'started' | 'running' } | { status: 'refused', reason: string }>
@@ -100,7 +99,7 @@ export function resolveRecipeUse(startable: readonly Recipe[], recipes: readonly
   // A blocked recipe keeps its switch and its approval, so the block comes before them as the reason.
   const block = known && blockOf?.(known)
   if (block)
-    return { status: 'refused', name: known.name, usable, reason: `AIRI Cloud blocked this recipe, so it cannot run. Reason: ${block.reason} Case: ${block.caseId}.` }
+    return { status: 'refused', name: known.name, usable, reason: blockedRecipeReason(block) }
   if (known && !known.approved)
     return { status: 'pending', name: known.name, usable }
   if (known && !known.enabled)
@@ -117,7 +116,6 @@ interface CreateUseRecipeToolOptions {
   startable: () => readonly Recipe[]
   /** Reads all recipes at call time, so a proposal or a recipe that is off gets its reason. */
   recipes: () => readonly Recipe[]
-  /** Reads the blocks at call time, so a blocked recipe gets its reason. */
   blockOf?: RecipeBlockOf
   /**
    * Starts a background recipe in its own session. It gives `running` when the code word or an answer of this message

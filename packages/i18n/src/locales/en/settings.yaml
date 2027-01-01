@@ -1583,6 +1583,7 @@ pages:
           changed_other: The content differs from version {version}. Your signature makes it your recipe.
           changed_signed_out: The content differs from version {version}. Sign in to sign it.
           changed_waiting: The content differs from version {version}. After you approve the recipe, you can sign it.
+          changed_unidentified: The content differs from version {version}.
           valid: The content is the same as at the signature.
           unchecked: Sign in to verify the author.
           foreign: '{server} signed this recipe. AIRI cannot verify the author.'
@@ -1615,6 +1616,7 @@ pages:
           unsaved: Save or discard your edits first, then sign.
           failed: The recipe has no new signature. Try again.
           load_failed: Could not load the signature. Try again.
+          author_failed: Could not load the author. Try again.
           retry: Retry
           taken_down: A copyright claim stops this signature
           recipe_id: Recipe ID

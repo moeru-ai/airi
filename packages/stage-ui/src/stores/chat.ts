@@ -969,6 +969,7 @@ export const useChatStore = defineStore('chat', () => {
         ? await createProposeRecipeTool({
             turnId,
             recipes: () => recipes.recipes,
+            blockOf: recipe => recipes.blocked.get(recipe.id),
             propose: recipe => recipes.propose(recipe, 'model'),
             proposeChange: (targetId, fields) => recipes.proposeChange(targetId, fields),
             approve: (id, shown) => recipes.accept(id, shown),

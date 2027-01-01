@@ -18,7 +18,7 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const flags = useFeatureFlagsStore()
-const { availability } = storeToRefs(useRecipeSignaturesStore())
+const { availability, signedIn, lookUps } = storeToRefs(useRecipeSignaturesStore())
 const reducedMotion = usePreferredReducedMotion()
 const skeletonAnimation = computed(() => reducedMotion.value === 'reduce' ? 'none' : 'pulse')
 const recipesStore = useRecipesStore()
@@ -28,6 +28,8 @@ const recipeId = computed(() => String((route.params as { recipeId?: string }).r
 const recipe = computed(() => recipes.value.find(item => item.id === recipeId.value))
 const views = useRecipeSignatures(() => recipe.value ? [recipe.value] : [])
 const view = computed(() => views.value?.get(recipeId.value))
+/** What the card of a changed recipe offers depends on its author, so the card waits for the answer of Cloud or its failure. */
+const identifying = computed(() => signedIn.value && view.value?.standing === 'changed' && view.value.release !== undefined && !lookUps.value.has(view.value.release.author.id))
 /** The edit page keeps its unsaved fields when this page opens. Only the edit page changes them. */
 const dirty = recipeDrafts.has(recipeId.value)
 
@@ -47,7 +49,7 @@ watch(availability, (now) => {
 
 <template>
   <div :class="['pb-8']">
-    <RecipeSignatureCard v-if="recipe && view" :key="recipe.id" :recipe="recipe" :view="view" :block="blocked.get(recipe.id)" :dirty="dirty" />
+    <RecipeSignatureCard v-if="recipe && view && !identifying" :key="recipe.id" :recipe="recipe" :view="view" :block="blocked.get(recipe.id)" :dirty="dirty" />
     <p v-else-if="loaded && !recipe" :class="['m-0 text-sm', 'text-neutral-500 dark:text-neutral-400']">
       {{ t('settings.pages.modules.memory-long-term.recipes.missing') }}
     </p>
@@ -58,7 +60,7 @@ watch(availability, (now) => {
       </template>
     </Alert>
     <!-- The bars have the places of the verdict and of the person in the head of the card. -->
-    <div v-else-if="availability === 'loading'" :class="['flex flex-col gap-7 rounded-2xl p-5', 'bg-neutral-100 dark:bg-neutral-900']" aria-busy="true">
+    <div v-else-if="availability === 'loading' || identifying" :class="['flex flex-col gap-7 rounded-2xl p-5', 'bg-neutral-100 dark:bg-neutral-900']" aria-busy="true">
       <div :class="['flex flex-col gap-2']">
         <Skeleton :animation="skeletonAnimation" :class="['h-10 w-36 rounded-lg']" />
         <Skeleton :animation="skeletonAnimation" :class="['my-1 h-4 w-56 rounded']" />

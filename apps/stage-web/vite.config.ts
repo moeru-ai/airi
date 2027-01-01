@@ -44,7 +44,6 @@ const stageUIAssetsRoot = resolve(join(import.meta.dirname, '..', '..', 'package
 const sharedCacheDir = resolve(join(import.meta.dirname, '..', '..', '.cache'))
 const settingsSearch = createSettingsSearch()
 const bffUpstreamApiUrl = env.VITE_SERVER_URL || 'https://api.airi.build'
-const bffUpstreamCloudUrl = env.VITE_CLOUD_URL || 'https://cloud.airi.build'
 const isBffDevMode = env.VITE_AUTH_MODE === 'bff'
 
 function hasFlagEnableMkcert(): boolean {
@@ -219,7 +218,8 @@ export default defineConfig({
             const webRequest = new Request(`${protocol}://${host}${rawUrl}`, { method, headers, body })
             const webResponse = await handleBffRequest(webRequest, {
               UPSTREAM_API_URL: bffUpstreamApiUrl,
-              UPSTREAM_CLOUD_URL: bffUpstreamCloudUrl,
+              // The public keys of signed recipes come from this address too, also when only an `.env` file has it.
+              UPSTREAM_CLOUD_URL: server.config.env.VITE_CLOUD_URL || 'https://cloud.airi.build',
             })
             if (!webResponse) {
               next()

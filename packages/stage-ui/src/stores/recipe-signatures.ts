@@ -42,7 +42,7 @@ export type RecipeSignResult = { state: 'signed' } | { state: 'failed' } | ({ st
  *
  * State model:
  * - The keys and the list of harmful recipes live in `useRecipesStore().trust`, on the device. A refresh replaces them.
- * - `authors` holds the current nicknames that this window asked for. A sign-out or another account clears it.
+ * - `authors` and `lookUps` hold what this window asked about authors. A sign-out or another account clears them.
  * - A signed-out client asks Cloud for nothing, and `judge` is absent.
  *
  * The leader window refreshes on a timer after {@link start}. A page and an import refresh too.
@@ -74,6 +74,11 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
   const active = computed(() => available.value && signedIn.value)
 
   const authors = shallowRef<ReadonlyMap<string, RecipeAuthor>>(new Map())
+  /**
+   * How the last request about each author id ended. Cloud also answers for an id that it does not know, and `authors` then
+   * has no entry. Without an answer, nobody knows whether the account that is signed in is the author.
+   */
+  const lookUps = shallowRef<ReadonlyMap<string, 'answered' | 'failed'>>(new Map())
   const refused = shallowRef<ReadonlySet<string>>(new Set())
 
   const judge = computed<RecipeJudge | undefined>(() => signedIn.value ? { ...recipesStore.keyRing, refused: refused.value } : undefined)
@@ -92,18 +97,21 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
     return refreshing
   }
 
-  /** Asks for the current nicknames of authors. After a failure, a page shows the names of the signatures. */
+  /** Asks who the authors are. After a failure, a page shows the names of the signatures. */
   async function lookUpAuthors(ids: readonly string[]) {
     if (!active.value || !ids.length)
       return
+    const ended = (state: 'answered' | 'failed') => lookUps.value = new Map([...lookUps.value, ...ids.map(id => [id, state] as const)])
     try {
       const found = await cloud.lookUpAuthors(ids)
       const next = new Map([...authors.value, ...found.map(author => [author.id, author] as const)])
       if (!isEqual(next, authors.value))
         authors.value = next
+      ended('answered')
     }
     catch (error) {
       console.warn('[recipe-signatures] The nicknames of the authors did not load:', errorMessageFrom(error))
+      ended('failed')
     }
   }
 
@@ -130,9 +138,14 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
       await recipesStore.setSignature(recipe.id, token, recipe.signed)
   }
 
+  /** The block that covers a file now. The list can change while a file waits for the owner. */
+  async function blockOf({ content, token }: RecipeFile) {
+    return revocationOf(recipesStore.revocations, await recipeContentHash(content), token, recipesStore.keyRing.trusted)
+  }
+
   /**
    * Judges a recipe file before the import, with the newest list of harmful recipes. `kept` is what the recipe keeps of
-   * the file after the import, and `revocation` the block that refuses the import.
+   * the file after the import, and `block` the block that refuses the import.
    */
   async function inspect(file: RecipeFile) {
     await refresh()
@@ -141,7 +154,7 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
     return {
       standing: view.standing,
       kept: await importedFieldsOf(file.recipe, file.content, token, view),
-      revocation: revocationOf(recipesStore.revocations, await recipeContentHash(file.content), token, recipesStore.keyRing.trusted),
+      block: await blockOf(file),
     }
   }
 
@@ -157,10 +170,11 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
     const before = await signatureViewOf({ ...recipe, signed: base }, judge.value)
     const request = { name: member.name, content, license: terms.license, copyrightHolder: terms.copyrightHolder ?? '' }
 
-    // Cloud has a record only of a release that one of its keys signed.
-    let answer = await cloud.sign(recipe.id, { ...request, base: before.confirmed ? base : undefined })
-    // After Cloud lost the record of a release, its author starts a new recipe with the same content.
-    if (answer.state === 'unknown-base' && before.release && authors.value.get(before.release.author.id)?.own)
+    // Cloud has a record of each release that it signed, so it decides whether it knows the base. The keys of this client
+    // can be older than the base.
+    let answer = await cloud.sign(recipe.id, { ...request, base: before.release && base })
+    // Another server signed the base, or Cloud lost the record of an own release. The recipe then starts without it.
+    if (answer.state === 'unknown-base' && (!before.confirmed || (before.release && authors.value.get(before.release.author.id)?.own)))
       answer = await cloud.sign(recipe.id, request)
     if (answer.state === 'revoked' || answer.state === 'taken-down')
       return answer
@@ -177,6 +191,7 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
       return { state: 'failed' }
     }
     authors.value = new Map([...authors.value, [after.release.author.id, { ...after.release.author, own: true }]])
+    lookUps.value = new Map([...lookUps.value, [after.release.author.id, 'answered']])
     // Another press sends the same request id, so Cloud answers with the same release after a failed write.
     const took = await recipesStore.setSignature(recipe.id, answer.token, recipe.signed).catch((error) => {
       console.warn('[recipe-signatures] The signature was not stored:', errorMessageFrom(error))
@@ -203,6 +218,7 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
   watch([() => auth.sessionVersion, () => auth.user?.id, signedIn], () => {
     cloud.startSession()
     authors.value = new Map()
+    lookUps.value = new Map()
     refused.value = new Set()
   }, { flush: 'sync' })
   onScopeDispose(() => cloud.endSession())
@@ -213,9 +229,11 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
     signedIn,
     judge,
     authors,
+    lookUps,
     refresh,
     lookUpAuthors,
     renew,
+    blockOf,
     inspect,
     sign,
     start,

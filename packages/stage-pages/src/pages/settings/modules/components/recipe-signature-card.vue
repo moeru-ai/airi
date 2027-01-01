@@ -17,7 +17,7 @@ import { RouterLink } from 'vue-router'
 
 import { useRecipeAuthors } from '../../../../composables/use-recipe-authors'
 import { EDGE_MOTION, moveBottomEdge, useSweep } from '../../../../composables/use-sweep'
-import { useRecipeStandings } from './recipe-standings'
+import { isSignable, useRecipeStandings } from './recipe-standings'
 
 /**
  * The signature of one recipe: what it proves, who signed it, its license, and what it comes from. The owner signs the
@@ -38,9 +38,18 @@ type SignFailure = Exclude<RecipeSignResult, { state: 'signed' }>
 const { t, locale } = useI18n()
 const auth = useAuthStore()
 const signatures = useRecipeSignaturesStore()
-const { nameOf, isOwn, avatarOf, ownAvatar } = useRecipeAuthors()
+const { nameOf, ownershipOf, isOwn, avatarOf, ownAvatar } = useRecipeAuthors()
 const { labels } = useRecipeStandings()
 const reducedMotion = usePreferredReducedMotion()
+/** Asks Cloud again whose recipe it is. */
+const identifying = ref(false)
+async function identify() {
+  if (!props.view.release)
+    return
+  identifying.value = true
+  await signatures.lookUpAuthors([props.view.release.author.id])
+  identifying.value = false
+}
 const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
 
 const LICENSE_URLS: Readonly<Record<string, string>> = {
@@ -59,45 +68,41 @@ const licenses = computed(() => [
 const licenseOf = (id: string) => licenses.value.find(license => license.value === id)
 
 const release = computed(() => props.view.release)
-const own = computed(() => isOwn(props.recipe, props.view))
+/** Whether Cloud said whose recipe it is. The version, the sources, and the copyright name of a signature depend on it. */
+const identified = computed(() => !release.value || ownershipOf(release.value.author) !== undefined)
+const own = computed(() => release.value !== undefined && ownershipOf(release.value.author) === true)
 const signedIn = computed(() => signatures.signedIn)
 
 /** The signature of the owner holds for the saved recipe, and the owner picks another license for it. */
 const relicensing = ref(false)
-const signable = computed(() => props.recipe.approved && !props.block && ['unsigned', 'changed', 'invalid'].includes(props.view.standing))
-const drafting = computed(() => signedIn.value && !props.block && (signable.value || (relicensing.value && own.value)))
+const signable = computed(() => isSignable(props.recipe, props.view.standing, props.block !== undefined))
+const drafting = computed(() => signedIn.value && !props.block && identified.value && (signable.value || (relicensing.value && own.value)))
+/** The owner can sign the recipe only after Cloud says whose recipe it is, and the request for it failed. */
+const unidentified = computed(() => signedIn.value && signable.value && !identified.value)
 const nextVersion = computed(() => own.value && release.value ? release.value.version + 1 : 1)
 
 /** The owner can give the signed recipe another license. */
 const changeable = computed(() => signedIn.value && !props.block && own.value && props.view.standing === 'valid' && !drafting.value)
 
+const NO_SOURCES: readonly NonNullable<Release['sources']>[number][] = Object.freeze([])
 /** The recipes that a new signature names as its sources, the direct one first. */
-const sources = computed<NonNullable<Release['sources']>>(() => {
+const sources = computed<readonly NonNullable<Release['sources']>[number][]>(() => {
   if (!release.value)
-    return []
-  const origin = release.value.sources ?? []
+    return NO_SOURCES
+  const origin = release.value.sources ?? NO_SOURCES
   return drafting.value && !own.value && props.view.confirmed ? [release.value, ...origin] : origin
 })
 
 const license = ref('')
 const holder = ref('')
-/** The copyright name that the form starts with. While the field still has it, the owner typed no other one. */
-let suggestedHolder = ''
-function suggestHolder() {
-  suggestedHolder = (own.value ? release.value?.copyright?.holder : undefined) ?? auth.user?.name ?? ''
-  holder.value = suggestedHolder
-}
 function resetTerms() {
   // An adapted recipe starts with the license of its source.
   license.value = licenseOf(release.value?.license ?? '')?.value ?? ''
-  suggestHolder()
+  holder.value = (own.value ? release.value?.copyright?.holder : undefined) ?? auth.user?.name ?? ''
 }
 resetTerms()
-// Cloud says later than the first frame whose recipe it is.
-watch(own, () => {
-  if (holder.value === suggestedHolder)
-    suggestHolder()
-})
+// The form opens only after Cloud says whose recipe it is, so the owner typed nothing yet.
+watch(identified, resetTerms)
 const holds = computed(() => license.value !== NO_NOTICE)
 const year = computed(() => (own.value ? release.value?.copyright?.year : undefined) ?? getYear(Date.now()))
 const sameTerms = computed(() => props.view.standing === 'valid' && license.value === release.value?.license && (holds.value ? holder.value.trim() : undefined) === release.value?.copyright?.holder)
@@ -154,6 +159,8 @@ function changedText(version: number) {
     return t('settings.pages.modules.memory-long-term.recipes.signature.changed_waiting', { version })
   if (!signedIn.value)
     return t('settings.pages.modules.memory-long-term.recipes.signature.changed_signed_out', { version })
+  if (!identified.value)
+    return t('settings.pages.modules.memory-long-term.recipes.signature.changed_unidentified', { version })
   return own.value
     ? t('settings.pages.modules.memory-long-term.recipes.signature.changed_own', { version, next: nextVersion.value })
     : t('settings.pages.modules.memory-long-term.recipes.signature.changed_other', { version })
@@ -194,7 +201,7 @@ const signer = computed<{ id?: string, name: string, src?: string | null, seed?:
     return undefined
   const { author, version, issuedAt } = release.value
   const time = intlFormat(issuedAt, { dateStyle: 'long', timeStyle: 'short' }, { locale: locale.value })
-  return { id: author.id, name: nameOf(author), ...avatarOf(author, own.value), edition: `${versionOf(version)} · ${time}` }
+  return { id: author.id, name: nameOf(author), ...avatarOf(author, isOwn(props.recipe, props.view)), edition: `${versionOf(version)} · ${time}` }
 })
 const shortId = (id: string) => `#${id.slice(0, 8)}`
 
@@ -478,6 +485,19 @@ const LABEL = 'm-0 text-xs font-normal text-neutral-500 dark:text-neutral-400'
           </dl>
         </Transition>
       </div>
+
+      <TransitionVertical :duration="edgeDuration">
+        <div v-if="unidentified">
+          <div :class="['pt-4']">
+            <Alert tone="warning" live="polite" actions-placement="end">
+              {{ t('settings.pages.modules.memory-long-term.recipes.signature.author_failed') }}
+              <template #actions>
+                <Button size="sm" icon="i-mingcute:refresh-2-line" :label="t('settings.pages.modules.memory-long-term.recipes.signature.retry')" :loading="identifying" @click="identify" />
+              </template>
+            </Alert>
+          </div>
+        </div>
+      </TransitionVertical>
 
       <TransitionVertical :duration="edgeDuration">
         <div v-if="failure">

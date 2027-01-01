@@ -164,10 +164,10 @@ export interface Recipe {
   /** The token of the last signed version. Absent for a recipe that nobody signed. The recipe can differ from that version. */
   signed?: RecipeToken
   /**
-   * The name that this device gave the recipe because another recipe had its name. While the recipe is called `to`, it is
-   * called `from` outside this device: in its file, in its signature, and for the list of harmful recipes.
+   * The name of the recipe outside this device: in its file, in its signature, and for the list of harmful recipes. A
+   * recipe has it only while it has a name that this device gave it, because another recipe had its name.
    */
-  renamed?: { from: string, to: string }
+  publishedName?: string
   /**
    * The `recipe` member of the file that brought the recipe. A recipe has it only when this version cannot write the member
    * again, for example with a key that it does not know, or cannot read the signature. While the recipe has the content

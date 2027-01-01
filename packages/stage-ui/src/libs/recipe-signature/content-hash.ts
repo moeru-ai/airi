@@ -3,7 +3,7 @@ import type { Recipe, RecipeContent } from '@proj-airi/core-agent'
 import { publishedNameOf, sharedContentOf } from '../recipe-content'
 
 /** What a recipe does, with what this device keeps to tell what the recipe is outside it. */
-export type KeptRecipe = RecipeContent & Pick<Recipe, 'signed' | 'renamed' | 'file'>
+export type KeptRecipe = RecipeContent & Pick<Recipe, 'signed' | 'publishedName' | 'file'>
 
 /** The canonical JSON of RFC 8785. Throws for a value that JSON cannot hold, because it has no one form. */
 function canonicalJson(value: unknown): string {

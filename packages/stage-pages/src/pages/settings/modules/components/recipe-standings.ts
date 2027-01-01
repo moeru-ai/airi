@@ -1,4 +1,5 @@
 import type { RecipeStanding } from '@proj-airi/stage-ui/libs/recipe-signature'
+import type { Recipe } from '@proj-airi/stage-ui/stores/recipes'
 
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -14,6 +15,11 @@ const TONES: Record<RecipeStanding, RecipeStandingTone> = {
   foreign: 'warning',
   newer: 'warning',
   invalid: 'danger',
+}
+
+/** Whether the owner can sign the recipe as it is now, once the owner is signed in. */
+export function isSignable(recipe: Recipe, standing: RecipeStanding, blocked: boolean) {
+  return recipe.approved && !blocked && ['unsigned', 'changed', 'invalid'].includes(standing)
 }
 
 export function useRecipeStandings() {

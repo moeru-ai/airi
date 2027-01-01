@@ -1528,6 +1528,7 @@ pages:
           changed_other: 内容与版本 {version} 不同，签名后成为你的配方。
           changed_signed_out: 内容与版本 {version} 不同，登录后即可签名。
           changed_waiting: 内容与版本 {version} 不同，批准后即可签名。
+          changed_unidentified: 内容与版本 {version} 不同。
           valid: 内容与签名时一致。
           unchecked: 登录后即可确认作者。
           foreign: 由 {server} 签发，作者无法确认。
@@ -1560,6 +1561,7 @@ pages:
           unsaved: 先保存或放弃修改，再签名。
           failed: 签名失败，请重试。
           load_failed: 签名读取失败，请重试。
+          author_failed: 作者信息读取失败，请重试。
           retry: 重试
           taken_down: 版权争议，无法签名
           recipe_id: 配方编号

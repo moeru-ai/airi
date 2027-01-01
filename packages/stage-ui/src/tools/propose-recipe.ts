@@ -4,6 +4,7 @@ import type { InferOutput } from 'valibot'
 
 import type { RecipeContentKey } from '../libs/recipe-content'
 import type { ApprovalRequest, ApprovalRow, ApprovalText } from './approval'
+import type { RecipeBlockOf } from './recipe-block'
 
 import { bareCommandWordOf, calledRecipeOf, commandWordsOf, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { tool } from '@xsai/text'
@@ -16,6 +17,7 @@ import { readsStorage } from '../libs/bubble-cards/card-storage'
 import { problemsOfRecipeCards, problemsOfRecipeTools, storageOf } from '../libs/bubble-cards/recipe-card-check'
 import { changedKeys, decisionTargetsOf, recipeWithName } from '../libs/recipe-content'
 import { approvalProblems, approvalSettled, approvalStates, decideApproval, requestApproval, settleApproval } from './approval'
+import { blockedRecipeReason } from './recipe-block'
 
 export const PROPOSE_RECIPE_TOOL_NAME = 'builtIn_proposeRecipe'
 export const READ_RECIPE_TOOL_NAME = 'builtIn_readRecipe'
@@ -464,6 +466,7 @@ interface CreateProposeRecipeToolOptions {
   turnId: string
   /** Every recipe of the owner, the ones that wait for approval included, so the model can read and change them. */
   recipes: () => readonly Recipe[]
+  blockOf?: RecipeBlockOf
   /**
    * Stores the proposal unapproved, so Settings lists it while the owner decides. Resolves to `undefined` when another
    * recipe has its name, and then nothing is stored.
@@ -534,6 +537,10 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         const target = parsed.output.recipe === null ? undefined : recipeNamed(read, parsed.output.recipe)
         if (parsed.output.recipe !== null && !target)
           return approvalProblems([`Recipe not saved: no recipe has the id or the name "${parsed.output.recipe}". The recipes: ${listed.join(', ') || 'none'}.`])
+        // A change starts from the code of the recipe, and the checks below run that code.
+        const block = target && options.blockOf?.(target)
+        if (block)
+          return approvalProblems([`Recipe not saved: ${blockedRecipeReason(block)}`])
         if (!target && parsed.output.moduleEdits)
           return approvalProblems(['Recipe not saved: moduleEdits changes the code of a recipe that exists, so it needs recipe. A new recipe gives module.'])
         const draft = target && draftOf(read, target)

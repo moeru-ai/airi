@@ -34,7 +34,7 @@ const RecipeContentSchema = v.looseObject({
   approved: v.boolean(),
   // A value that this version cannot read goes, for example a signature. The recipe itself stays.
   signed: v.fallback(keptRecipeEntries.signed, undefined),
-  renamed: v.fallback(keptRecipeEntries.renamed, undefined),
+  publishedName: v.fallback(keptRecipeEntries.publishedName, undefined),
   file: v.fallback(keptRecipeEntries.file, undefined),
 })
 

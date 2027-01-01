@@ -147,14 +147,13 @@ export function uniqueRecipeName(name: string, taken: ReadonlySet<string>): stri
   return candidate
 }
 
-/** The name of a recipe outside this device. A name that only this device gave the recipe stays here. */
-export function publishedNameOf({ name, renamed }: Pick<Recipe, 'name' | 'renamed'>): string {
-  return renamed?.to === name ? renamed.from : name
+export function publishedNameOf({ name, publishedName }: Pick<Recipe, 'name' | 'publishedName'>): string {
+  return publishedName ?? name
 }
 
 /** A recipe under a name that this device gives it, because another recipe has its name. */
 export function renamedRecipe(recipe: Recipe, name: string): Recipe {
-  return name === recipe.name ? recipe : { ...recipe, name, renamed: { from: publishedNameOf(recipe), to: name } }
+  return name === recipe.name ? recipe : { ...recipe, name, publishedName: publishedNameOf(recipe) }
 }
 
 /**

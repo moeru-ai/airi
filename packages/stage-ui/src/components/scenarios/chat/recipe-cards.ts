@@ -5,6 +5,7 @@ import type { CardScript } from '../../../libs/bubble-cards/script'
 import type { Recipe } from '../../../stores/recipes'
 
 import { errorMessageFrom } from '@moeru/std'
+import { storeToRefs } from 'pinia'
 import { effectScope, nextTick, onScopeDispose, readonly, shallowRef, toValue, watch } from 'vue'
 
 import { recipeCardKind } from '../../../libs/bubble-cards'
@@ -35,12 +36,19 @@ function sourceOf(recipe: RecipeCardSource) {
 export async function loadRecipeCards(recipe: RecipeCardSource): Promise<LoadedRecipeCards> {
   const cards = recipe.cards ?? []
   const owner: BubbleCardOwner = { type: 'recipe', id: recipe.id }
+  const { blocked } = storeToRefs(useRecipesStore())
+  // A block can start or end while the module loads. A preview compares `source` with the recipe of then, and loads again.
+  const source = sourceOf(recipe)
   let script: CardScript | undefined
-  if (recipe.module && cards.length > 0 && !useRecipesStore().blocked.has(recipe.id)) {
+  if (recipe.module && cards.length > 0 && !blocked.value.has(recipe.id)) {
     try {
       // QuickJS loads only for a recipe with card scripts, so the chat does not carry it until one comes.
       const { CardScript } = await import('../../../libs/bubble-cards/script')
       script = await CardScript.load(recipe.module, `recipe-${recipe.id}.js`)
+      if (blocked.value.has(recipe.id)) {
+        script.dispose()
+        script = undefined
+      }
     }
     catch (error) {
       console.warn(`[recipes] The module of the recipe "${recipe.id}" did not load:`, errorMessageFrom(error))
@@ -49,7 +57,7 @@ export async function loadRecipeCards(recipe: RecipeCardSource): Promise<LoadedR
   const entries = script
     ? cards.map(card => defineScriptCard({ kind: recipeCardKind(recipe.id, card.name), owner, script: script!, name: card.name }))
     : []
-  return { entries, source: sourceOf(recipe), dispose: () => script?.dispose() }
+  return { entries, source, dispose: () => script?.dispose() }
 }
 
 /**

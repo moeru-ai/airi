@@ -8,7 +8,7 @@ import { nanoid } from 'nanoid'
 import { normalizeKey, prefixStorage } from 'unstorage'
 
 import { approvedContentOf, changedKeys, declaredContentOf, recipeContentOf, recipeNameKeyOf, recipeNamesOf, recipeWithName, renamedRecipe, sharedRecipeNamesOf, uniqueRecipeName } from '../../libs/recipe-content'
-import { recipeWithReadMember } from '../../libs/recipe-file'
+import { recipeWithFittingMember } from '../../libs/recipe-file'
 import { listRawItems, storage } from '../storage'
 import { recipeHistoryRepo } from './recipe-history.repo'
 
@@ -123,6 +123,12 @@ function withLanes(recipe: Recipe, lanes: Recipe['keepsSessionMode']) {
     recipe.keepsSessionMode = lanes
   else
     delete recipe.keepsSessionMode
+}
+
+/** A name that the owner or the character writes is the name of the recipe everywhere, so the one before it goes. */
+function withWrittenName(recipe: Recipe, before: Recipe) {
+  if (recipe.name !== before.name)
+    delete recipe.publishedName
 }
 
 /**
@@ -374,6 +380,7 @@ export const recipesRepo = {
       // A change that waits carries the name of its recipe, so that recipe has the name of the change and takes no conflict.
       if (next.name !== stored.recipe.name && nameHolderOf(all, next.name, stored.recipe.replaces ?? id))
         return 'name-taken'
+      withWrittenName(next, stored.recipe)
       withGrants(next, grants)
       const sets = 'keepsSessionMode' in fields
       const holds = sets && sameCode(shownModule, next.module)
@@ -420,6 +427,7 @@ export const recipesRepo = {
         // change of an approved recipe carries the name of that recipe, and its approval checks the name.
         if (!next.recipe.replaces && next.recipe.name !== waiting.recipe.name && nameHolderOf(live, next.recipe.name, waiting.id))
           return 'name-taken'
+        withWrittenName(next.recipe, waiting.recipe)
         await save(batch, next, waiting)
         return next
       }
@@ -461,6 +469,7 @@ export const recipesRepo = {
       // A change that keeps the name keeps a name that the recipe has, so only a new name can be taken.
       if (next.name !== target.recipe.name && nameHolderOf(all, next.name, target.id))
         return 'name-taken'
+      withWrittenName(next, target.recipe)
       withLanes(next, lanesFor(target.recipe, next.module))
       await save(batch, { ...target, recipe: next, updatedAt }, target, { source: stored.recipe.source })
       await bury(batch, id, updatedAt)
@@ -509,6 +518,7 @@ export const recipesRepo = {
       if (content.name !== stored.recipe.name && nameHolderOf(all, content.name, id))
         return 'name-taken'
       const next: Recipe = { ...stored.recipe, ...content, permissions: permissionsWithGrants(content.permissions, [stored.recipe]) }
+      withWrittenName(next, stored.recipe)
       withLanes(next, lanesFor(stored.recipe, next.module))
       await save(batch, { ...stored, recipe: next, updatedAt }, stored, { source: 'restore', restored: at })
       return 'restored'
@@ -525,9 +535,8 @@ export const recipesRepo = {
     await write(async (batch) => {
       const live = new Map((await storedRecipes()).flatMap(record => 'deleted' in record ? [] : [[record.id, record] as const]))
       let order = Math.max(0, ...[...live.values()].map(record => record.order))
-      const known = new Set([...live.keys(), ...backup.map(item => item.id)])
       for (const saved of backup.filter(item => !item.replaces)) {
-        const recipe = await recipeWithReadMember(saved, known)
+        const recipe = await recipeWithFittingMember(saved)
         const before = live.get(recipe.id)
         // The backup is older than the first approval of this recipe, so it holds only the proposal of then.
         if (before?.recipe.approved && !recipe.approved)

@@ -19,11 +19,17 @@ export function useRecipeAuthors() {
     return known ? known.name || t('settings.pages.modules.memory-long-term.recipes.signature.author_deleted') : author.name
   }
 
-  /** Whether the owner signed the recipe. Until Cloud answers, only a recipe from a file counts as signed by another person. */
+  /** Whether the account that is signed in is the author. It is `undefined` until Cloud answers. */
+  function ownershipOf(author: Author) {
+    return signatures.lookUps.get(author.id) === 'answered' ? signatures.authors.get(author.id)?.own ?? false : undefined
+  }
+
+  /**
+   * Whether a page names the owner as the author. Until Cloud answers, only a recipe from a file counts as signed by
+   * another person. A signature never depends on this guess, see {@link ownershipOf}.
+   */
   function isOwn(recipe: Recipe, view: RecipeSignatureView | undefined) {
-    if (!view?.release)
-      return false
-    return signatures.authors.get(view.release.author.id)?.own ?? recipe.source !== 'imported'
+    return view?.release ? ownershipOf(view.release.author) ?? recipe.source !== 'imported' : false
   }
 
   const ownAvatar = computed(() => ({ src: auth.user?.image, seed: auth.user?.id }))
@@ -33,5 +39,5 @@ export function useRecipeAuthors() {
     return own ? ownAvatar.value : { seed: author.id }
   }
 
-  return { nameOf, isOwn, avatarOf, ownAvatar }
+  return { nameOf, ownershipOf, isOwn, avatarOf, ownAvatar }
 }

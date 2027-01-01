@@ -31,13 +31,19 @@ export type { DecisionAction, Recipe, RecipeCard, RecipePermission } from '@proj
 
 const NO_REVOCATIONS: readonly RecipeRevocation[] = Object.freeze([])
 
-/** The recipes that `revocations` covers, by recipe id. */
+/**
+ * The blocks of the recipes, by recipe id. A change that waits has the block of the recipe that it changes: it starts from
+ * the same code, and it uses the grants of that recipe.
+ */
 async function blockedOf(records: readonly RecipeRecord[], revocations: readonly RecipeRevocation[], trusted: TrustedKeys) {
   // Most lists are empty, and then no recipe needs its hash.
   if (!revocations.length)
     return new Map<string, RecipeRevocation>()
-  const covered = await Promise.all(records.map(async ({ id, recipe }) => [id, revocationOf(revocations, (await publishedOf(recipe)).hash, recipe.signed, trusted)] as const))
-  return new Map(covered.flatMap(([id, revocation]) => revocation ? [[id, revocation] as const] : []))
+  const covered = new Map(await Promise.all(records.map(async ({ id, recipe }) => [id, revocationOf(revocations, (await publishedOf(recipe)).hash, recipe.signed, trusted)] as const)))
+  return new Map(records.flatMap(({ id, recipe }) => {
+    const block = covered.get(id) ?? (recipe.replaces ? covered.get(recipe.replaces) : undefined)
+    return block ? [[id, block] as const] : []
+  }))
 }
 
 /**

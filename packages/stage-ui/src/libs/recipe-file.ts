@@ -9,6 +9,7 @@ import { RecipeTokenSchema } from '@proj-airi/server-sdk-shared'
 import * as v from 'valibot'
 
 import { recipeCardsSchema, recipeDecisionActionSchema, recipeDecisionQuestionSchema } from '../composables/data-maintenance-schemas'
+import { decisionTargetsOf } from './recipe-content'
 import { isAsSigned, publishedOf, recipeHashOf } from './recipe-signature'
 
 /**
@@ -101,14 +102,16 @@ export function readRecipeFile(text: string, knownRecipeIds: ReadonlySet<string>
 }
 
 /**
- * A recipe of a backup, with the content hash of its file member as this device reads that member. A backup is a file
- * from outside, so the hash that it has proves nothing. A member that this device cannot read goes.
+ * A recipe of a backup, without a file member that does not fit it. A backup is a file from outside, so the hash in it
+ * proves nothing until this device reads the same content from the member.
+ *
+ * An import drops the answers that lead to recipes that the device did not have. The answers that the recipe still has
+ * tell which ones it dropped, so the recipes of this device change nothing.
  */
-export async function recipeWithReadMember(recipe: Recipe, knownRecipeIds: ReadonlySet<string>): Promise<Recipe> {
+export async function recipeWithFittingMember(recipe: Recipe): Promise<Recipe> {
   const { file, ...rest } = recipe
   if (!file)
     return recipe
-  const read = readRecipeFile(JSON.stringify({ format: 'airi-recipe', version: 1, recipe: file.member }), knownRecipeIds)
-  const stored = read && await recipeHashOf(read.recipe)
-  return stored === undefined ? rest : { ...rest, file: { member: file.member, stored } }
+  const read = readRecipeFile(JSON.stringify({ format: 'airi-recipe', version: 1, recipe: file.member }), decisionTargetsOf(recipe.decision))
+  return read && await recipeHashOf(read.recipe) === file.stored ? recipe : rest
 }

@@ -87,7 +87,7 @@ const recipeContentEntries = {
 /** What a recipe keeps to tell what it is outside the device. See `Recipe` in `@proj-airi/core-agent`. */
 export const keptRecipeEntries = {
   signed: v.optional(RecipeTokenSchema),
-  renamed: v.optional(v.object({ from: v.string(), to: v.string() })),
+  publishedName: v.optional(v.string()),
   file: v.optional(v.object({ member: v.looseObject({ name: v.string() }), stored: v.string() })),
 }
 

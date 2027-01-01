@@ -44,7 +44,7 @@ const { t, locale } = useI18n()
 const route = useRoute()
 const recipesStore = useRecipesStore()
 const recipeStorage = useRecipeStorageStore()
-const { recipes } = storeToRefs(recipesStore)
+const { recipes, blocked } = storeToRefs(recipesStore)
 const { trackMemoryItemManaged } = useAnalytics()
 const approveRecipe = useRecipeApproval()
 const fieldLabels = useRecipeFieldLabels()
@@ -133,7 +133,8 @@ watch(watched, async () => {
 function storageCheckOf(row: HistoryRow) {
   const module = row.after.module ?? ''
   const stored = recipeStorage.recordOf(recipeId.value, PROFILE_CHAT_SCOPE_ID)
-  if (!stored || row.state === 'current' || module === (history.value.entries[0]?.content.module ?? ''))
+  // The check runs the module, and no code of a blocked recipe runs.
+  if (!stored || blocked.value.has(recipeId.value) || row.state === 'current' || module === (history.value.entries[0]?.content.module ?? ''))
     return undefined
   return { key: `${stored.updatedAt}\n${module}`, module, stored }
 }
