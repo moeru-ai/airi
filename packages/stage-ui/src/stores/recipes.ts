@@ -94,7 +94,7 @@ export const useRecipesStore = defineStore('recipes', () => {
   /** The block that covers a recipe. The recipe can be one that no record holds, for example what a restore saves. */
   async function blockOf(recipe: KeptRecipe): Promise<RecipeRevocation | undefined> {
     // Most lists are empty, and then no recipe needs its hash.
-    return revocations.value.length ? revocationOf(revocations.value, await versionMarkOf(recipe), keyRing.value.trusted) : undefined
+    return revocations.value.length ? revocationOf(revocations.value, await versionMarkOf(recipe), keyRing.value) : undefined
   }
   const isBlocked = async (recipe: KeptRecipe) => await blockOf(recipe) !== undefined
 
@@ -104,7 +104,7 @@ export const useRecipesStore = defineStore('recipes', () => {
    */
   function blockOfVersion({ recipeId, ...mark }: RecipeVersionMark & { recipeId?: string }): RecipeRevocation | undefined {
     const block = blocked.value.get(recipeId ?? '')
-    return block && block.scope !== 'release' ? block : revocationOf(revocations.value, mark, keyRing.value.trusted)
+    return block && block.scope !== 'release' ? block : revocationOf(revocations.value, mark, keyRing.value)
   }
 
   /**
@@ -342,7 +342,7 @@ export const useRecipesStore = defineStore('recipes', () => {
 
   /** Puts the recipes of a backup back. See `recipesRepo.restoreBackup`. The account sync carries them like an edit. */
   async function restoreBackup(backup: readonly Recipe[]) {
-    await recipesRepo.restoreBackup(backup, Date.now())
+    await recipesRepo.restoreBackup(backup, Date.now(), isBlocked)
     await publish(backup.map(recipe => recipe.id))
   }
 

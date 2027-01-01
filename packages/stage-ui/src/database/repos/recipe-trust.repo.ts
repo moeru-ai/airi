@@ -1,20 +1,19 @@
 import type { RecipeTrust } from '../../libs/recipe-signature'
 
+import { isEqual } from 'es-toolkit'
+
 import { clientKeysOf, revocationListOf } from '../../libs/recipe-signature'
 import { storage } from '../storage'
 
 const KEY = 'local:recipe-trust'
 
 /**
- * The keys of two answers of Cloud. Cloud never takes a key, its endorsement, or its revocation off the list. So an
- * answer without one of them is older than `stored`, and what the device knows stays.
+ * The keys of two answers of Cloud. Cloud never takes a key, its endorsement, or its revocation off the list, so an answer
+ * without one of them is older than `stored`. Both entries of a key stay, because nobody verified the new one yet. One
+ * entry with a proof is enough for `clientKeysOf`, so a false one never hides a revocation.
  */
 function joinedKeys(stored: RecipeTrust['keys'], answered: RecipeTrust['keys']): RecipeTrust['keys'] {
-  const known = stored.map((key) => {
-    const now = answered.find(({ kid, pub }) => kid === key.kid && pub === key.pub)
-    return now ? { ...key, ...now, endorsement: now.endorsement ?? key.endorsement, revocation: now.revocation ?? key.revocation } : key
-  })
-  return [...known, ...answered.filter(({ kid }) => !stored.some(key => key.kid === kid))]
+  return [...stored, ...answered.filter(key => !stored.some(known => isEqual(known, key)))]
 }
 
 /** The keys and the list of harmful recipes that Cloud answered last, in one record. The device needs them offline. */

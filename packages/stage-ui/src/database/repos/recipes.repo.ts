@@ -8,7 +8,6 @@ import { nanoid } from 'nanoid'
 import { normalizeKey, prefixStorage } from 'unstorage'
 
 import { approvedRecipeOf, changedKeys, declaredContentOf, recipeContentOf, recipeNameKeyOf, recipeNamesOf, recipeWith, recipeWithName, renamedRecipe, sharedRecipeNamesOf, uniqueRecipeName } from '../../libs/recipe-content'
-import { recipeWithFittingMember } from '../../libs/recipe-file'
 import { listRawItems, storage } from '../storage'
 import { recipeHistoryRepo } from './recipe-history.repo'
 
@@ -528,17 +527,17 @@ export const recipesRepo = {
   },
   /**
    * Puts the recipes of a backup back, in one write. Each one takes the place of the recipe with its id, or comes back
-   * when that recipe is gone. The recipes that the backup lacks stay. A change that waits is no part of a backup.
+   * when that recipe is gone. The recipes that the backup lacks stay. A change that waits is no part of a backup. A blocked
+   * version never takes the place of the recipe that the device has.
    *
    * A file cannot tell what the owner of this device allowed. The grants and the session lanes hold as this device has
    * them, by the rules of an approval. The switch follows the rules of the owner who presses it.
    */
-  async restoreBackup(backup: readonly Recipe[], updatedAt: number) {
+  async restoreBackup(backup: readonly Recipe[], updatedAt: number, isBlocked: IsBlocked) {
     await write(async (batch) => {
       const live = new Map((await storedRecipes()).flatMap(record => 'deleted' in record ? [] : [[record.id, record] as const]))
       let order = Math.max(0, ...[...live.values()].map(record => record.order))
-      for (const saved of backup.filter(item => !item.replaces)) {
-        const recipe = await recipeWithFittingMember(saved)
+      for (const recipe of backup.filter(item => !item.replaces)) {
         const before = live.get(recipe.id)
         // The backup is older than the first approval of this recipe, so it holds only the proposal of then.
         if (before?.recipe.approved && !recipe.approved)
@@ -546,7 +545,7 @@ export const recipesRepo = {
         const next: Recipe = { ...recipe, permissions: permissionsWithGrants(recipe.permissions, before ? [before.recipe] : []) }
         next.enabledId = turnOf(before?.recipe, next.enabled)
         withLanes(next, before && lanesFor(before.recipe, next.module))
-        if (before && isEqual(plain(next), plain(before.recipe)))
+        if (before && (isEqual(plain(next), plain(before.recipe)) || await isBlocked(next)))
           continue
         await save(batch, { id: recipe.id, recipe: next, order: before?.order ?? ++order, createdAt: before?.createdAt ?? updatedAt, updatedAt }, before, { source: 'backup' })
       }

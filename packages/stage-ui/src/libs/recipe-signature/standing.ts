@@ -2,13 +2,15 @@ import type { Recipe, RecipeToken } from '@proj-airi/core-agent'
 import type { RecipeRelease, RecipeRevocation } from '@proj-airi/server-sdk-shared'
 
 import type { KeptRecipe } from './content-hash'
-import type { TokenProof, TrustedKeys } from './token'
+import type { PublicKeys, TokenProof } from './token'
 import type { KeyRing } from './trusted-keys'
 
-import { recipeTokenTypes } from '@proj-airi/server-sdk-shared'
+import { RecipeReleaseSchema, recipeTokenTypes } from '@proj-airi/server-sdk-shared'
+
+import * as v from 'valibot'
 
 import { publishedOf, recipeContentHash, recipeHashOf } from './content-hash'
-import { headersOf, proofOf, releaseOf } from './token'
+import { headersOf, payloadOf, proofOf, releaseOf } from './token'
 
 /**
  * What the owner can know about the signature of a recipe. An earlier one of these wins over a later one.
@@ -38,9 +40,9 @@ export interface RecipeJudge extends KeyRing {
 }
 
 /** A verification takes some milliseconds, and the pages judge every recipe again after each change of one. */
-const proofs = new WeakMap<TrustedKeys, Map<string, TokenProof>>()
+const proofs = new WeakMap<PublicKeys, Map<string, TokenProof>>()
 
-function releaseProofOf(token: RecipeToken, trusted: TrustedKeys): TokenProof {
+function releaseProofOf(token: RecipeToken, trusted: PublicKeys): TokenProof {
   const known = proofs.get(trusted) ?? new Map<string, TokenProof>()
   proofs.set(trusted, known)
   const key = JSON.stringify(token)
@@ -118,6 +120,8 @@ export async function importedFieldsOf(recipe: KeptRecipe, member: { name: strin
   }
 }
 
+const releaseIdsSchema = v.pick(RecipeReleaseSchema, ['recipeId', 'author'])
+
 /** One version of a recipe as a list of blocks can name it: by its content hash, or by the ids in its signature. */
 export interface RecipeVersionMark {
   content?: string
@@ -131,15 +135,14 @@ export async function versionMarkOf(recipe: KeptRecipe): Promise<RecipeVersionMa
 /**
  * The revocation that covers one version of a recipe.
  *
- * A token that a trusted key refutes is forged, so the recipe and the author that it names say nothing. A token of a key
- * that this client does not trust still counts. Otherwise a blocked recipe runs again after its key leaked.
+ * Anyone can write a token with the ids of another recipe, so the ids count only when a key of Cloud proves them. A leaked
+ * key proves them too. Otherwise a blocked recipe runs again after its key leaked.
  */
-export function revocationOf(revocations: readonly RecipeRevocation[], { content, signed }: RecipeVersionMark, trusted: TrustedKeys) {
-  const release = signed && releaseOf(signed)
-  const named = !release || release === 'newer'
-    ? undefined
-    : revocations.find(({ scope, target }) => (scope === 'recipe' && target === release.recipeId) || (scope === 'author' && target === release.author.id))
-  if (named && releaseProofOf(signed!, trusted) !== 'invalid')
+export function revocationOf(revocations: readonly RecipeRevocation[], { content, signed }: RecipeVersionMark, { trusted, revoked }: KeyRing) {
+  // A release with a content hash of a later rule still names its recipe and its author.
+  const ids = signed && payloadOf(signed, releaseIdsSchema)
+  const named = ids && revocations.find(({ scope, target }) => (scope === 'recipe' && target === ids.recipeId) || (scope === 'author' && target === ids.author.id))
+  if (named && [trusted, revoked].some(keys => releaseProofOf(signed!, keys) === 'valid'))
     return named
   return revocations.find(({ scope, target }) => scope === 'release' && target === content)
 }

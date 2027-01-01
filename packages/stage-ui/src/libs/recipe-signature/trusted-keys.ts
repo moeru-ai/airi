@@ -1,6 +1,6 @@
 import type { RecipeToken } from '@proj-airi/core-agent'
 
-import type { TrustedKeys } from './token'
+import type { PublicKeys } from './token'
 
 import { RecipeKeyEndorsementSchema, RecipeKeyRevocationSchema, recipeSigningAlgorithm, RecipeTokenSchema, recipeTokenTypes } from '@proj-airi/server-sdk-shared'
 
@@ -32,7 +32,7 @@ function isRevoked({ kid, pub, revocation }: RecipeSigningKey) {
     && payloadOf(revocation as RecipeToken, RecipeKeyRevocationSchema)?.kid === kid
 }
 
-function isEndorsed({ kid, pub, endorsement }: RecipeSigningKey, trusted: TrustedKeys) {
+function isEndorsed({ kid, pub, endorsement }: RecipeSigningKey, trusted: PublicKeys) {
   if (!endorsement || proofOf(endorsement, recipeTokenTypes.key, trusted) !== 'valid')
     return false
   const named = payloadOf(endorsement, RecipeKeyEndorsementSchema)?.key
@@ -41,9 +41,12 @@ function isEndorsed({ kid, pub, endorsement }: RecipeSigningKey, trusted: Truste
 
 export interface KeyRing {
   /** The keys of the build, and each key that a trusted key endorses. No key gets its trust through a revoked one. */
-  trusted: TrustedKeys
-  /** The ids of the keys that say themselves that they leaked. A token that only such a key signed needs a new signature. */
-  revoked: ReadonlySet<string>
+  trusted: PublicKeys
+  /**
+   * The keys of Cloud that say themselves that they leaked. A token that only such a key signed needs a new signature. Until
+   * then, a block by the id of the recipe or of the author still finds it.
+   */
+  revoked: PublicKeys
 }
 
 /** The keys that the build got from Cloud. A test and a build without the plugin `recipeSigningKeys` have none. */
@@ -53,19 +56,24 @@ const NO_KEYS: readonly RecipeSigningKey[] = Object.freeze([])
 /** Whether this client can verify a signature at all. */
 export const CAN_VERIFY = BUILD_KEYS.length > 0
 
-/** The keys that this client knows from its build and from the answers of Cloud. In `listed`, the oldest key comes first. */
-export function clientKeysOf(listed = NO_KEYS): KeyRing {
-  // The build says which key an id names. A list that gives the id another key changes nothing.
-  const keys = [...BUILD_KEYS, ...listed.filter(key => !BUILD_KEYS.some(known => known.kid === key.kid && known.pub !== key.pub))]
-  const revoked = new Set(keys.filter(isRevoked).map(key => key.kid))
-  const trusted = new Map(BUILD_KEYS.filter(key => !revoked.has(key.kid)).map(key => [key.kid, key.pub]))
-  const waiting = listed.filter(key => !revoked.has(key.kid) && !trusted.has(key.kid))
-  // Each round can trust a key that endorses the next one.
+/** The public keys of `roots`, and each key of `listed` that one of them or a key before it endorses. An id names one key. */
+function endorsedKeysOf(roots: readonly RecipeSigningKey[], listed: readonly RecipeSigningKey[]): Map<string, string> {
+  const keys = new Map(roots.map(key => [key.kid, key.pub]))
+  // Each round can add a key that endorses the next one.
   for (let found = true; found;) {
-    const next = waiting.find(key => !trusted.has(key.kid) && isEndorsed(key, trusted))
+    const next = listed.find(key => !keys.has(key.kid) && isEndorsed(key, keys))
     found = next !== undefined
     if (next)
-      trusted.set(next.kid, next.pub)
+      keys.set(next.kid, next.pub)
   }
-  return { trusted, revoked }
+  return keys
+}
+
+/** The keys that this client knows from its build and from the answers of Cloud. In `listed`, the oldest key comes first. */
+export function clientKeysOf(listed = NO_KEYS): KeyRing {
+  const known = endorsedKeysOf(BUILD_KEYS, listed)
+  // Another key under a known id says nothing about the known one, so its revocation counts for nothing.
+  const revoked = new Map([...BUILD_KEYS, ...listed].filter(key => known.get(key.kid) === key.pub && isRevoked(key)).map(key => [key.kid, key.pub]))
+  const isTrustable = (key: RecipeSigningKey) => !revoked.has(key.kid)
+  return { trusted: endorsedKeysOf(BUILD_KEYS.filter(isTrustable), listed.filter(isTrustable)), revoked }
 }

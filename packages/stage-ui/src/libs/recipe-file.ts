@@ -1,16 +1,14 @@
-import type { Recipe, RecipeToken } from '@proj-airi/core-agent'
+import type { RecipeToken } from '@proj-airi/core-agent'
 
 import type { RecipeFields } from '../stores/recipes'
 import type { KeptRecipe, RecipeJudge } from './recipe-signature'
 
-import { RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { RecipeTokenSchema } from '@proj-airi/server-sdk-shared'
 
 import * as v from 'valibot'
 
-import { recipeCardsSchema, recipeDecisionActionSchema, recipeDecisionQuestionSchema } from '../composables/data-maintenance-schemas'
-import { decisionTargetsOf } from './recipe-content'
-import { passedOnOf, recipeHashOf } from './recipe-signature'
+import { readRecipeMember } from './recipe-member'
+import { passedOnOf } from './recipe-signature'
 
 /**
  * A recipe as a file, to share it or move it to another device. The file holds what the recipe does, its code, its
@@ -20,23 +18,7 @@ import { passedOnOf, recipeHashOf } from './recipe-signature'
 const recipeFileSchema = v.object({
   format: v.literal('airi-recipe'),
   version: v.literal(1),
-  recipe: v.object({
-    name: v.pipe(v.string(), v.trim(), v.minLength(1)),
-    description: v.string(),
-    instructions: v.string(),
-    decision: v.optional(v.strictObject({
-      question: recipeDecisionQuestionSchema,
-      actions: v.record(v.string(), recipeDecisionActionSchema),
-    })),
-    keywords: v.array(v.string()),
-    background: v.optional(v.boolean()),
-    module: v.optional(v.string()),
-    cards: v.optional(recipeCardsSchema),
-    permissions: v.optional(v.pipe(
-      v.array(v.strictObject({ kind: v.picklist(RECIPE_PERMISSION_KINDS), purpose: v.pipe(v.string(), v.trim(), v.minLength(1)) })),
-      v.check(list => repeatedPermissionKinds(list).length === 0, 'A recipe declares a capability twice. Each capability has one purpose.'),
-    )),
-  }),
+  recipe: v.unknown(),
 })
 
 export interface RecipeFile {
@@ -75,12 +57,7 @@ export function recipeFileNameOf(name: string): string {
   return `${safe || 'recipe'}.airi-recipe.json`
 }
 
-/**
- * Reads the file of a recipe.
- *
- * A decision answer that leads to another recipe names that recipe by its id on the device that exported it. The
- * answers whose recipe this device does not have drop, so they reply as usual.
- */
+/** Reads the file of a recipe. See {@link readRecipeMember} for the answers that lead to other recipes. */
 export function readRecipeFile(text: string, knownRecipeIds: ReadonlySet<string>): RecipeFile | undefined {
   let json: { recipe: { name: string }, signature?: unknown }
   try {
@@ -89,29 +66,9 @@ export function readRecipeFile(text: string, knownRecipeIds: ReadonlySet<string>
   catch {
     return undefined
   }
-  const parsed = v.safeParse(recipeFileSchema, json)
-  if (!parsed.success)
+  const recipe = v.is(recipeFileSchema, json) ? readRecipeMember(json.recipe, knownRecipeIds) : undefined
+  if (!recipe)
     return undefined
   const token = v.safeParse(RecipeTokenSchema, json.signature)
-  const file = { content: json.recipe, ...(token.success ? { token: token.output } : {}) }
-  const { decision, ...recipe } = parsed.output.recipe
-  if (!decision)
-    return { ...file, recipe }
-  const actions = Object.fromEntries(Object.entries(decision.actions).filter(([, action]) => action.kind !== 'recipe' || knownRecipeIds.has(action.recipeId)))
-  return { ...file, recipe: { ...recipe, decision: { ...decision, actions } } }
-}
-
-/**
- * A recipe of a backup, without a file member that does not fit it. A backup is a file from outside, so the hash in it
- * proves nothing until this device reads the same content from the member.
- *
- * An import drops the answers that lead to recipes that the device did not have. The answers that the recipe still has
- * tell which ones it dropped, so the recipes of this device change nothing.
- */
-export async function recipeWithFittingMember(recipe: Recipe): Promise<Recipe> {
-  const { file, ...rest } = recipe
-  if (!file)
-    return recipe
-  const read = readRecipeFile(JSON.stringify({ format: 'airi-recipe', version: 1, recipe: file.member }), decisionTargetsOf(recipe.decision))
-  return read && await recipeHashOf(read.recipe) === file.stored ? recipe : rest
+  return { recipe, content: json.recipe, ...(token.success ? { token: token.output } : {}) }
 }

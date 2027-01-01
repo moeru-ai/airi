@@ -6,8 +6,8 @@ import { RecipeReleaseSchema, recipeSigningAlgorithm, recipeTokenTypes } from '@
 
 import * as v from 'valibot'
 
-/** The public keys that this client trusts: the raw key as base64url text, by the id of the key. */
-export type TrustedKeys = ReadonlyMap<string, string>
+/** Public keys: the raw key as base64url text, by the id of the key. */
+export type PublicKeys = ReadonlyMap<string, string>
 
 /**
  * What the signatures of a token prove.
@@ -62,7 +62,7 @@ export function releaseOf(token: RecipeToken): RecipeRelease | 'newer' | undefin
 }
 
 /** Verifies a token of the type `type` with the keys that this client trusts. One valid signature is enough. */
-export function proofOf(token: RecipeToken, type: RecipeTokenType, trusted: TrustedKeys): TokenProof {
+export function proofOf(token: RecipeToken, type: RecipeTokenType, trusted: PublicKeys): TokenProof {
   let named = false
   for (const { header, protected: head, signature } of headersOf(token)) {
     const key = trusted.get(header.kid)

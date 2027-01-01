@@ -1,6 +1,7 @@
 import type { Recipe, RecipeContent } from '@proj-airi/core-agent'
 
-import { publishedNameOf, sharedContentOf } from '../recipe-content'
+import { decisionTargetsOf, publishedNameOf, sharedContentOf } from '../recipe-content'
+import { readRecipeMember } from '../recipe-member'
 
 /** What a recipe does, with what this device keeps to tell what the recipe is outside it. */
 export type KeptRecipe = RecipeContent & Pick<Recipe, 'signed' | 'publishedName' | 'file'>
@@ -70,7 +71,10 @@ export function recipeHashOf(recipe: KeptRecipe): Promise<string | undefined> {
 export async function publishedOf(recipe: KeptRecipe): Promise<{ member: { name: string }, hash: string | undefined }> {
   const member = writtenMemberOf(recipe)
   const hash = await recipeContentHash(member)
-  if (!recipe.file || recipe.file.stored !== hash)
+  // The hash `stored` can come from a backup or another device, so it says nothing until the member reads as this content.
+  // An import drops the answers that lead to recipes that the device lacks. The ones that the recipe has tell which.
+  const read = recipe.file?.stored === hash ? readRecipeMember(recipe.file?.member, decisionTargetsOf(recipe.decision)) : undefined
+  if (!recipe.file || !read || await recipeHashOf(read) !== hash)
     return { member, hash }
   return { member: recipe.file.member, hash: await recipeContentHash(recipe.file.member) }
 }
