@@ -1062,7 +1062,7 @@ describe('airi-card store', () => {
     })
 
     function answerCloudTemplate(locale: string, description: string) {
-      cloudDefault.mockResolvedValue({ data: { locale, detail: { latest: { content: { card: { name: 'Iru', version: '2.0.0', description } } } } } })
+      cloudDefault.mockResolvedValue({ data: { locale, detail: { item: { id: 'market-iru' }, latest: { version: 1, content: { card: { name: 'Iru', version: '2.0.0', description } } } } } })
     }
 
     it('gives the unedited starter card the cloud template of its language', async () => {
@@ -1143,6 +1143,45 @@ describe('airi-card store', () => {
       expect(cardStore.activeCard?.description).toBe('My own persona')
     })
 
+    // Found in the review of https://github.com/moeru-ai/airi/pull/4022
+    it('gives the market starter card the source of its item and keeps its own id', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      const starterId = cardStore.activeCardId
+      answerCloudTemplate('en', 'The template of the market')
+
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(true)
+
+      // A device does not know the cards of the account before sign-in, so it never takes an id that the account can hold.
+      expect(cardStore.activeCardId).toBe(starterId)
+      expect(cardStore.activeCard?.extensions.airi.market).toEqual({ itemId: 'market-iru', version: 1 })
+    })
+
+    it('drops the market source when the starter card falls back to the bundled template', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      answerCloudTemplate('en', 'The template of the market')
+      await cardStore.refreshStarterCard()
+
+      cloudDefault.mockReset()
+      cloudDefault.mockRejectedValue(new Error('No cloud template'))
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(true)
+
+      expect(cardStore.activeCard?.extensions.airi.market).toBeUndefined()
+    })
+
+    it('drops the market source from a duplicate', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      answerCloudTemplate('en', 'The template of the market')
+      await cardStore.refreshStarterCard()
+
+      const copyId = await cardStore.addCard({ ...structuredClone(toRaw(cardStore.activeCard!)), name: 'My Iru' }, 'duplicate')
+
+      expect(cardStore.cards.get(copyId)?.extensions.airi.market).toBeUndefined()
+      expect(cardStore.activeCard?.extensions.airi.market).toEqual({ itemId: 'market-iru', version: 1 })
+    })
+
     it('applies the refreshed starter template default Avatar Model even when the bundled ID remains (Issue #2855)', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()
@@ -1153,7 +1192,9 @@ describe('airi-card store', () => {
         data: {
           locale: 'en',
           detail: {
+            item: { id: 'market-iru' },
             latest: {
+              version: 1,
               content: {
                 card: {
                   name: 'Iru',

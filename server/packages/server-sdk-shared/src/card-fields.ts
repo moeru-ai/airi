@@ -107,6 +107,14 @@ export function joinCardFields(fields: Record<string, unknown>): Record<string, 
   return card
 }
 
+/**
+ * The id of the card that the server writes when the user gets a market item and the account has no live card of it.
+ * A device never uses it: a card from the market default character keeps its own id and carries the source.
+ */
+export function marketCardDocumentId(itemId: string) {
+  return `market-${itemId}`
+}
+
 /** The card key that records where a character card came from on the market. */
 export const MARKET_CARD_SOURCE_KEY = '/extensions/airi/market'
 

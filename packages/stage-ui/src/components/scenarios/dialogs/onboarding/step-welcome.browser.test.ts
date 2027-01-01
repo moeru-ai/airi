@@ -169,7 +169,7 @@ describe('onboarding language choice', () => {
   it('gives the unedited starter card the cloud template of the chosen language', async () => {
     cloudDefault.mockImplementation(async (options: unknown) => {
       const locale = (options as { query: { locale: string } }).query.locale
-      return { data: { locale, detail: { latest: { content: { card: { name: 'Iru', version: '2.0.0', description: `Market template (${locale})` } } } } } }
+      return { data: { locale, detail: { item: { id: `iru-${locale}` }, latest: { version: 1, content: { card: { name: 'Iru', version: '2.0.0', description: `Market template (${locale})` } } } } } }
     })
     const { cardStore, i18n } = await renderWithStarterCard()
     await expect.poll(() => cardStore.activeCard?.description).toBe('Market template (en)')
@@ -177,6 +177,8 @@ describe('onboarding language choice', () => {
     i18n.global.locale.value = 'zh-Hans'
 
     await expect.poll(() => cardStore.activeCard?.description).toBe('Market template (zh-Hans)')
+    // Each language has its own market item, and the starter card carries the item of the chosen language.
+    expect(cardStore.activeCard?.extensions.airi.market).toEqual({ itemId: 'iru-zh-Hans', version: 1 })
     cloudDefault.mockReset()
     cloudDefault.mockRejectedValue(new Error('No cloud template'))
   })

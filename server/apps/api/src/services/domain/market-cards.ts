@@ -3,7 +3,7 @@ import type { CharacterCardService } from './character-cards'
 
 import { useLogger } from '@guiiai/logg'
 import { ApiError } from '@proj-airi/backend-shared/http'
-import { MARKET_CARD_SOURCE_KEY, MarketCardSourceSchema, splitCardFields } from '@proj-airi/server-sdk-shared/v2'
+import { MARKET_CARD_SOURCE_KEY, marketCardDocumentId, MarketCardSourceSchema, splitCardFields } from '@proj-airi/server-sdk-shared/v2'
 import { and, asc, eq, gt, isNull, or } from 'drizzle-orm'
 
 import * as v from 'valibot'
@@ -15,14 +15,6 @@ const logger = useLogger('market-cards')
 /** Cards of one item that one read of {@link MarketCardService.receiveUpdate} handles. Every page is read. */
 const UPDATE_PAGE_SIZE = 100
 
-/**
- * The id of the card that a market item writes. Getting the item again writes the same card, so a second
- * acquisition never makes a second card, and it restores a card that the user deleted.
- */
-export function marketCardDocumentId(itemId: string) {
-  return `market-${itemId}`
-}
-
 const CardContentSchema = v.object({ card: v.record(v.string(), v.unknown()) })
 
 export interface MarketAcquisition {
@@ -33,6 +25,18 @@ export interface MarketAcquisition {
   version: number
   /** The content of the version, as Cloud stores it. A character keeps its card in `card`. */
   content: Record<string, unknown>
+}
+
+/**
+ * The card that getting the item writes: the account's live card of the item, so the market default character that a
+ * device wrote and a later acquisition are one card. Without a live card it is `market-<itemId>`, which restores a card
+ * that the user deleted. An account can hold several live cards of the item, for example two devices that both used
+ * the default character before sign-in. The server card then wins, then the first id, so every retry picks the same.
+ */
+function cardOfItem(itemId: string, rows: { documentId: string, deletedAt: Date | null }[]) {
+  const serverCardId = marketCardDocumentId(itemId)
+  const live = rows.filter(row => row.deletedAt === null).map(row => row.documentId).sort()
+  return live.includes(serverCardId) ? serverCardId : live[0] ?? serverCardId
 }
 
 function sourceOf(fields: Record<string, unknown>) {
@@ -59,13 +63,17 @@ export function createMarketCardService(db: Database, cards: CharacterCardServic
       if (!content.success)
         return false
 
-      const documentId = marketCardDocumentId(acquisition.itemId)
       const written = await db.transaction(async (tx) => {
-        const [row] = await tx.select({ marketEventId: characterCards.marketEventId })
+        // Every card of the item in the account, deleted ones too. A device that started from the market default
+        // character wrote its card with the same source, and the indexed column finds it. The account lock comes first,
+        // so an upload of that card on another replica either commits before this read or waits for this write.
+        await cards.lockAccountInTransaction(tx, acquisition.userId)
+        const rows = await tx.select({ documentId: characterCards.documentId, marketEventId: characterCards.marketEventId, deletedAt: characterCards.deletedAt })
           .from(characterCards)
-          .where(and(eq(characterCards.ownerId, acquisition.userId), eq(characterCards.documentId, documentId)))
-        if (row?.marketEventId === acquisition.eventId)
+          .where(and(eq(characterCards.marketItemId, acquisition.itemId), eq(characterCards.ownerId, acquisition.userId)))
+        if (rows.some(row => row.marketEventId === acquisition.eventId))
           return undefined
+        const documentId = cardOfItem(acquisition.itemId, rows)
 
         let stale = false
         const result = await cards.changeInTransaction(tx, acquisition.userId, documentId, (current) => {
@@ -92,8 +100,9 @@ export function createMarketCardService(db: Database, cards: CharacterCardServic
         })
         if (stale)
           return undefined
+        // The store derives `marketItemId` from the source field. The event id belongs to this writer only.
         await tx.update(characterCards)
-          .set({ marketItemId: acquisition.itemId, marketEventId: acquisition.eventId })
+          .set({ marketEventId: acquisition.eventId })
           .where(and(eq(characterCards.ownerId, acquisition.userId), eq(characterCards.documentId, documentId)))
         return result
       })
