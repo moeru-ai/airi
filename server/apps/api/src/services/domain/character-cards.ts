@@ -100,6 +100,11 @@ const CARD_HISTORY_MAX_BYTES = 64 * 1024 * 1024
 export function createCharacterCardService(db: Database) {
   return createFieldSyncStore(db, { documents: characterCards, fields: characterCardFields }, {
     validate: assertCardFields,
+    // A card from the market, written by the server or by a device, is found by its item through the indexed column.
+    deriveColumns: (fields) => {
+      const source = v.safeParse(MarketCardSourceSchema, fields[MARKET_CARD_SOURCE_KEY])
+      return { marketItemId: source.success ? source.output.itemId : null }
+    },
     sync: { category: 'character-card' },
     limits: CARD_LIMITS,
     history: {

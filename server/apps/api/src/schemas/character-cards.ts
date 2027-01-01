@@ -23,8 +23,8 @@ export const characterCards = pgTable(
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
     deletedAt: timestamp('deleted_at'),
     /**
-     * The market item that the card came from, or `null` for a card that the user made. The server sets it when the
-     * user gets the item, so an update of the item finds every card of the item through the index.
+     * The market item that the card came from, or `null` for a card that the user made. The store derives it from the
+     * `/extensions/airi/market` field on every write, so an update of the item finds every card of the item.
      */
     marketItemId: text('market_item_id'),
     /** The `cloud-events` entry that last wrote the market item into the card. A second delivery of it changes nothing. */

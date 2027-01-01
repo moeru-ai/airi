@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { CardMarketSource } from '@proj-airi/stage-ui/libs/market-cards'
 import type { CardSyncState } from '@proj-airi/stage-ui/stores/modules/airi-card'
 
 import { computed } from 'vue'
@@ -12,6 +13,8 @@ const props = defineProps<{
   name: string
   isActive: boolean
   version: string
+  /** Where the character came from on the market, read from the card. Absent for a character that did not come from the market. */
+  marketSource?: CardMarketSource
   modelId?: string
   /** Absent when the user is not signed in, because nothing is uploaded then. */
   syncState?: CardSyncState
@@ -26,7 +29,7 @@ const refused = computed(() => props.syncState === 'refused')
 <template>
   <RouterLink
     :to="`/settings/airi-card/${encodeURIComponent(id)}`"
-    :aria-label="`${t('settings.pages.card.view-card')}: ${name}`"
+    :aria-label="marketSource ? `${t('settings.pages.card.view-card')}: ${name} · ${t('settings.pages.card.market.source')}` : `${t('settings.pages.card.view-card')}: ${name}`"
     :class="[
       'group grid min-w-0 content-start gap-2.5 text-left text-inherit no-underline',
       'rounded-2xl outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary-400',
@@ -58,8 +61,12 @@ const refused = computed(() => props.syncState === 'refused')
         {{ name }}
       </h2>
       <div :class="['mt-1 flex items-center justify-between gap-2']">
-        <span :class="['text-xs text-neutral-500 tabular-nums dark:text-neutral-400']">
-          v{{ version }}
+        <!-- A long version gets clipped first, so the market label that tells a market card from the bundled one stays. -->
+        <span :class="['min-w-0 flex gap-1 text-xs text-neutral-500 dark:text-neutral-400']">
+          <span class="truncate tabular-nums">v{{ version }}</span>
+          <span v-if="marketSource" :class="['shrink-0 whitespace-nowrap']" data-market-source :data-market-item="marketSource.itemId">
+            · {{ t('settings.pages.card.market.source') }}
+          </span>
         </span>
         <span
           v-if="refused"
