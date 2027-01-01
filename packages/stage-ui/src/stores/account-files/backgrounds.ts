@@ -1,13 +1,13 @@
 import type { AccountFileAdapter } from '../../libs/account-sync/file-kind'
 import type { BackgroundEntry } from '../background'
 
+import { BACKGROUND_LOCAL_ID_PREFIX } from '@proj-airi/server-sdk-shared/v2'
 import { prefixStorage } from 'unstorage'
 
 import { listRawItems, storage } from '../../database/storage'
 
 /** The chat backgrounds of `stores/background.ts`. They live in the device pool, so every profile reads them. */
 const backgroundFiles = prefixStorage(storage, 'device')
-export const BACKGROUND_ID_PREFIX = 'bg-'
 
 /**
  * The chat backgrounds as the `background` kind of the account files.
@@ -22,7 +22,7 @@ export const backgroundFileAdapter: AccountFileAdapter = {
   kind: 'background',
 
   async list(accountId) {
-    return (await listRawItems<BackgroundEntry>(backgroundFiles, BACKGROUND_ID_PREFIX))
+    return (await listRawItems<BackgroundEntry>(backgroundFiles, BACKGROUND_LOCAL_ID_PREFIX))
       .filter(([, entry]) => entry.type === 'scene' && (!entry.accountOwnerId || entry.accountOwnerId === accountId))
       .map(([id, entry]) => ({
         localId: id,

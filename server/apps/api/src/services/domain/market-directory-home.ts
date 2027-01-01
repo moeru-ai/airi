@@ -54,6 +54,10 @@ export function createMarketDirectoryHome<Table extends MarketDirectoryTable>(db
   lockAccount: (tx: Transaction, ownerId: string) => Promise<void>
   prepare: (acquisition: MarketAcquisition) => ((tx: Transaction, ownerId: string, id: string, current: RowOf<Table> | undefined, columns: ReturnType<typeof marketSourceColumnsOf>) => Promise<RowOf<Table>>) | undefined
   emit: (ownerId: string, recorded: RecordedChanges, row: RowOf<Table>) => void
+  /** See {@link MarketItemHome.newRowId}. */
+  newRowId?: () => string
+  /** See {@link MarketItemHome.referenceOf}. */
+  referenceOf?: (id: string) => string | undefined
 }): MarketItemHome {
   // NOTICE:
   // Drizzle does not type a query over a generic table type (TS2345 on `from` and `update`, seen on 2027-01-01).
@@ -72,6 +76,9 @@ export function createMarketDirectoryHome<Table extends MarketDirectoryTable>(db
   }
 
   return {
+    newRowId: options.newRowId,
+    referenceOf: options.referenceOf,
+
     prepare(acquisition) {
       const put = options.prepare(acquisition)
       if (!put)

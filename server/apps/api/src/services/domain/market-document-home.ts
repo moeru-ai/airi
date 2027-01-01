@@ -2,7 +2,7 @@ import type { Database } from '../../libs/db'
 import type { accountVoices } from '../../schemas/account-documents'
 import type { characterCards } from '../../schemas/character-cards'
 import type { FieldSyncStore } from './field-sync'
-import type { MarketAcquisition, MarketItemHome } from './market-items'
+import type { MarketAcquisition, MarketItemHome, MarketReference } from './market-items'
 
 import { MARKET_SOURCE_KEY, MarketSourceSchema } from '@proj-airi/server-sdk-shared/v2'
 import { and, asc, eq, gt, isNull, or } from 'drizzle-orm'
@@ -41,10 +41,14 @@ export function createMarketDocumentHome(db: Database, options: {
   documents: MarketDocumentsTable
   fieldsOf: (acquisition: MarketAcquisition) => Record<string, unknown> | undefined
   keep?: readonly string[]
+  /** See {@link MarketItemHome.relink}. */
+  relink?: (content: Record<string, unknown>, references: MarketReference[]) => Record<string, unknown>
 }): MarketItemHome {
   const { store, documents } = options
 
   return {
+    relink: options.relink,
+
     prepare(acquisition) {
       const content = options.fieldsOf(acquisition)
       if (!content)

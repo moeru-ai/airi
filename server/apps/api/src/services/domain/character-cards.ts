@@ -1,5 +1,6 @@
 import type { Database } from '../../libs/db'
 import type { FieldSyncStore, PushedField } from './field-sync'
+import type { MarketReference } from './market-items'
 
 import { createBadRequestError } from '@proj-airi/backend-shared/http'
 import { MARKET_SOURCE_KEY, MarketSourceSchema, splitCardFields } from '@proj-airi/server-sdk-shared/v2'
@@ -117,6 +118,45 @@ export type CharacterCardService = ReturnType<typeof createCharacterCardService>
 
 const CardContentSchema = v.object({ card: v.record(v.string(), v.unknown()) })
 
+/** The places of a card that name a display model or a background by id. Every other member of the card stays. */
+const CardReferencesSchema = v.looseObject({
+  extensions: v.looseObject({
+    airi: v.looseObject({
+      avatarModels: v.optional(v.array(v.looseObject({ displayModelId: v.optional(v.string()) }))),
+      modules: v.optional(v.looseObject({ activeBackgroundId: v.optional(v.string()) })),
+    }),
+  }),
+})
+
+/**
+ * Moves each place of a market card that names a model or a background of the character to the row of that item in
+ * the account. Cloud checked that each such place is built in or named in the references, so a place without a
+ * reference keeps its id.
+ */
+function relinkCard(content: Record<string, unknown>, references: MarketReference[]): Record<string, unknown> {
+  const parsed = v.safeParse(v.object({ card: CardReferencesSchema }), content)
+  if (!parsed.success)
+    return content
+  const accountIdOf = (kind: MarketReference['kind'], id: string | undefined) =>
+    references.find(reference => reference.kind === kind && reference.localId === id)?.accountId ?? id
+  const { airi } = parsed.output.card.extensions
+  const { avatarModels, modules } = airi
+  return {
+    ...content,
+    card: {
+      ...parsed.output.card,
+      extensions: {
+        ...parsed.output.card.extensions,
+        airi: {
+          ...airi,
+          ...(avatarModels ? { avatarModels: avatarModels.map(model => ({ ...model, displayModelId: accountIdOf('model', model.displayModelId) })) } : {}),
+          ...(modules ? { modules: { ...modules, activeBackgroundId: accountIdOf('background', modules.activeBackgroundId) } } : {}),
+        },
+      },
+    },
+  }
+}
+
 /**
  * Where a market character goes in the account: one card. Getting a newer version replaces the whole card, so the
  * card holds exactly the content of the version.
@@ -125,6 +165,7 @@ export function createCharacterCardMarketHome(db: Database, cards: FieldSyncStor
   return createMarketDocumentHome(db, {
     store: cards,
     documents: characterCards,
+    relink: relinkCard,
     fieldsOf: (acquisition) => {
       const content = v.safeParse(CardContentSchema, acquisition.content)
       return content.success ? splitCardFields(content.output.card) : undefined

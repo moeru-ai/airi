@@ -3,12 +3,12 @@ import type { Recipe } from '@proj-airi/core-agent'
 import type { RecipeRecord } from '../../database/repos/recipes.repo'
 import type { DocumentFields } from '../document-sync'
 
+import { decodeAccountId, encodeAccountId } from '@proj-airi/server-sdk-shared/v2'
 import { nanoid } from 'nanoid'
 
 import * as v from 'valibot'
 
 import { keptRecipeEntries } from '../../composables/data-maintenance-schemas'
-import { decodeAccountId, encodeAccountId } from '../account-sync/account-ids'
 
 /**
  * The fields of a recipe document.
