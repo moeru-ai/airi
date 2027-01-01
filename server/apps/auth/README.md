@@ -76,6 +76,14 @@ Account deletion continues when neither token is stored, because AIRI has no Goo
 This does not revoke consent in the user's Google Account.
 If either token is stored, Auth must complete its existing revocation policy before it deletes AIRI data.
 
+## Market site sign-in
+
+The market site signs in through the public client `airi-market` with PKCE. Its server exchanges the code, so it needs no Auth CORS entry.
+
+Set `AUTH_MARKET_REDIRECT_URIS` to a comma-separated list of its callback URLs, for example `https://market.example.com/auth/callback`. Auth adds the client at startup. Clear the variable to turn the client off at the next start.
+
+The client gets the same API audience as the AIRI apps, so Cloud accepts its access tokens.
+
 ## Railway
 
 Deploy this as the Auth Railway service. Keep the service Root Directory at

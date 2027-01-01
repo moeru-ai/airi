@@ -663,6 +663,12 @@ pages:
       provider: Vision / Provider
       model: Vision / Model
     created_by: created by
+    market:
+      source: From the market
+      has_update: The author published a new version
+      update: Update to the new version
+      update_started: Updating. The new version arrives on all your devices soon.
+      update_failed: The update failed. Try again later.
     creator_notes: Creator Notes
     delete: Delete
     delete_card: Delete character
@@ -3173,6 +3179,9 @@ pages:
         market_character_template:
           title: Character template from the market
           description: A new device that is online starts with the character that the market offers for its language. Offline, it uses the character built into the app.
+        market_card_updates:
+          title: Market character updates
+          description: A character from the market shows when its author publishes a new version, and you can update it.
         memory_sync:
           title: Sync memory
           description: Characters remember what they learned about you on every signed-in device. Turn off Characters and chats in Account, Sync to keep memory on this device.

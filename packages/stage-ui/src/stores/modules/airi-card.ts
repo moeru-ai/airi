@@ -444,6 +444,8 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   const addCard = async (card: AiriCard | Card | ccv3.CharacterCardV3, source: 'scratch' | 'import' | 'duplicate' | 'template' | 'migration', displayModelId?: string) => {
     const newCardId = nanoid()
     const newCard = newAiriCard(toRaw(card))
+    if (source === 'duplicate')
+      dropMarketSource(newCard)
     cards.value.set(newCardId, newCard)
 
     if (displayModelId)
@@ -814,6 +816,14 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     }
   }
 
+  /**
+   * Removes the market source from a copy that this device made of a card. A copy is the user's own character, not the
+   * market item: the server sends it no update notice, and getting the item writes the original card, not the copy.
+   */
+  function dropMarketSource(card: AiriCard) {
+    Reflect.deleteProperty(card.extensions.airi, 'market')
+  }
+
   function newAiriCard(card: Card | ccv3.CharacterCardV3): AiriCard {
     // Handle ccv3 format if needed
     if ('data' in card) {
@@ -1004,8 +1014,13 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     const cloud = await fetchCloudCharacterTemplate(getCloudUrl(), locale.value)
     if (cloud && servesDeviceLanguage(cloud.locale, locale.value)) {
       const parsed = safeParse(synchronizedCardSchema, cloud.card)
-      if (parsed.success)
-        return newAiriCard(parsed.output)
+      if (parsed.success) {
+        // The card keeps its own id and carries the source of its item. When the user gets the item on the market, the
+        // server writes the account's card of that item, so the default character and the acquisition are one card.
+        const card = newAiriCard(parsed.output)
+        card.extensions.airi.market = cloud.source
+        return card
+      }
     }
     return builtInCard.value
   }
@@ -1150,7 +1165,9 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     for (const { id, card } of copies) {
       if (!card || rejected.has(id))
         continue
-      cards.value.set(nanoid(), newAiriCard({ ...card, name: t('settings.pages.card.sync.conflict_copy_name', { name: card.name }) }))
+      const copy = newAiriCard({ ...card, name: t('settings.pages.card.sync.conflict_copy_name', { name: card.name }) })
+      dropMarketSource(copy)
+      cards.value.set(nanoid(), copy)
     }
 
     for (const id of changes.removals)

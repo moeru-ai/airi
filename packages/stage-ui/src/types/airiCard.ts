@@ -1,4 +1,5 @@
 import type { Card } from '@proj-airi/ccc'
+import type { MarketCardSource } from '@proj-airi/server-sdk-shared/v2'
 
 import type { WakeWord } from '../libs/voice/wake-words'
 import type { CharacterAvatarModelReference } from './avatar-model'
@@ -80,6 +81,12 @@ export interface AiriExtension {
     prompt: string
     enabled?: boolean
   }>
+
+  /**
+   * Where the character came from on the market. The server writes it when the user gets the item, and a device
+   * writes it when it starts from the market default character. Read it through `marketSourceOf`, which checks the shape.
+   */
+  market?: MarketCardSource
 }
 
 /**

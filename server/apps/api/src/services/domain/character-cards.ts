@@ -2,6 +2,7 @@ import type { Database } from '../../libs/db'
 import type { PushedField } from './field-sync'
 
 import { createBadRequestError } from '@proj-airi/backend-shared/http'
+import { MARKET_CARD_SOURCE_KEY, MarketCardSourceSchema } from '@proj-airi/server-sdk-shared/v2'
 
 import * as v from 'valibot'
 
@@ -49,6 +50,7 @@ const knownFieldSchemas: Record<string, v.GenericSchema> = {
   '/extensions/airi/modules/live2d': objectSchema,
   '/extensions/airi/modules/displayModelId': textSchema,
   '/extensions/airi/modules/activeBackgroundId': textSchema,
+  [MARKET_CARD_SOURCE_KEY]: MarketCardSourceSchema,
 }
 
 function assertCardFields(fields: PushedField[]) {
@@ -98,6 +100,11 @@ const CARD_HISTORY_MAX_BYTES = 64 * 1024 * 1024
 export function createCharacterCardService(db: Database) {
   return createFieldSyncStore(db, { documents: characterCards, fields: characterCardFields }, {
     validate: assertCardFields,
+    // A card from the market, written by the server or by a device, is found by its item through the indexed column.
+    deriveColumns: (fields) => {
+      const source = v.safeParse(MarketCardSourceSchema, fields[MARKET_CARD_SOURCE_KEY])
+      return { marketItemId: source.success ? source.output.itemId : null }
+    },
     sync: { category: 'character-card' },
     limits: CARD_LIMITS,
     history: {
