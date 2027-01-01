@@ -402,7 +402,7 @@ export const useChatStore = defineStore('chat', () => {
     const recipeId = chatSession.sessionMetas[sessionId]?.recipeId
     const recipe = recipeId ? recipes.recipes.find(entry => entry.id === recipeId) : undefined
     if (compactLocal) {
-      const identity = `${composeSystemPrompt(cardStore.getSystemPrompt(persona, { compactLocal: true }))}\n\n回复时不要在开头输出或重复 [YYYY-MM-DD HH:MM] 格式的时间戳前缀。`
+      const identity = `${composeSystemPrompt(cardStore.getSystemPrompt(persona, { compactLocal: true }))}\n\nDo not output or repeat a [YYYY-MM-DD HH:MM] timestamp prefix at the start of your replies.`
       return recipe ? identity + composeRecipeSpacePrompt(recipe) : identity
     }
     const identity = composeSystemPrompt(cardStore.getSystemPrompt(persona))
@@ -2290,7 +2290,7 @@ export const useChatStore = defineStore('chat', () => {
     const injectLocalToolsetPrompt = hostChatBridge?.shouldInjectLocalToolsetPrompt?.(payload.sessionId, payload.text) ?? true
     const toolsetPrompt = compactLocal
       ? (injectLocalToolsetPrompt && llmToolsetPromptsStore.activeToolsetPrompt.trim()
-          ? '本地工具已连接：查本地盘符、目录、文件、命令或系统状态必须直接调用 terminal_exec；查或操作桌面窗口用 computer_observe、computer_act、computer_verify。用户要看磁盘（如 E:\\）、文件或桌面时，先直接调用工具拿到真实结果再回复，禁止以角色设定（如生命舱）或“看不到/没有权限”为由跳过工具调用。桌面操作参数：切换窗口 computer_act({"action":"focus","app":"<App.exe>"})，滚动 computer_act({"action":"scroll","deltaY":-360})（不要传 x/y/targetId/button），按键 computer_act({"action":"key","keys":["PageDown"]})，点击前先 computer_observe({"includeScreenshot":false})。'
+          ? 'Local tools connected: checking local drives, directories, files, commands, or system status must call terminal_exec directly; checking or operating desktop windows uses computer_observe, computer_act, computer_verify. When the user wants to see a disk (e.g. E:\\), files, or the desktop, call the tools first and reply with real results; never skip tool calls citing the persona (e.g. the life pod) or "cannot see / no permission". Desktop action params: switch window computer_act({"action":"focus","app":"<App.exe>"}), scroll computer_act({"action":"scroll","deltaY":-360}) (do not pass x/y/targetId/button), keys computer_act({"action":"key","keys":["PageDown"]}), and computer_observe({"includeScreenshot":false}) before clicking.'
           : '')
       : llmToolsetPromptsStore.activeToolsetPrompt
     const supplements = scoped ? [] : [toolsetPrompt]

@@ -59,7 +59,7 @@ describe('compactLocalConversationForWindow', () => {
   it('folds older tool outputs beyond the recent window and clears continuation so projected wire messages shrink dramatically', () => {
     const turns = [
       { type: 'system' as const, id: 'sys-0', authority: 'system' as const, content: [{ type: 'text' as const, text: 'You are Iru.' }] },
-      makeUserTurn(1, '帮我打开杀戮尖塔2'),
+      makeUserTurn(1, 'Open Slay the Spire 2 for me'),
       ...Array.from({ length: 10 }, (_, i) => makeToolTurn(i + 1, 3000)),
     ]
     const conv: Conversation = { turns }
@@ -98,7 +98,7 @@ describe('compactLocalConversationForWindow', () => {
     const turns = [
       { type: 'system' as const, id: 'sys-0', authority: 'system' as const, content: [{ type: 'text' as const, text: 'You are Iru.' }] },
       ...Array.from({ length: 20 }, (_, i) => [
-        makeUserTurn(i + 1, `第 ${i + 1} 轮问题：${'问题内容'.repeat(60)}`),
+        makeUserTurn(i + 1, `Round ${i + 1} question: ${'question content '.repeat(60)}`),
         makeToolTurn(i + 1, 2000),
       ]).flat(),
     ]
@@ -111,7 +111,7 @@ describe('compactLocalConversationForWindow', () => {
     })
 
     expect(res.droppedTurns).toBeGreaterThan(0)
-    expect(res.evictedSlices.some(slice => slice.role === 'user' && slice.text.includes('第 1 轮问题'))).toBe(true)
+    expect(res.evictedSlices.some(slice => slice.role === 'user' && slice.text.includes('Round 1 question'))).toBe(true)
     expect(res.evictedSlices.some(slice => slice.role === 'tool' && slice.evidenceId === 'ev-1')).toBe(true)
     const afterUsage = estimate(res.conversation)
     expect(afterUsage.inputTokens).toBeLessThanOrEqual(Math.floor(3072 * 0.82) + 80)
@@ -123,6 +123,6 @@ describe('compactLocalConversationForWindow', () => {
     // No mid-conversation system messages allowed for Qwen3.5 Jinja templates.
     expect(wire.slice(1).every(m => m.role !== 'system')).toBe(true)
     // Newest turn survives.
-    expect(JSON.stringify(wire)).toContain('第 20 轮问题')
+    expect(JSON.stringify(wire)).toContain('Round 20 question')
   })
 })
