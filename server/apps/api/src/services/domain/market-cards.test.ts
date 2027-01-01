@@ -261,12 +261,10 @@ describe('marketCardService', () => {
       changeInTransaction: async (tx, ownerId, documentId, change) => {
         if (documentId === 'starter-1' && !deleted) {
           deleted = true
-          const [document] = await tx.select().from(schema.characterCards)
-            .where(and(eq(schema.characterCards.ownerId, ownerId), eq(schema.characterCards.documentId, documentId)))
+          const [document] = await tx.select().from(schema.characterCards).where(and(eq(schema.characterCards.ownerId, ownerId), eq(schema.characterCards.documentId, documentId)))
           const revision = document.revision + 1
           const now = new Date()
-          const fields = await tx.select({ key: schema.characterCardFields.key }).from(schema.characterCardFields)
-            .where(and(eq(schema.characterCardFields.ownerId, ownerId), eq(schema.characterCardFields.documentId, documentId)))
+          const fields = await tx.select({ key: schema.characterCardFields.key }).from(schema.characterCardFields).where(and(eq(schema.characterCardFields.ownerId, ownerId), eq(schema.characterCardFields.documentId, documentId)))
           await tx.insert(schema.characterCardFields)
             .values(fields.map(({ key }) => ({ ownerId, documentId, key, value: null, secret: false, revision, updatedAt: now })))
           await tx.update(schema.characterCards)
