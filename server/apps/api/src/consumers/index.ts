@@ -1,14 +1,18 @@
 import type { StreamConsumer, StreamConsumerOptions } from '@proj-airi/backend-shared/redis-stream'
 import type Redis from 'ioredis'
 
+import type { MarketCardService } from '../services/domain/market-cards'
 import type { ProductEventService } from '../services/domain/product-events'
 import type { UserDeletionExecutor } from '../services/domain/user-deletion'
 
+import { errorMessageFrom } from '@moeru/std'
+import { ApiError } from '@proj-airi/backend-shared/http'
 import {
   accountEventsStream,
   authEventsStream,
   cloudEventsStream,
   createStreamConsumer,
+  InvalidStreamEntryError,
 } from '@proj-airi/backend-shared/redis-stream'
 
 export const API_USER_DELETION_GROUP = 'api-user-deletion'
@@ -22,6 +26,7 @@ export interface ApiStreamConsumersInput {
   redis: Redis
   userDeletionService: Pick<UserDeletionExecutor, 'softDeleteAll'>
   productEventService: Pick<ProductEventService, 'track'>
+  marketCardService: Pick<MarketCardService, 'receiveAcquisition' | 'receiveUpdate'>
   /** Stable per-replica consumer ID inside each consumer group. */
   consumerName: string
   /** Optional timing overrides used by tests. */
@@ -34,6 +39,21 @@ export interface ApiStreamConsumers {
   cloudEventsConsumer: StreamConsumer
   start: () => Promise<void>
   stop: () => Promise<void>
+}
+
+/**
+ * Runs a write that a retry cannot fix differently, for example a card that breaks a card rule or an account at its
+ * storage limit, and turns its rejection into a dead letter instead of five deliveries.
+ */
+async function deadLetterRejections(write: () => Promise<unknown>) {
+  try {
+    await write()
+  }
+  catch (error) {
+    if (error instanceof ApiError && error.statusCode < 500)
+      throw new InvalidStreamEntryError(`${error.errorCode}: ${errorMessageFrom(error) ?? 'rejected'}`)
+    throw error
+  }
 }
 
 /**
@@ -119,6 +139,25 @@ export function createApiStreamConsumers(input: ApiStreamConsumersInput): ApiStr
           eventId: entry.id,
           metadata,
         })
+      },
+      'market.item_acquired': async (entry) => {
+        // Only a character has a home in the account so far. Other kinds stay in the Cloud acquisitions.
+        if (entry.payload.kind !== 'character')
+          return
+        await deadLetterRejections(async () => {
+          const written = await input.marketCardService.receiveAcquisition({
+            eventId: entry.id,
+            userId: entry.payload.userId,
+            itemId: entry.payload.itemId,
+            version: entry.payload.version,
+            content: entry.payload.content,
+          })
+          if (!written)
+            throw new InvalidStreamEntryError('a character item without content.card')
+        })
+      },
+      'market.item_updated': async (entry) => {
+        await input.marketCardService.receiveUpdate({ itemId: entry.payload.itemId, version: entry.payload.version })
       },
     },
     {

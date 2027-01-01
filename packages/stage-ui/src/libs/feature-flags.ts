@@ -121,6 +121,18 @@ export const MARKET_CHARACTER_TEMPLATE_FLAG: FeatureFlag = {
 }
 
 /**
+ * The notice of a new version on a character from the market, and its update action. The source of the card shows
+ * without the flag. Without it, the card detail page makes no Cloud request for the market.
+ */
+export const MARKET_CARD_UPDATES_FLAG: FeatureFlag = {
+  key: 'market-card-updates',
+  titleKey: 'settings.pages.system.experimental.features.market_card_updates.title',
+  descriptionKey: 'settings.pages.system.experimental.features.market_card_updates.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
+
+/**
  * The account sync: one engine reads the change feed of the account and sends local changes in batch requests.
  * While it is off, each kind of data keeps the sync from before it. It starts disabled until Cloud grants rollout
  * access, because it needs the change feed of the API. See `docs/ai/adr/2026-12-06-account-sync.md`.
@@ -159,7 +171,7 @@ export const RECIPE_SIGNATURES_FLAG: FeatureFlag = {
 }
 
 /** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
-export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG, RECIPE_SIGNATURES_FLAG]
+export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MARKET_CARD_UPDATES_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG, RECIPE_SIGNATURES_FLAG]
 
 /** The variant of a feature: the saved one while the feature still offers it, otherwise the first one. */
 export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: string | undefined): string | undefined {

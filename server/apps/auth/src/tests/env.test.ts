@@ -69,6 +69,20 @@ describe('parseAuthEnv', () => {
     expect(env.AUTH_APPLE_PRIVATE_KEY_PEM).toBe('')
   })
 
+  it('lists the market callbacks once and leaves the market client out by default', () => {
+    expect(parseAuthEnv(baseAuthEnv()).AUTH_MARKET_REDIRECT_URIS).toEqual([])
+
+    const env = parseAuthEnv({
+      ...baseAuthEnv(),
+      AUTH_MARKET_REDIRECT_URIS: ' https://market.example.com/auth/callback, https://market.example.com/auth/callback,https://preview.example.com/auth/callback ',
+    })
+
+    expect(env.AUTH_MARKET_REDIRECT_URIS).toEqual([
+      'https://market.example.com/auth/callback',
+      'https://preview.example.com/auth/callback',
+    ])
+  })
+
   it('parses the explicit Railway trusted-proxy boundary', () => {
     const env = parseAuthEnv({
       ...baseAuthEnv(),
