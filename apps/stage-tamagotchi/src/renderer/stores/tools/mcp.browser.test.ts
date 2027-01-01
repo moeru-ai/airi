@@ -80,6 +80,8 @@ vi.mock('@proj-airi/electron-vueuse', async () => {
         return vi.fn()
       if (event?.receiveEvent?.id?.startsWith('eventa:invoke:chat-request:'))
         return vi.fn(async () => ({}))
+      if (event?.receiveEvent?.id?.startsWith('eventa:invoke:recipe-files:'))
+        return vi.fn()
 
       throw new Error(`Unexpected eventa invoke: ${JSON.stringify(event)}`)
     },

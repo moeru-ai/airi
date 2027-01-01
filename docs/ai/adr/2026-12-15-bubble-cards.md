@@ -295,7 +295,7 @@ interface ScriptHelpers {
 - When the owner declines a call or presses stop, the script ends. The character gets no message about it.
 - The host writes a record of every call and draws it under the card, so the code of a recipe cannot hide or change it. The names and the states of the calls stay in the message. Their arguments and results stay on this device.
 
-The Cloud flag `recipe-scripts` gates the scripts.
+Scripts run in every app. Only the desktop app has the tools for `local`, so only there does the character learn to write scripts.
 
 ### A card lists what the character can do on it
 

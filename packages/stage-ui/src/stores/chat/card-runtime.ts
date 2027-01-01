@@ -22,11 +22,9 @@ import { CARD_HELD_KINDS, cardPlaceKey, cardTimerKey, chainMembers, donePartWrit
 import { storedFor } from '../../libs/bubble-cards/card-storage'
 import { applyPartChange, CardTimerScheduler } from '../../libs/bubble-cards/card-timer-scheduler'
 import { CardPartRuntime, heldUseOf, livePartOf } from '../../libs/bubble-cards/part-runtime'
-import { RECIPE_SCRIPTS_FLAG } from '../../libs/feature-flags'
 import { sha256Hex } from '../../libs/file-transfer/transfer'
 import { injectKeyPiniaSynced, syncedRoles } from '../../libs/pinia/synced-context'
 import { capabilityOf } from '../../libs/recipe-content'
-import { useFeatureFlagsStore } from '../feature-flags'
 import { useAiriCardStore } from '../modules/airi-card'
 import { useRecipeStorageStore } from '../recipe-storage'
 import { useRecipesStore } from '../recipes'
@@ -183,7 +181,6 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   const characters = useAiriCardStore()
   const recipes = useRecipesStore()
   const storage = useRecipeStorageStore()
-  const flags = useFeatureFlagsStore()
   const { ask } = useCardAsk()
   // The host of a part calls the routed actions of this store, so the changes of the ledger run in the context of the
   // timers.
@@ -638,31 +635,23 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
         return ask({ recipe: found.recipe, sessionId: place.sessionId, card: found.card, text, prompt }, signal)
       },
       fetch: fetchForCard,
-      // The flag and the recipe are read at each start, so a change of either holds for the next script.
-      get runScript(): CardPartHost['runScript'] {
-        if (!flags.isEnabled(RECIPE_SCRIPTS_FLAG.key))
-          return undefined
-        return async (run, help, signal) => {
-          const found = owner()
-          if (!found)
-            return { error: 'The card has no recipe.' }
-          const script = await recipes.scriptOf(found.recipe)
-          const locals = script.read(['locals']) as Record<string, unknown> | undefined
-          return scripts.run(place, found.recipe, run, { locals: locals ?? NO_LOCALS, source: script.sourceOf(['runs', run.name]) }, help, signal)
-        }
+      // The recipe is read at each start, so a change of it holds for the next script.
+      runScript: async (run, help, signal) => {
+        const found = owner()
+        if (!found)
+          return { error: 'The card has no recipe.' }
+        const script = await recipes.scriptOf(found.recipe)
+        const locals = script.read(['locals']) as Record<string, unknown> | undefined
+        return scripts.run(place, found.recipe, run, { locals: locals ?? NO_LOCALS, source: script.sourceOf(['runs', run.name]) }, help, signal)
       },
       runsChanged: (now) => {
         const { [key]: _before, ...others } = running.value
         running.value = Object.keys(now).length ? { ...others, [key]: now } : others
       },
-      get failed(): CardPartHost['failed'] {
-        if (!flags.isEnabled(RECIPE_SCRIPTS_FLAG.key))
-          return undefined
-        return (problem) => {
-          const found = owner()
-          if (found)
-            reportListeners.forEach(listener => listener({ sessionId: place.sessionId, recipe: found.recipe.name, recipeId: found.recipe.id, text: failureText(found.recipe, found.card, problem, livePart(place)) }))
-        }
+      failed: (problem) => {
+        const found = owner()
+        if (found)
+          reportListeners.forEach(listener => listener({ sessionId: place.sessionId, recipe: found.recipe.name, recipeId: found.recipe.id, text: failureText(found.recipe, found.card, problem, livePart(place)) }))
       },
       report: (text) => {
         const found = owner()

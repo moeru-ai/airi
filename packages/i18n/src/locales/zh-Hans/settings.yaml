@@ -3058,9 +3058,6 @@ pages:
         recipe_signatures:
           title: 配方签名
           description: 使用账号为配方签名，并查看导入的配方由谁签名。
-        recipe_scripts:
-          title: 配方脚本
-          description: 配方卡片可依次运行多个步骤，并使用这台设备上的工具。
         cloud_announcements:
           title: 云端公告
           description: 在舞台页面显示来自 AIRI Cloud 的公共公告。

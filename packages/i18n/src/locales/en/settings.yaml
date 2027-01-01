@@ -3266,9 +3266,6 @@ pages:
         recipe_signatures:
           title: Recipe signatures
           description: Sign your recipes with your account, and see the author of a signed recipe that you import.
-        recipe_scripts:
-          title: Recipe scripts
-          description: Recipe cards run several steps in order and use the tools of this device.
         cloud_announcements:
           title: Cloud announcements
           description: Show public announcements from AIRI Cloud on the stage.

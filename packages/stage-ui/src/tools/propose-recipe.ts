@@ -160,8 +160,8 @@ const PROPOSE_RECIPE_DESCRIPTION = [
 ].join('\n')
 
 /**
- * How to write the scripts of a card. The description of the tool carries it only while the scripts run, because a card
- * without them hears that its script did not start.
+ * How to write the scripts of a card. The description of the tool carries it only in the desktop app, because a step of
+ * `local` needs the tools of the computer.
  */
 const SCRIPTS_DESCRIPTION = [
   '## Scripts',
@@ -543,7 +543,7 @@ function recipeRequestOf(recipe: RecipeContent, subject: string, nameOf: (id: st
 }
 
 interface CreateProposeRecipeToolOptions {
-  /** The cards run scripts here, so the description says how to write them. */
+  /** The app gives the scripts of a card the tools of the computer, so the description says how to write them. */
   scripts?: boolean
   /** The turn that offers the tool. A proposal that its card leaves for a next call goes when this turn settles. */
   turnId: string
