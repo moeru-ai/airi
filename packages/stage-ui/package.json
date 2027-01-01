@@ -101,6 +101,7 @@
     "@iconify/utils": "catalog:",
     "@moeru/eventa": "catalog:",
     "@moeru/std": "catalog:",
+    "@noble/post-quantum": "catalog:",
     "@openuidev/lang-core": "catalog:",
     "@pinia/colada": "catalog:",
     "@proj-airi/agents": "workspace:^",
