@@ -1,12 +1,11 @@
 import type { Database } from '../../libs/db'
 
 import { ApiError } from '@proj-airi/backend-shared/http'
-import { marketCardDocumentId } from '@proj-airi/server-sdk-shared/v2'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { mockDB } from '../../libs/mock-db'
 import { createCharacterCardService } from './character-cards'
-import { createMarketCardService } from './market-cards'
+import { createMarketCardService, marketCardDocumentId } from './market-cards'
 
 import * as schema from '../../schemas'
 
@@ -214,6 +213,29 @@ describe('marketCardService', () => {
 
     expect((await cardOf('user-1', 'iru'))?.fields['/description']).toBe('New')
     expect((await fieldsOf('user-1', 'a-starter'))?.['/description']).toBeUndefined()
+  })
+
+  // Found in the review of https://github.com/moeru-ai/airi/pull/4022
+  it('tells only the card that getting the item writes about a new version', async () => {
+    await acquire('event-1', 1, { name: 'Iru' })
+    await writeStarterCard('a-starter')
+
+    await market.receiveUpdate({ itemId: 'iru', version: 2 })
+
+    expect((await cardOf('user-1', 'iru'))?.fields['/extensions/airi/market']).toEqual({ itemId: 'iru', version: 1, latestVersion: 2 })
+    expect((await fieldsOf('user-1', 'a-starter'))?.['/extensions/airi/market']).toEqual({ itemId: 'iru', version: 1 })
+  })
+
+  it('changes nothing on a second delivery after the card changed its source', async () => {
+    await acquire('event-1', 1, { name: 'Iru' })
+    const { documents } = await cards.list('user-1')
+    const source = documents[0].fields.find(field => field.key === '/extensions/airi/market')!
+    await cards.push('user-1', marketCardDocumentId('iru'), [{ key: '/extensions/airi/market', baseRevision: source.revision, value: { itemId: 'other', version: 1 } }])
+
+    await acquire('event-1', 1, { name: 'Iru' })
+
+    expect((await cards.list('user-1')).documents.map(document => document.id)).toEqual([marketCardDocumentId('iru')])
+    expect((await cardOf('user-1', 'iru'))?.fields['/extensions/airi/market']).toEqual({ itemId: 'other', version: 1 })
   })
 
   it('makes the server card when the card that a device wrote was deleted', async () => {
