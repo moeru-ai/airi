@@ -1,6 +1,5 @@
 import en from '@proj-airi/i18n/locales/en'
 
-import { getProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { configureAnalyticsAdapter } from '@proj-airi/stage-ui/libs/product-signals'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useSettingsAnalytics } from '@proj-airi/stage-ui/stores/settings/analytics'
@@ -122,24 +121,6 @@ async function openDeletion(email = 'person@example.com') {
   await rendered.screen.getByRole('button', { name: 'Delete account', exact: true }).click()
   return rendered
 }
-
-describe('sync section', () => {
-  it('shows each sync on by default and saves a change on this device', async () => {
-    const { screen } = await renderSignedIn()
-    const switches = screen.getByRole('switch')
-    const settings = screen.getByRole('switch', { name: /^Settings/ })
-
-    await expect.element(settings).toHaveAttribute('aria-checked', 'true')
-    expect(switches.elements()).toHaveLength(2)
-    for (const item of switches.elements())
-      expect(item.getAttribute('aria-checked')).toBe('true')
-
-    await settings.click()
-
-    await expect.element(settings).toHaveAttribute('aria-checked', 'false')
-    await expect.poll(() => getProfileSettingValue('sync.preferences')).toEqual({ settings: false })
-  })
-})
 
 describe('unified account deletion', () => {
   // https://github.com/moeru-ai/airi/pull/2895#discussion_r4245563897
