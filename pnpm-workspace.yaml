@@ -1,6 +1,35 @@
 catalogMode: prefer
 minimumReleaseAge: 4320
 minimumReleaseAgeExclude:
+  - '@intlify/core-base@11.7.3'
+  - '@intlify/devtools-types@11.7.3'
+  - '@intlify/message-compiler@11.7.3'
+  - '@intlify/shared@11.7.3'
+  - '@fontsource-variable/comfortaa@6.0.2'
+  - '@fontsource-variable/dm-sans@6.0.2'
+  - '@fontsource-variable/jura@6.0.2'
+  - '@fontsource-variable/nunito@6.0.2'
+  - '@fontsource-variable/quicksand@6.0.2'
+  - '@fontsource-variable/urbanist@6.0.2'
+  - '@fontsource/dm-serif-display@6.0.1'
+  - '@fontsource/maple-mono@6.0.3'
+  - '@intlify/core@11.7.3'
+  - '@xsai-ext/providers@1.0.0-beta.17'
+  - '@xsai/audio@1.0.0-beta.17'
+  - '@xsai/model@1.0.0-beta.17'
+  - '@xsai/shared@1.0.0-beta.17'
+  - '@xsai/text-chat@1.0.0-beta.17'
+  - '@xsai/text@1.0.0-beta.17'
+  - 'dompurify@3.5.3'
+  - 'reka-ui@2.13.2'
+  - 'unified@11.0.6'
+  - 'unspeech@0.1.24'
+  - 'vue-i18n@11.7.3'
+  - 'xsschema@1.0.0-beta.17'
+  - '@iconify-json/lucide@1.2.171'
+  - '@iconify-json/tabler@1.2.56'
+  - '@iconify-json/vscode-icons@1.2.112'
+  - 'less@4.11.0'
   # NOTICE:
   # Install the CVE-2026-111497 fix before the release-age delay ends.
   # Electron 43.8.4 includes the patched Node.js 24.22.1 runtime.
