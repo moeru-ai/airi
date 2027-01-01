@@ -87,23 +87,6 @@ export const FULLSCREEN_WORKSPACE_FLAG = {
   },
 } as const satisfies FeatureFlag
 
-/** Device opt-in selects one scheduler. Disabling the experiment leaves the request byte gate active. */
-export const CONVERSATION_COMPACT_FLAG: FeatureFlag = {
-  key: 'conversation-compact',
-  titleKey: 'settings.pages.system.experimental.features.conversation_compact.title',
-  descriptionKey: 'settings.pages.system.experimental.features.conversation_compact.description',
-  defaultEnabled: false,
-  availability: 'local',
-  variants: {
-    titleKey: 'settings.pages.system.experimental.features.conversation_compact.mode.title',
-    descriptionKey: 'settings.pages.system.experimental.features.conversation_compact.mode.description',
-    options: [
-      { value: 'synchronous', titleKey: 'settings.pages.system.experimental.features.conversation_compact.mode.synchronous' },
-      { value: 'background', titleKey: 'settings.pages.system.experimental.features.conversation_compact.mode.background' },
-    ],
-  },
-}
-
 /** Public Cloud announcements on the stage surface. This feature starts disabled until Cloud grants rollout access. */
 export const CLOUD_ANNOUNCEMENTS_FLAG: FeatureFlag = {
   key: 'cloud-announcements',
@@ -138,6 +121,18 @@ export const MARKET_CHARACTER_TEMPLATE_FLAG: FeatureFlag = {
 }
 
 /**
+ * The notice of a new version on a character from the market, and its update action. The source of the card shows
+ * without the flag. Without it, the card detail page makes no Cloud request for the market.
+ */
+export const MARKET_CARD_UPDATES_FLAG: FeatureFlag = {
+  key: 'market-card-updates',
+  titleKey: 'settings.pages.system.experimental.features.market_card_updates.title',
+  descriptionKey: 'settings.pages.system.experimental.features.market_card_updates.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
+
+/**
  * The account sync: one engine reads the change feed of the account and sends local changes in batch requests.
  * While it is off, each kind of data keeps the sync from before it. It starts disabled until Cloud grants rollout
  * access, because it needs the change feed of the API. See `docs/ai/adr/2026-12-06-account-sync.md`.
@@ -163,7 +158,7 @@ export const MEMORY_SYNC_FLAG: FeatureFlag = {
 }
 
 /** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
-export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG]
+export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MARKET_CARD_UPDATES_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG]
 
 /** The variant of a feature: the saved one while the feature still offers it, otherwise the first one. */
 export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: string | undefined): string | undefined {

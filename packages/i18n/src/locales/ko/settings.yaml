@@ -1183,16 +1183,15 @@ pages:
       configured: X / 트위터 구성 완료!
     stickers:
       frequency: 스티커 빈도
-      frequency-description: 이 비율의 응답에서 스티커를 허용합니다. 스티커가 어울리는지는 캐릭터가 판단합니다.
+      frequency-description: 캐릭터가 스티커를 보내는 빈도입니다. 스티커가 어울리는지는 캐릭터가 판단합니다.
       frequency-options:
-        25: 가끔 (25%)
-        50: 때때로 (50%)
-        75: 자주 (75%)
-        100: 적절할 때마다 (100%)
+        low: 가끔
+        medium: 때때로
+        high: 자주
       title: 스티커
       description: 채팅 응답에 이미지 반응 추가
       enable: 스티커 활성화
-      enable-description: 허용된 응답마다 이름과 감정 태그를 기준으로 캐릭터가 스티커 하나를 선택합니다.
+      enable-description: 캐릭터가 응답에 스티커 하나를 추가할 수 있습니다. 스티커는 이름과 감정 태그를 기준으로 선택합니다.
       local-only: 이미지는 이 기기에 남습니다. 현재 클라우드 채팅 동기화는 텍스트만 전송합니다.
       catalog: 사용 가능한 스티커
       unavailable: 스티커를 사용할 수 없음

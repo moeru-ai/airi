@@ -630,6 +630,12 @@ pages:
       provider: 视觉 / 提供商
       model: 视觉 / 模型
     created_by: 创建者
+    market:
+      source: 来自市场
+      has_update: 作者发布了新版本
+      update: 更新到新版本
+      update_started: 正在更新，新版本稍后会出现在你的所有设备上
+      update_failed: 更新失败，请稍后再试
     creator_notes: 创建者笔记
     delete: 删除
     delete_card: 删除角色
@@ -1412,6 +1418,28 @@ pages:
         discard: 放弃修改
         edit_title: 编辑配方
         new_title: 新的配方
+        history:
+          title: 历史
+          view_changes: 查看改动
+          current: 当前
+          waiting: 待批准
+          sources:
+            user: 手动编辑
+            model: 角色提议
+            imported: 文件导入
+            device: 其他设备同步
+            backup: 备份恢复
+            restore: 恢复到 {time}
+          compares_with_current: 与当前内容对比
+          unchanged: 展开未改动的 {count} 行
+          'on': 开启
+          'off': 关闭
+          restore: 恢复
+          restore_unsaved: 先保存或放弃修改，再恢复。
+          restore_name_taken: 已存在同名配方「{name}」，请将其改名后重试。
+          storage_lost: 恢复后，卡片将无法读取已保存的数据。
+          load_failed: 历史读取失败，请重试。
+          retry: 重试
         repeating_timers: 重复定时器
         timers:
           title: 定时器
@@ -1655,16 +1683,15 @@ pages:
           description: '开启时，通过 Ollama 发送的视觉请求带有 `think: true`；关闭时带有 `think: false`。'
     stickers:
       frequency: 表情包频率
-      frequency-description: 按此比例允许回复发送表情包。角色仍会判断表情是否适合当前对话。
+      frequency-description: 角色在回复中发送表情包的频率。是否适合发送，仍由角色判断。
       frequency-options:
-        25: 偶尔（25%）
-        50: 适中（50%）
-        75: 频繁（75%）
-        100: 适合时都可发送（100%）
+        low: 偶尔
+        medium: 适中
+        high: 经常
       title: 表情包
       description: 为聊天回复添加可选的图片表情
       enable: 启用表情包
-      enable-description: 允许角色根据名称和情绪标签，为适合的回复选择一张表情。
+      enable-description: 角色可以在回复中附上一张表情，并根据名称和情绪标签选择。
       local-only: 图片保留在当前设备。云端聊天同步目前仅传输文字。
       catalog: 可用表情
       unavailable: 表情不可用
@@ -2934,6 +2961,9 @@ pages:
         market_character_template:
           title: 使用市场的角色模板
           description: 新设备在线时，会用市场为它的语言提供的角色开始。离线时使用应用内置的角色。
+        market_card_updates:
+          title: 市场角色更新
+          description: 来自市场的角色在作者发布新版本时显示提示，你可以选择更新。
         memory_sync:
           title: 同步记忆
           description: 登录后，角色在每台设备上都记得它了解到的关于你的事。想让记忆只留在这台设备上，请在「账号 - 同步」里关闭「角色和聊天」。
@@ -2946,14 +2976,6 @@ pages:
         cloud_announcements:
           title: 云端公告
           description: 在舞台页面显示来自 AIRI Cloud 的公共公告。
-        conversation_compact:
-          title: 对话压缩
-          description: 默认关闭。对话变长时，AIRI 会把较早的回复和图片压缩成摘要。
-          mode:
-            title: 摘要时机
-            description: 关闭后，还没完成的摘要会被丢弃。
-            synchronous: '同步：等待摘要后再发起请求'
-            background: '后台：边聊边摘要，到大小上限时才等待'
         fullscreen_workspace:
           title: 全屏工作区
           description: 在铺满屏幕的工作区里打开设置和聊天，角色在左边。默认关闭。

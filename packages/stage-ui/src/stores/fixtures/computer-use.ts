@@ -1,15 +1,4 @@
-import type { ChatAssistantMessage, ChatStreamEventContext, StreamingAssistantMessage } from '../../types/chat'
-
-import { createLiveComputerUseReceipts, hasLiveInputDelivery } from '../live-computer-use-receipts'
-
-export const context: ChatStreamEventContext = {
-  sessionId: 'session',
-  turnId: 'turn',
-  message: { id: 'generation', role: 'user', content: '' },
-  contexts: {},
-  composedMessage: [],
-}
-export const attribution = { sessionId: context.sessionId, turnId: context.turnId, toolCallId: 'call' }
+import type { StreamingAssistantMessage } from '../../types/chat'
 
 const deliveryText = JSON.stringify({
   dispatchOutcome: 'response_received',
@@ -22,6 +11,7 @@ const deliveryText = JSON.stringify({
   },
 })
 
+/** A reply with one completed desktop action and its screenshot. Each call owns new message objects. */
 export function capturedReply(): StreamingAssistantMessage {
   return {
     role: 'assistant',
@@ -48,22 +38,4 @@ export function capturedReply(): StreamingAssistantMessage {
       }],
     },
   }
-}
-
-export function delivered(message: ChatAssistantMessage & { id?: string }) {
-  const slice = message.slices[0]
-  const result = message.tool_results[0]
-  return slice?.type === 'tool-call' && hasLiveInputDelivery(message, 0, slice.toolCall, result && { type: 'tool-call-result', ...result })
-}
-
-/** A completed action for stories and storage tests. Each call owns new message objects. */
-export function liveReply() {
-  const receipts = createLiveComputerUseReceipts()
-  const message = capturedReply()
-  const stored = { ...message }
-  receipts.begin(context, 'request')
-  receipts.reserve('request', attribution)!('e1', true)
-  receipts.bind('request', context, message, () => [stored])
-  receipts.confirm(receipts.end('session', 'request', true)!)
-  return stored
 }

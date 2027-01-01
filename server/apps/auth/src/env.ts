@@ -32,6 +32,13 @@ const AdditionalTrustedOriginsSchema = pipe(
   transform(origins => [...new Set(origins)]),
 )
 
+const RedirectUrisSchema = pipe(
+  string(),
+  transform(raw => raw.split(',').map(uri => uri.trim()).filter(Boolean)),
+  array(pipe(string(), url('AUTH_MARKET_REDIRECT_URIS entries must be valid URLs'))),
+  transform(uris => [...new Set(uris)]),
+)
+
 const AuthEnvSchema = object({
   HOST: optional(string(), '0.0.0.0'),
   PORT: optionalIntegerFromString(3000, 'PORT', 1),
@@ -39,6 +46,8 @@ const AuthEnvSchema = object({
   RATE_LIMIT_TRUSTED_PROXY: optional(picklist(['railway'])),
   AUTH_UI_URL: optional(string(), 'https://accounts.airi.build/ui'),
   ADDITIONAL_TRUSTED_ORIGINS: optional(AdditionalTrustedOriginsSchema, ''),
+  /** Sign-in callbacks of the market site. Empty leaves the market client out. */
+  AUTH_MARKET_REDIRECT_URIS: optional(RedirectUrisSchema, ''),
   DATABASE_URL: pipe(string(), nonEmpty('DATABASE_URL is required')),
   REDIS_URL: pipe(string(), nonEmpty('REDIS_URL is required')),
   BETTER_AUTH_SECRET: pipe(string(), nonEmpty('BETTER_AUTH_SECRET is required')),

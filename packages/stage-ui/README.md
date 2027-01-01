@@ -522,10 +522,11 @@ Streamer mode is off by default.
 ## Chat stickers
 
 Open **Settings → Modules → Stickers**, then enable stickers. This preference is off by default and applies to this device.
-Select a frequency: 25%, 50%, 75%, or 100%. The default is 50% when enabled.
-The percentage controls reply eligibility. It does not force an image or guarantee an exact observed ratio.
+Select a frequency: Occasionally, Sometimes, or Often. The default is Sometimes.
+The frequency tells the character in the system prompt when a sticker fits, and the character decides in each reply.
+The setting is stored as a percentage: 25, 50, or 75. A higher stored value reads as Often.
 The model selects one catalog ID from the image names and emotion tags. No separate emotion classifier runs.
-Each prepared or queued request retains its catalog, provider, prompt, and eligibility.
+Each prepared or queued request retains its catalog, frequency, provider, and prompt.
 No extra provider, API request, character card, or memory module is required.
 
 ### Manage the library
@@ -538,6 +539,7 @@ Deletion removes the entry from future catalogs. It does not remove images from 
 Unknown saved IDs display a translated placeholder and never become image URLs.
 
 IndexedDB stores metadata and immutable image versions on this device.
+A send reads only the metadata. If this read fails, the reply goes out without stickers, and the settings page shows the error.
 Replacement creates a new image ID. Chat slices retain the ID selected when their request was prepared.
 Deleted entries retain their images. Archived images use storage until the application's site data is cleared.
 Web Locks serialize edits across renderer windows. BroadcastChannel signals refresh the local snapshots without transferring image bytes.

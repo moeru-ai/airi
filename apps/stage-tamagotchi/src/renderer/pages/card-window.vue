@@ -234,7 +234,7 @@ useBackdropSurface(useTemplateRef<HTMLElement>('panel'))
         :class="[
           'card-panel', 'absolute inset-0 isolate overflow-hidden rounded-[var(--panel-radius)] drag-region',
           'font-cute break-words', 'text-primary-700 dark:text-primary-100', 'shadow-primary-200/50',
-          nativeGlass ? 'bg-white/80 dark:bg-neutral-900/80' : 'bg-neutral-50 dark:bg-neutral-950',
+          nativeGlass ? 'bg-neutral-50/80 dark:bg-neutral-900/80' : 'bg-neutral-50 dark:bg-neutral-950',
         ]"
         :style="{ '--panel-radius': `${CARD_WINDOW_FRAME.radius}px` }"
       >

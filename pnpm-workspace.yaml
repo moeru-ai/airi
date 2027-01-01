@@ -40,6 +40,7 @@ minimumReleaseAgeExclude:
   - vieval
   - '@ergosphere-it/*'
   - injeca
+  - xsai-chromium-prompt@1.0.0-beta.1
 
 shellEmulator: true
 packages:
@@ -90,8 +91,8 @@ catalog:
   '@anthropic-ai/claude-code': ^2.1.353
   '@apple/app-store-server-library': ^4.0.0
   '@arethetypeswrong/core': ^0.18.5
-  '@auv-js/cli': 0.0.43
-  '@auv-js/sdk': 0.0.43
+  '@auv-js/cli': 0.0.46
+  '@auv-js/sdk': 0.0.46
   '@aws-sdk/client-s3': ^3.1194.0
   '@aws-sdk/s3-request-presigner': ^3.1194.0
   '@ax-llm/ax': ^24.0.24
@@ -318,6 +319,7 @@ catalog:
   defu: ^6.1.7
   destr: ^2.0.5
   dexie: ^4.4.7
+  diff: ^9.0.0
   discord.js: ^14.28.1
   dockview-vue: ^8.11.1
   dompurify: ^3.5.1
@@ -487,7 +489,6 @@ catalog:
   wxt: ^0.21.5
   xast-util-to-xml: ^4.0.0
   xastscript: ^4.0.1
-  xsai-chromium-prompt: ^0.3.2
   xsschema: 1.0.0-beta.15
   yaml: ^2.9.1
   yauzl: ^3.4.0
@@ -499,6 +500,7 @@ catalogs:
     vitest: ^4.1.12
   xsai:
     unspeech: ^0.1.20
+    xsai-chromium-prompt: ~1.0.0-beta.1
 
 allowBuilds:
   '@anthropic-ai/claude-code': true

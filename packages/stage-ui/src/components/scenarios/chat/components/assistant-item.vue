@@ -370,7 +370,6 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
                   <ChatToolCallGroup
                     :items="entry.items"
                     :result-of="getToolCallResult"
-                    :receipt-owner="message"
                     :widgets="toolCallWidgets"
                     :streaming="streaming"
                     :interrupted="message.interrupted"
@@ -394,7 +393,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
                 />
                 <template v-else-if="entry.slice.type === 'text'">
                   <template v-for="(segment, position) in textSegments.get(entry.sliceIndex)" :key="position">
-                    <MarkdownRenderer v-if="segment.type === 'text'" :content="segment.text" :streaming="streaming" />
+                    <MarkdownRenderer v-if="segment.type === 'text'" :content="segment.text" :streaming="streaming" :citations="message.citations" />
                     <ChatBubblePart v-else v-bind="segment.placed" />
                   </template>
                 </template>

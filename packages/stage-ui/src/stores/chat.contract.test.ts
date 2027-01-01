@@ -25,7 +25,6 @@ import { computed, createApp, nextTick, reactive, ref, toRaw } from 'vue'
 import { configureTraceTransport } from '../composables/use-trace'
 import { memoryRepo } from '../database/repos/memory.repo'
 import { recipesRepo } from '../database/repos/recipes.repo'
-import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
 import { getAnalytics } from '../libs/product-signals'
 import {
   AIRI_CHAT_APP_SURFACE_HEADER,
@@ -40,7 +39,6 @@ import { useChatStore } from './chat'
 import { CHAT_FORMAT_RULES } from './chat/prompt-recipe'
 import { characterMembersOfMeta } from './chat/session-members'
 import { useContextObservabilityStore } from './devtools/context-observability'
-import { useFeatureFlagsStore } from './feature-flags'
 import { useMemoryStore } from './memory'
 import { useConsciousnessSettingsStore } from './modules/consciousness-settings'
 import { useStickersStore } from './modules/stickers'
@@ -137,7 +135,7 @@ vi.mock('../database/repos/memory.repo')
 vi.mock('../database/repos/recipes.repo')
 
 vi.mock('../database/repos/stickers.repo', () => ({
-  stickersRepo: { read: async () => ({ records: [], images: [] }) },
+  stickersRepo: { read: async () => ({ records: [], images: [] }), readEntries: async () => [] },
 }))
 
 vi.mock('./modules/vision', () => ({
@@ -471,10 +469,6 @@ describe('chat store contract', () => {
   })
 
   it('starts an existing background Compact only after the foreground tool receipt and history settle', async () => {
-    const flags = useFeatureFlagsStore()
-    flags.setVariant(CONVERSATION_COMPACT_FLAG.key, 'background')
-    flags.setPreference(CONVERSATION_COMPACT_FLAG.key, true)
-
     const history = nativeCompactFixture()
     const original = structuredClone(history)
     const receiptPending = Promise.withResolvers<void>()
@@ -538,48 +532,12 @@ describe('chat store contract', () => {
       settleReceipt.resolve()
       settleHistoryWrite.resolve()
       await first
-      flags.setPreference(CONVERSATION_COMPACT_FLAG.key, undefined)
     }
 
     expect(history).toEqual(original)
   })
 
-  it.each(['off', 'synchronous'] as const)('keeps native Compact %s with a regular ingest', async (mode) => {
-    const flags = useFeatureFlagsStore()
-    expect(flags.isEnabled(CONVERSATION_COMPACT_FLAG.key)).toBe(false)
-    if (mode === 'synchronous')
-      flags.setPreference(CONVERSATION_COMPACT_FLAG.key, true)
-    let summaries = 0
-    llmStreamMock.mockImplementation(async (model: string, provider: GenerationProvider, _context: Conversation, options: LlmStreamOptions) => {
-      if (options.taskTools) {
-        summaries++
-        await options.onStreamEvent?.({ type: 'text-delta', text: 'synchronous fixture summary' })
-        return
-      }
-      const projection = await options.prepareConversation!(nativeCompactFixture(), {
-        model,
-        request: provider.generation(model),
-        scope: 'native-mode',
-        measureContextBytes: value => new TextEncoder().encode(JSON.stringify(value)).byteLength,
-      })
-      expect(summaries).toBe(mode === 'off' ? 0 : 1)
-      expect(JSON.stringify(projection).includes('synchronous fixture summary')).toBe(mode === 'synchronous')
-      await options.onStreamEvent?.({ type: 'finish' })
-    })
-
-    try {
-      await useChatStore().ingest('Regular chat without a task flag.', { model: 'gpt-test', chatProvider: provider })
-      expect(llmStreamMock).toHaveBeenCalledTimes(mode === 'off' ? 1 : 2)
-    }
-    finally {
-      flags.setPreference(CONVERSATION_COMPACT_FLAG.key, undefined)
-    }
-  })
-
   it('does not dispatch a cancelled summary or release another while the actual aborted stream is still open', async () => {
-    const flags = useFeatureFlagsStore()
-    flags.setVariant(CONVERSATION_COMPACT_FLAG.key, 'background')
-    flags.setPreference(CONVERSATION_COMPACT_FLAG.key, true)
     const firstProjected = Promise.withResolvers<void>()
     const releaseActualStream = Promise.withResolvers<void>()
     const summaryPrompts: string[] = []
@@ -621,14 +579,10 @@ describe('chat store contract', () => {
     finally {
       releaseActualStream.resolve()
       await sendA
-      flags.setPreference(CONVERSATION_COMPACT_FLAG.key, undefined)
     }
   })
 
   it('frees a cancelled preparing send without waiting for its blocked session read', async () => {
-    const flags = useFeatureFlagsStore()
-    flags.setVariant(CONVERSATION_COMPACT_FLAG.key, 'background')
-    flags.setPreference(CONVERSATION_COMPACT_FLAG.key, true)
     const readStarted = Promise.withResolvers<void>()
     const finishRead = Promise.withResolvers<boolean>()
     let foregrounds = 0
@@ -670,7 +624,6 @@ describe('chat store contract', () => {
     finally {
       finishRead.resolve(true)
       await second
-      flags.setPreference(CONVERSATION_COMPACT_FLAG.key, undefined)
     }
   })
 
@@ -684,7 +637,6 @@ describe('chat store contract', () => {
     })
 
     stickers.enabled = false
-    stickers.frequency = 100
     try {
       const first = chat.ingest('Send while stickers are disabled.', { model: 'gpt-test', chatProvider: provider })
       stickers.enabled = true

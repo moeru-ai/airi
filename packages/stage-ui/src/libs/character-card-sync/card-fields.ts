@@ -1,45 +1,8 @@
 import type { AiriCard } from '../../types/airiCard'
 import type { DocumentFields } from '../document-sync'
 
+import { joinCardFields, splitCardFields } from '@proj-airi/server-sdk-shared/v2'
 import { isEqual } from 'es-toolkit'
-
-/**
- * The containers that are split into their members. All other values are one
- * part each, so the settings of one module always change together.
- */
-const SPLIT_CONTAINERS = [
-  [],
-  ['extensions'],
-  ['extensions', 'airi'],
-  ['extensions', 'airi', 'modules'],
-]
-
-function isSplitContainer(path: string[]) {
-  return SPLIT_CONTAINERS.some(container => container.length === path.length && container.every((segment, index) => segment === path[index]))
-}
-
-function toPointer(path: string[]) {
-  return path.map(segment => `/${segment.replaceAll('~', '~0').replaceAll('/', '~1')}`).join('')
-}
-
-function fromPointer(key: string) {
-  return key.slice(1).split('/').map(segment => segment.replaceAll('~1', '/').replaceAll('~0', '~'))
-}
-
-/**
- * A key is valid when it names a member of a split container that is not
- * itself split. Keys come from other devices, so this is a trust boundary.
- */
-function isFieldPath(path: string[]) {
-  // `__proto__` as an assigned key replaces the prototype of the target object.
-  return !path.includes('__proto__')
-    && isSplitContainer(path.slice(0, -1))
-    && !isSplitContainer(path)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /**
  * Splits a card into the parts that devices synchronize separately. Each key
@@ -59,23 +22,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * // => { '/name': 'Luna', '/extensions/airi/modules/speech': { provider: 'a' }, '/extensions/airi/agents': {} }
  */
 export function splitCard(card: AiriCard, builtIns: AiriCard[] = []): DocumentFields {
-  const fields: DocumentFields = {}
-
-  function collect(container: Record<string, unknown>, path: string[]) {
-    for (const [name, value] of Object.entries(container)) {
-      const memberPath = [...path, name]
-      if (value === undefined || value === null)
-        continue
-      if (isSplitContainer(memberPath) && isRecord(value))
-        collect(value, memberPath)
-      else if (isFieldPath(memberPath))
-        fields[toPointer(memberPath)] = value
-    }
-  }
-
-  // The JSON round trip removes `undefined` members. The server stores JSON,
-  // so a value with such a member never equals the value that comes back.
-  collect(JSON.parse(JSON.stringify(card)), [])
+  const fields: DocumentFields = splitCardFields(card)
 
   // A part that equals a built-in card is not an edit by the user. Each
   // device creates the built-in card in its own language, so such a part
@@ -94,27 +41,5 @@ export function splitCard(card: AiriCard, builtIns: AiriCard[] = []): DocumentFi
  * The result is not validated. The caller must normalize it before use.
  */
 export function joinCard(fields: DocumentFields, builtIn?: AiriCard): Record<string, unknown> {
-  const card: Record<string, unknown> = {}
-
-  for (const [key, value] of Object.entries({ ...(builtIn && splitCard(builtIn)), ...fields })) {
-    const path = fromPointer(key)
-    if (!key.startsWith('/') || !isFieldPath(path))
-      continue
-
-    let container = card
-    for (const segment of path.slice(0, -1)) {
-      const next = container[segment]
-      if (isRecord(next)) {
-        container = next
-      }
-      else {
-        const created: Record<string, unknown> = {}
-        container[segment] = created
-        container = created
-      }
-    }
-    container[path.at(-1)!] = value
-  }
-
-  return card
+  return joinCardFields({ ...(builtIn && splitCard(builtIn)), ...fields })
 }
