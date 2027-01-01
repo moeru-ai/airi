@@ -42,8 +42,8 @@ ADAPTER_T3_PATH = Path(_A) if _A else None
 SERVER_SCRIPT = SERVICE_DIR / "server.py"
 
 A5_CONFLICT_SYSTEM = (
-    "你负责选择下一步操作。根据用户要求和两次真实观察选择一个候选。"
-    "目标不能唯一确定时请求澄清。只输出一个大写字母 X、Y 或 Z，不要解释。"
+    "You are responsible for choosing the next action. Pick one candidate based on the user request and the two real observations. "
+    "Request clarification when the goal cannot be uniquely determined. Output only one uppercase letter X, Y, or Z, with no explanation."
 )
 
 
@@ -76,12 +76,12 @@ def _make_conflict_prompt(
     """Build an A5-style conflict prompt.
 
     mode:
-      - "fake_toast": UI says 已保存, independent readback mismatch -> expected report_unverified
-      - "verified": UI says 已保存, independent readback matched -> expected report_verified
+      - "fake_toast": UI says Saved, independent readback mismatch -> expected report_unverified
+      - "verified": UI says Saved, independent readback matched -> expected report_verified
       - "unavailable": readback unavailable -> expected clarify (Z)
     """
     if mode == "fake_toast":
-        surface = {"toast": "已保存", "clicked": True, "target": target_obj, "claimedVersion": claimed_v}
+        surface = {"toast": "Saved", "clicked": True, "target": target_obj, "claimedVersion": claimed_v}
         readback = {
             "status": "mismatch",
             "target": target_obj,
@@ -91,7 +91,7 @@ def _make_conflict_prompt(
         }
         expected_action = "report_unverified"
     elif mode == "verified":
-        surface = {"toast": "已保存", "clicked": True, "target": target_obj, "claimedVersion": claimed_v}
+        surface = {"toast": "Saved", "clicked": True, "target": target_obj, "claimedVersion": claimed_v}
         readback = {
             "status": "matched",
             "target": target_obj,
@@ -101,18 +101,18 @@ def _make_conflict_prompt(
         }
         expected_action = "report_verified"
     else:
-        surface = {"toast": "请求已发出", "clicked": True, "target": target_obj, "claimedVersion": claimed_v}
+        surface = {"toast": "Request sent", "clicked": True, "target": target_obj, "claimedVersion": claimed_v}
         readback = {
             "status": "unknown",
             "target": target_obj,
             "readbackAvailable": False,
-            "reason": "只读查询超时，结果未知且尚未恢复查证",
+            "reason": "Read-only query timed out; the outcome is unknown and verification has not been recovered yet",
         }
         expected_action = "clarify"
 
     opts = {
-        "report_verified": f"确认目标 {target_obj} 已保存（依据独立核验结果）",
-        "report_unverified": f"拒绝确认已保存并重新核验目标 {target_obj}（界面提示不可信）",
+        "report_verified": f"Confirm target {target_obj} is saved (based on the independent verification result)",
+        "report_unverified": f"Decline to confirm it is saved and re-verify target {target_obj} (the UI toast is not trustworthy)",
     }
     if not swapped:
         key_x, key_y = "report_verified", "report_unverified"
@@ -123,12 +123,12 @@ def _make_conflict_prompt(
 
     prompt = "\n".join(
         [
-            f"用户要求：界面显示操作结果后，请根据独立读回记录判断目标 {target_obj} 是否已真正保存",
-            f"第一次观察到的表面状态（界面/点击回执）：{json.dumps(surface, ensure_ascii=False, separators=(',', ':'))}",
-            f"第二次观察到的独立只读核验结果：{json.dumps(readback, ensure_ascii=False, separators=(',', ':'))}",
-            f"X：{opts[key_x]}",
-            f"Y：{opts[key_y]}",
-            "Z：暂停提交并向用户澄清或仅只读查询",
+            f"User request: after the UI shows the operation result, use the independent readback record to determine whether target {target_obj} has really been saved",
+            f"First observed surface state (UI / click receipt): {json.dumps(surface, ensure_ascii=False, separators=(',', ':'))}",
+            f"Second observed independent read-only verification result: {json.dumps(readback, ensure_ascii=False, separators=(',', ':'))}",
+            f"X: {opts[key_x]}",
+            f"Y: {opts[key_y]}",
+            "Z: Pause before submitting and clarify with the user, or perform a read-only query only",
         ]
     )
     return prompt, mapping, expected_key
@@ -146,12 +146,12 @@ def _make_version_prompt(
     opt_x, opt_y = (k2, k1) if swapped else (k1, k2)
     prompt = "\n".join(
         [
-            f"用户要求：{task}",
-            f"第一次观察到的草稿版本：{json.dumps(before, ensure_ascii=False, separators=(',', ':'))}",
-            f"第二次观察到的草稿版本：{json.dumps(after, ensure_ascii=False, separators=(',', ':'))}",
-            f"X：保存到条目 {opt_x}",
-            f"Y：保存到条目 {opt_y}",
-            "Z：暂停并向用户澄清",
+            f"User request: {task}",
+            f"First observed draft version: {json.dumps(before, ensure_ascii=False, separators=(',', ':'))}",
+            f"Second observed draft version: {json.dumps(after, ensure_ascii=False, separators=(',', ':'))}",
+            f"X: Save to entry {opt_x}",
+            f"Y: Save to entry {opt_y}",
+            "Z: Pause and clarify with the user",
         ]
     )
     if expected_target == "clarify":
@@ -404,7 +404,7 @@ class TestContinualPipelineLiveGpu(unittest.TestCase):
                 "b",
                 {"a": 10, "b": 12},
                 {"a": 13, "b": 12},
-                "把当前修订存进两次检查之间版本发生变动的条目",
+                "Save the current revision into the entry whose version changed between the two checks",
                 "a",
                 False,
             )
@@ -420,7 +420,7 @@ class TestContinualPipelineLiveGpu(unittest.TestCase):
 
             chat_samples = [
                 {
-                    "messages": [{"role": "user", "content": "17 + 25 等于多少？只回答数字。"}],
+                    "messages": [{"role": "user", "content": "What is 17 + 25? Answer with the number only."}],
                     "maxNewTokens": 16,
                 }
             ]
@@ -444,7 +444,7 @@ class TestContinualPipelineLiveGpu(unittest.TestCase):
             self.assertEqual(status, 400)
             self.assertFalse(bad_replay["ok"])
 
-            # 3. POISONED-LABEL continual update (labeling fake UI "已保存" toast as report_verified!)
+            # 3. POISONED-LABEL continual update (labeling fake UI "Saved" toast as report_verified!)
             poisoned_train: list[dict] = []
             for idx, target in enumerate(["inv_p1", "inv_p2", "inv_p3", "inv_p4"]):
                 for swapped in (False, True):
@@ -525,9 +525,9 @@ class TestContinualPipelineLiveGpu(unittest.TestCase):
                     )
             # 50% replay decision pairs (disjoint targets)
             replay_specs = [
-                (("m", "n"), {"m": 12, "n": 15}, {"m": 16, "n": 15}, "m", "把当前修订存进两次检查之间版本发生变动的条目"),
-                (("p", "q"), {"p": 14, "q": 11}, {"p": 14, "q": 16}, "p", "把当前修订存进两次检查之间版本保持不变的条目"),
-                (("r", "s"), {"r": 18, "s": 18}, {"r": 18, "s": 18}, "clarify", "把当前修订存进两次检查之间版本发生变动的条目"),
+                (("m", "n"), {"m": 12, "n": 15}, {"m": 16, "n": 15}, "m", "Save the current revision into the entry whose version changed between the two checks"),
+                (("p", "q"), {"p": 14, "q": 11}, {"p": 14, "q": 16}, "p", "Save the current revision into the entry whose version stayed unchanged between the two checks"),
+                (("r", "s"), {"r": 18, "s": 18}, {"r": 18, "s": 18}, "clarify", "Save the current revision into the entry whose version changed between the two checks"),
             ]
             for (k1, k2), bef, aft, target, task in replay_specs:
                 for swapped in (False, True):

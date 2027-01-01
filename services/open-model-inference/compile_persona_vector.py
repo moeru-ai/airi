@@ -288,7 +288,7 @@ def collect_pair_vectors(
     for idx, item in enumerate(pairs):
         if mode == "persona":
             context = item.get("context") or item.get("prompt") or ""
-            user_text = f"[情境] {context}\n请用自然的方式回复用户。"
+            user_text = f"[Scenario] {context}\nReply to the user in a natural way."
         elif mode == "fact":
             user_text = item.get("prompt") or item.get("context") or ""
         else:

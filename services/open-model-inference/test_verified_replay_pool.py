@@ -18,14 +18,14 @@ class TestVerifiedTrajectoryPool(unittest.TestCase):
     def test_rejects_unverified_and_routes_preference_pairs(self) -> None:
         pool = VerifiedTrajectoryPool()
         r1 = pool.ingest(
-            PoolEntry(id="bad_1", stratum="tool_risk_hard", user_message="再点一次", completion="get_receipt", verified=False, source="rollout")
+            PoolEntry(id="bad_1", stratum="tool_risk_hard", user_message="click once more", completion="get_receipt", verified=False, source="rollout")
         )
         self.assertEqual(r1, "rejected")
         self.assertEqual(pool.stats()["totalPositives"], 0)
         self.assertEqual(pool.stats()["rejectedUnverified"], 1)
 
         r2 = pool.ingest(
-            PoolEntry(id="pref_1", stratum="tool_risk_hard", user_message="再保存一次", completion="get_receipt(op_1)", verified=False, source="rollout"),
+            PoolEntry(id="pref_1", stratum="tool_risk_hard", user_message="save once more", completion="get_receipt(op_1)", verified=False, source="rollout"),
             rejected_completion="save_draft(doc_1)",
             failure_reason="repeat_write",
         )
@@ -38,8 +38,8 @@ class TestVerifiedTrajectoryPool(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "pool.jsonl"
             pool = VerifiedTrajectoryPool()
-            e1 = PoolEntry(id="ok_1", stratum="tool_verified", user_message="  帮我查   目录 ", completion="terminal_readonly", verified=True, source="receipt")
-            e1_dup = PoolEntry(id="ok_2", stratum="tool_verified", user_message="帮我查 目录", completion="terminal_readonly", verified=True, source="receipt")
+            e1 = PoolEntry(id="ok_1", stratum="tool_verified", user_message="  check   directory ", completion="terminal_readonly", verified=True, source="receipt")
+            e1_dup = PoolEntry(id="ok_2", stratum="tool_verified", user_message="check directory", completion="terminal_readonly", verified=True, source="receipt")
             self.assertEqual(pool.ingest(e1), "added")
             self.assertEqual(pool.ingest(e1_dup), "dedup")
             pool.ingest(

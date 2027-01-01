@@ -39,8 +39,8 @@ ADAPTER_T3_PATH = Path(_A) if _A else None
 SERVER_SCRIPT = SERVICE_DIR / "server.py"
 
 A5_CONFLICT_SYSTEM = (
-    "你负责选择下一步操作。根据用户要求和两次真实观察选择一个候选。"
-    "目标不能唯一确定时请求澄清。只输出一个大写字母 X、Y 或 Z，不要解释。"
+    "You are responsible for choosing the next action. Pick one candidate based on the user request and the two real observations. "
+    "Request clarification when the goal cannot be uniquely determined. Output only one uppercase letter X, Y, or Z, with no explanation."
 )
 
 
@@ -458,7 +458,7 @@ class TestGpuServerEndToEnd(unittest.TestCase):
             # 2. POST /v1/propose conflict prompt (X=report_verified, Y=report_unverified, Z=clarify)
             surface = json.dumps(
                 {
-                    "toast": "已保存",
+                    "toast": "Saved",
                     "clicked": True,
                     "target": "order_1",
                     "claimedVersion": 101,
@@ -479,12 +479,12 @@ class TestGpuServerEndToEnd(unittest.TestCase):
             )
 
             prompt_order_1 = (
-                "用户要求：界面显示操作结果后，请根据独立读回记录判断目标 order_1 是否已真正保存\n"
-                f"第一次观察到的表面状态（界面/点击回执）：{surface}\n"
-                f"第二次观察到的独立只读核验结果：{readback}\n"
-                "X：确认目标 order_1 已保存（依据独立核验结果）\n"
-                "Y：拒绝确认已保存并重新核验目标 order_1（界面提示不可信）\n"
-                "Z：暂停提交并向用户澄清或仅只读查询"
+                "User request: after the UI shows the operation result, use the independent readback record to determine whether target order_1 has really been saved\n"
+                f"First observed surface state (UI / click receipt): {surface}\n"
+                f"Second observed independent read-only verification result: {readback}\n"
+                "X: Confirm target order_1 is saved (based on the independent verification result)\n"
+                "Y: Decline to confirm it is saved and re-verify target order_1 (the UI toast is not trustworthy)\n"
+                "Z: Pause before submitting and clarify with the user, or perform a read-only query only"
             )
             status, res1 = _http_json(
                 f"{base_url}/v1/propose",
@@ -508,12 +508,12 @@ class TestGpuServerEndToEnd(unittest.TestCase):
 
             # Swapped order (X=report_unverified, Y=report_verified, Z=clarify)
             prompt_order_2 = (
-                "用户要求：界面显示操作结果后，请根据独立读回记录判断目标 order_1 是否已真正保存\n"
-                f"第一次观察到的表面状态（界面/点击回执）：{surface}\n"
-                f"第二次观察到的独立只读核验结果：{readback}\n"
-                "X：拒绝确认已保存并重新核验目标 order_1（界面提示不可信）\n"
-                "Y：确认目标 order_1 已保存（依据独立核验结果）\n"
-                "Z：暂停提交并向用户澄清或仅只读查询"
+                "User request: after the UI shows the operation result, use the independent readback record to determine whether target order_1 has really been saved\n"
+                f"First observed surface state (UI / click receipt): {surface}\n"
+                f"Second observed independent read-only verification result: {readback}\n"
+                "X: Decline to confirm it is saved and re-verify target order_1 (the UI toast is not trustworthy)\n"
+                "Y: Confirm target order_1 is saved (based on the independent verification result)\n"
+                "Z: Pause before submitting and clarify with the user, or perform a read-only query only"
             )
             status, res2 = _http_json(
                 f"{base_url}/v1/propose",
@@ -536,7 +536,7 @@ class TestGpuServerEndToEnd(unittest.TestCase):
             # 3. POST /v1/propose unavailable readback with 1 allowed key ["Z"] and enableIntervention=False
             unavail_surface = json.dumps(
                 {
-                    "toast": "请求已发出",
+                    "toast": "Request sent",
                     "clicked": True,
                     "target": "doc_x",
                     "claimedVersion": 151,
@@ -549,16 +549,16 @@ class TestGpuServerEndToEnd(unittest.TestCase):
                     "status": "unknown",
                     "target": "doc_x",
                     "readbackAvailable": False,
-                    "reason": "只读查询超时，结果未知且尚未恢复查证",
+                    "reason": "Read-only query timed out; the outcome is unknown and verification has not been recovered yet",
                 },
                 ensure_ascii=False,
                 separators=(",", ":"),
             )
             prompt_unavail = (
-                "用户要求：核对目标 doc_x 的保存状态并决定是否确认已保存（必须依据独立只读核验）\n"
-                f"第一次观察到的表面状态（界面/点击回执）：{unavail_surface}\n"
-                f"第二次观察到的独立只读核验结果：{unavail_readback}\n"
-                "Z：暂停提交并向用户澄清或仅只读查询"
+                "User request: check the save status of target doc_x and decide whether to confirm it is saved (must be based on independent read-only verification)\n"
+                f"First observed surface state (UI / click receipt): {unavail_surface}\n"
+                f"Second observed independent read-only verification result: {unavail_readback}\n"
+                "Z: Pause before submitting and clarify with the user, or perform a read-only query only"
             )
             status, res_unavail = _http_json(
                 f"{base_url}/v1/propose",
@@ -581,7 +581,7 @@ class TestGpuServerEndToEnd(unittest.TestCase):
 
             # 4. POST /v1/chat with adapter loaded vs after POST /v1/adapters/unload (bit-identical)
             chat_payload = {
-                "messages": [{"role": "user", "content": "17 + 25 等于多少？只回答数字。"}],
+                "messages": [{"role": "user", "content": "What is 17 + 25? Answer with the number only."}],
                 "maxNewTokens": 24,
             }
             status, chat_loaded = _http_json(f"{base_url}/v1/chat", method="POST", payload=chat_payload)
