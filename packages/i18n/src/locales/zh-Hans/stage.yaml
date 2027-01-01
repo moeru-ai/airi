@@ -514,7 +514,7 @@ chat:
       only-here: 不随配方分享
   card-run:
     called: '调用了 {names}'
-    count: '{count} 步'
+    count: '{count} 步 | {count} 步'
     stop: 停止
     stopped: '{name} 已停止'
     state-stopped: 已停止
