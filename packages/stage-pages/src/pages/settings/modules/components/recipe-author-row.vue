@@ -55,7 +55,7 @@ const facts = computed(() => [
   <button
     type="button"
     :class="[
-      'w-full flex items-center gap-3', 'rounded-xl px-3 py-2.5', 'text-left',
+      'min-h-14 w-full flex items-center gap-3', 'rounded-xl px-3 py-2.5', 'text-left',
       'bg-neutral-100 dark:bg-neutral-800',
       'transition-colors duration-150', 'hover:bg-neutral-200/80 dark:hover:bg-neutral-700/80',
       'outline-none focus-visible:outline-2 focus-visible:outline-primary-400',

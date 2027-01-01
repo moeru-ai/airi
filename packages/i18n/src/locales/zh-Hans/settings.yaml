@@ -1534,6 +1534,7 @@ pages:
           license: 许可证
           license_hint: 决定他人可以怎样使用这份配方。
           license_open: 查看许可证全文
+          license_id: 许可证编号
           license_change: 更换许可证
           license_change_note: 签名后成为版本 {next}，版本 {version} 沿用原许可证。
           licenses:

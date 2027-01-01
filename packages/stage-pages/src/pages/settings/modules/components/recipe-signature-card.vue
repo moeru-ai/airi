@@ -6,7 +6,7 @@ import type { Recipe } from '@proj-airi/stage-ui/stores/recipes'
 import { cardWatermarkClasses } from '@proj-airi/stage-ui/libs/cards/classes'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useRecipeSignaturesStore } from '@proj-airi/stage-ui/stores/recipe-signatures'
-import { Alert, Avatar, Button, CopyableLabel, Input, SelectTab, TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING, TransitionVertical } from '@proj-airi/ui'
+import { Alert, Avatar, Button, CopyableLabel, Input, SelectTab, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import { getYear, intlFormat } from 'date-fns'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
@@ -14,6 +14,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
 import { useRecipeAuthors } from '../../../../composables/use-recipe-authors'
+import { EDGE_MOTION, moveBottomEdge, useSweep } from '../../../../composables/use-sweep'
 import { useRecipeStandings } from './recipe-standings'
 
 /**
@@ -65,6 +66,9 @@ const signable = computed(() => props.recipe.approved && !props.block && ['unsig
 const drafting = computed(() => signedIn.value && !props.block && (signable.value || (relicensing.value && own.value)))
 const nextVersion = computed(() => own.value && release.value ? release.value.version + 1 : 1)
 
+/** The owner can give the signed recipe another license. */
+const changeable = computed(() => signedIn.value && !props.block && own.value && props.view.standing === 'valid' && !drafting.value)
+
 /** The recipes that a new signature names as its sources, the direct one first. */
 const sources = computed<NonNullable<Release['sources']>>(() => {
   if (!release.value)
@@ -86,17 +90,18 @@ const year = computed(() => (own.value ? release.value?.copyright?.year : undefi
 const sameTerms = computed(() => props.view.standing === 'valid' && license.value === release.value?.license && (holds.value ? holder.value.trim() : undefined) === release.value?.copyright?.holder)
 const ready = computed(() => license.value !== '' && (!holds.value || holder.value.trim() !== '') && !sameTerms.value && !props.dirty)
 
+/** The owner takes the change of the license back, so the edge goes back too. */
+let back = false
 const signing = ref(false)
 const failure = ref<SignFailure>()
 watch([license, holder], () => failure.value = undefined)
 async function submit() {
+  back = false
   signing.value = true
-  failure.value = undefined
   const result = await signatures.sign(props.recipe, { license: license.value, copyrightHolder: holds.value ? holder.value.trim() : undefined })
-  if (result.state === 'signed')
-    return
-  signing.value = false
-  failure.value = result
+  failure.value = result.state === 'signed' ? undefined : result
+  if (result.state !== 'signed')
+    signing.value = false
 }
 // The button waits until the page shows the new signature, so it never offers the same signature again in between.
 watch(() => props.view, (next, before) => {
@@ -107,6 +112,7 @@ watch(() => props.view, (next, before) => {
   resetTerms()
 })
 function cancel() {
+  back = true
   relicensing.value = false
   failure.value = undefined
   resetTerms()
@@ -168,10 +174,9 @@ const verdict = computed<{ tone: Tone, title: string, text: string, note?: strin
 const asksSignIn = computed(() => !signedIn.value && !props.block && (props.view.standing === 'unchecked' || signable.value))
 
 /** Who signs under the verdict: the owner while a signature is in preparation, otherwise the author of the signature. */
-const signer = computed(() => {
-  const ownId = [...signatures.authors.values()].find(author => author.own)?.id
+const signer = computed<{ id?: string, name: string, src?: string | null, seed?: string, edition: string } | undefined>(() => {
   if (drafting.value)
-    return { id: ownId, name: auth.user?.name ?? '', ...avatarOf(undefined), edition: versionOf(nextVersion.value) }
+    return { name: auth.user?.name ?? '', ...avatarOf(undefined), edition: versionOf(nextVersion.value) }
   if (!release.value)
     return undefined
   const { author, version, issuedAt } = release.value
@@ -188,14 +193,18 @@ const terms = computed(() => {
 const details = computed(() => {
   if (!release.value || drafting.value)
     return []
-  const { recipeId, author, content, issuer } = release.value
+  const { recipeId, author, content, issuer, license: spdx } = release.value
   return [
+    { label: t('settings.pages.modules.memory-long-term.recipes.signature.license_id'), value: spdx, href: LICENSE_URLS[spdx] },
     { label: t('settings.pages.modules.memory-long-term.recipes.signature.recipe_id'), value: recipeId },
     { label: t('settings.pages.modules.memory-long-term.recipes.signature.author_id'), value: author.id },
     { label: t('settings.pages.modules.memory-long-term.recipes.signature.content_hash'), value: content, text: `${content.slice(0, 17)}…${content.slice(-8)}` },
     { label: t('settings.pages.modules.memory-long-term.recipes.signature.server'), value: hostOf(issuer) },
   ]
 })
+
+/** The details stay while the edge crosses them. */
+const shownDetails = computed<typeof details.value>(before => details.value.length ? details.value : before ?? details.value)
 
 function sourceLine(source: Release | NonNullable<Release['sources']>[number]) {
   return [nameOf(source.author), licenseOf(source.license)?.label ?? source.license, source.copyright && `© ${source.copyright.year} ${source.copyright.holder}`].filter(Boolean).join(' · ')
@@ -204,83 +213,103 @@ function sourceLine(source: Release | NonNullable<Release['sources']>[number]) {
 /** The first pick of a license puts the thumb on it at once. Later picks slide it. */
 const picked = ref(license.value !== '')
 watch(license, () => requestAnimationFrame(() => picked.value = license.value !== ''))
+/** The hint before the first pick, and then the description of each option. */
+const descriptions = computed(() => [t('settings.pages.modules.memory-long-term.recipes.signature.license_hint'), ...licenses.value.map(option => option.description)])
+const described = computed(() => licenses.value.findIndex(option => option.value === terms.value?.license) + 1)
 
-// The name of the picked license slides between its option and the start of the row. While it slides, only this copy
-// shows, and the option hides its own.
+const card = useTemplateRef<HTMLElement>('card')
+const head = useTemplateRef<HTMLElement>('head')
+const foot = useTemplateRef<HTMLElement>('foot')
 const licenseRow = useTemplateRef<HTMLElement>('licenseRow')
 const licenseName = useTemplateRef<HTMLElement>('licenseName')
-const actionButton = useTemplateRef<HTMLElement>('actionButton')
-const sliding = ref(false)
-const edgeMotion = { duration: TRANSITION_VERTICAL_DURATION, easing: TRANSITION_VERTICAL_EASING }
 
+const sweep = useSweep(() => card.value, () => back)
+
+// The new description replaces the old one in its place. Its edge goes the way of the thumb of `SelectTab`, in the time of
+// that thumb.
+const descriptionBox = useTemplateRef<HTMLElement>('descriptionBox')
+let thumbGoesBack = false
+watch(described, (now, before) => thumbGoesBack = now < before, { flush: 'sync' })
+const descriptionSweep = useSweep(() => descriptionBox.value, () => thumbGoesBack, { duration: 200, easing: 'ease' })
+
+/** The head shows another verdict or another signer. */
+const headKey = computed(() => [verdict.value.tone, verdict.value.title, verdict.value.text, verdict.value.note, signer.value?.edition, drafting.value].join('\n'))
+/** What the foot holds: the buttons of a signature in preparation, the details of a signature, or nothing. */
+const footKey = computed(() => drafting.value ? 'actions' : details.value.length ? 'details' : '')
+const layerOf = (box: HTMLElement | null) => box?.querySelector<HTMLElement>(':scope > [data-layer]:not([data-leaving])')
+
+watch(headKey, () => {
+  if (!sweep.still())
+    void moveBottomEdge(head.value, () => layerOf(head.value))
+}, { flush: 'pre' })
+watch(footKey, () => {
+  if (!sweep.still())
+    void moveBottomEdge(foot.value, () => layerOf(foot.value))
+}, { flush: 'pre' })
+
+function leaveLayer(element: Element, done: () => void) {
+  element.setAttribute('data-leaving', '')
+  sweep.leave(element, done)
+}
+
+// The name of the license is in both states: in its option, and at the start of the row. One copy slides between the two
+// places, and takes the size and the color of the text there on its way. The option hides its own text until then.
+const sliding = ref(false)
 watch(drafting, async (now) => {
-  if (reducedMotion.value === 'reduce')
-    return
-  void widenAction()
   const row = licenseRow.value
-  if (!row || !license.value)
+  const index = licenses.value.findIndex(option => option.value === (release.value?.license ?? license.value))
+  if (sweep.still() || !row || index < 0)
     return
-  const optionStart = () => {
-    const option = row.querySelector('[data-state=checked] span:last-child')
-    return option ? option.getBoundingClientRect().left - row.getBoundingClientRect().left : 0
+  const optionText = () => row.querySelectorAll('[role=radio]')[index]?.querySelector<HTMLElement>('span:last-child')
+  const lookOf = (text: HTMLElement) => {
+    const { left, top, height } = text.getBoundingClientRect()
+    const { color, fontSize } = getComputedStyle(text)
+    return { left, middle: top + height / 2, size: Number.parseFloat(fontSize), color }
   }
-  const from = now ? 0 : optionStart()
+  // The options that leave do not follow the update, so their text is read and hidden before it.
+  let text = now ? undefined : optionText()
+  let there = text && lookOf(text)
   sliding.value = true
   await nextTick()
-  const to = now ? optionStart() : 0
-  // A cancelled animation ends the slide too.
-  await licenseName.value?.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }], edgeMotion).finished.catch(() => {})
+  const name = licenseName.value
+  if (now) {
+    text = optionText()
+    there = text && lookOf(text)
+  }
+  if (name && text && there) {
+    text.style.opacity = '0'
+    const here = lookOf(name)
+    const atRest: Keyframe = { transform: 'none', color: here.color }
+    const onOption: Keyframe = { transform: `translate(${there.left - here.left}px, ${there.middle - here.middle}px) scale(${there.size / here.size})`, color: there.color }
+    // A cancelled animation ends the slide too.
+    await name.animate(now ? [atRest, onOption] : [onOption, atRest], EDGE_MOTION).finished.catch(() => {})
+    text.style.opacity = ''
+  }
   sliding.value = false
 }, { flush: 'pre' })
 
-/** The action button moves its left edge when its label changes. Its right edge stays. */
-async function widenAction() {
-  const element = actionButton.value
-  if (!element)
-    return
-  const from = element.offsetWidth
+async function relicense() {
+  back = false
+  relicensing.value = true
   await nextTick()
-  if (element.offsetWidth === from)
-    return
-  element.style.overflow = 'hidden'
-  await element.animate([{ width: `${from}px` }, { width: `${element.offsetWidth}px` }], edgeMotion).finished.catch(() => {})
-  element.style.overflow = ''
+  licenseRow.value?.querySelector<HTMLElement>('[role=radio][data-state=checked]')?.focus({ preventScroll: true })
 }
 
-const FADE = {
-  enterActiveClass: 'transition-opacity duration-150 ease-linear motion-reduce:transition-none',
-  enterFromClass: 'opacity-0',
-  leaveActiveClass: 'transition-opacity duration-150 ease-linear motion-reduce:transition-none',
-  leaveToClass: 'opacity-0',
-}
-/** The new color covers the old one, which leaves only after the new one is opaque. */
-const TINT = {
-  enterActiveClass: 'transition-opacity duration-250 ease-linear motion-reduce:transition-none',
-  enterFromClass: 'opacity-0',
-  leaveActiveClass: '-z-1 transition-[z-index] duration-250 motion-reduce:transition-none',
-}
-/** Two states of one place lie on each other while one fades into the other. */
+/** Two states of one place lie on each other while the edge crosses them. */
 const STACK = 'grid [&>*]:[grid-area:1/1]'
 const LABEL = 'm-0 text-xs font-normal text-neutral-500 dark:text-neutral-400'
 </script>
 
 <template>
-  <!-- A wide page shows the verdict beside the terms. A narrow one shows them in one column. -->
-  <article :class="['flex flex-wrap', 'overflow-hidden rounded-2xl', 'bg-neutral-100 dark:bg-neutral-800']">
-    <header :class="['relative isolate overflow-hidden', 'flex-[2_1_17rem] p-5', 'flex flex-col justify-between gap-7']">
-      <Transition v-bind="TINT">
-        <div
-          :key="verdict.tone"
-          :class="['pointer-events-none absolute inset-0 overflow-hidden -z-1', 'bg-white bg-gradient-to-br dark:bg-neutral-900', TONE_CLASSES[verdict.tone].fill]"
-          aria-hidden="true"
-        >
-          <span :class="[cardWatermarkClasses, 'text-[148px]!', TONE_CLASSES[verdict.tone].icon]" />
-        </div>
-      </Transition>
+  <article ref="card" :class="['overflow-hidden rounded-2xl', 'bg-neutral-100 dark:bg-neutral-800']">
+    <header ref="head" :class="['overflow-hidden', STACK]">
+      <Transition :css="false" @enter="sweep.enter" @leave="leaveLayer">
+        <div :key="headKey" data-layer :class="['relative isolate overflow-hidden p-5', 'flex flex-col gap-7', 'bg-white dark:bg-neutral-900']">
+          <div :class="['pointer-events-none absolute inset-0 overflow-hidden -z-1', 'bg-gradient-to-br', TONE_CLASSES[verdict.tone].fill]" aria-hidden="true">
+            <span :class="[cardWatermarkClasses, 'text-[148px]!', TONE_CLASSES[verdict.tone].icon]" />
+          </div>
 
-      <div :class="[STACK]" role="status">
-        <Transition v-bind="FADE">
-          <div :key="`${verdict.title}\n${verdict.text}`" :class="['flex flex-col gap-2']">
+          <div :class="['flex flex-col gap-2']" role="status">
             <h2 :class="['m-0', 'text-[32px] font-semibold leading-tight tracking-tight']">
               {{ verdict.title }}
             </h2>
@@ -291,88 +320,92 @@ const LABEL = 'm-0 text-xs font-normal text-neutral-500 dark:text-neutral-400'
               {{ verdict.note }}
             </p>
           </div>
-        </Transition>
-      </div>
 
-      <div v-if="signer || asksSignIn" :class="['min-h-10 flex items-center gap-3']">
-        <template v-if="signer">
-          <Avatar :key="signer.seed" :src="signer.src" :seed="signer.seed" :class="['size-10 shrink-0 rounded-full']" />
-          <div :class="['min-w-0 flex flex-1 flex-col']">
-            <span :class="['flex items-center gap-1.5', 'text-sm font-semibold']">
-              <span :class="['truncate']">{{ signer.name }}</span>
-              <span v-if="signer.id" :class="['shrink-0', 'font-mono text-xs font-normal', 'text-neutral-600 dark:text-neutral-300']">{{ shortId(signer.id) }}</span>
-              <RouterLink
-                v-if="drafting"
-                to="/settings/account"
-                :title="t('settings.pages.modules.memory-long-term.recipes.signature.edit_nickname')"
-                :aria-label="t('settings.pages.modules.memory-long-term.recipes.signature.edit_nickname')"
-                :class="[
-                  'grid size-6 shrink-0 place-items-center rounded-md', 'text-neutral-600 dark:text-neutral-300',
-                  'transition-colors duration-150 hover:bg-black/8 dark:hover:bg-white/12',
-                  'outline-none focus-visible:outline-2 focus-visible:outline-primary-400',
-                ]"
-              >
-                <span :class="['i-mingcute:edit-2-line', 'text-sm']" aria-hidden="true" />
-              </RouterLink>
-            </span>
-            <span :class="['truncate', 'text-xs', 'text-neutral-600 dark:text-neutral-300']">{{ signer.edition }}</span>
+          <div v-if="signer || asksSignIn" :class="['min-h-10 flex items-center gap-3']">
+            <template v-if="signer">
+              <Avatar :src="signer.src" :seed="signer.seed" :class="['size-10 shrink-0 rounded-full']" />
+              <div :class="['min-w-0 flex flex-1 flex-col']">
+                <span :class="['flex items-center gap-1.5', 'text-sm font-semibold']">
+                  <span :class="['truncate']">{{ signer.name }}</span>
+                  <span v-if="signer.id" :class="['shrink-0', 'font-mono text-xs font-normal', 'text-neutral-600 dark:text-neutral-300']">{{ shortId(signer.id) }}</span>
+                  <RouterLink
+                    v-if="drafting"
+                    to="/settings/account"
+                    :title="t('settings.pages.modules.memory-long-term.recipes.signature.edit_nickname')"
+                    :aria-label="t('settings.pages.modules.memory-long-term.recipes.signature.edit_nickname')"
+                    :class="[
+                      '-my-1 grid size-6 shrink-0 place-items-center rounded-md', 'text-neutral-600 dark:text-neutral-300',
+                      'transition-colors duration-150 hover:bg-black/8 dark:hover:bg-white/12',
+                      'outline-none focus-visible:outline-2 focus-visible:outline-primary-400',
+                    ]"
+                  >
+                    <span :class="['i-mingcute:edit-2-line', 'text-sm']" aria-hidden="true" />
+                  </RouterLink>
+                </span>
+                <span :class="['text-xs', 'text-neutral-600 dark:text-neutral-300']">{{ signer.edition }}</span>
+              </div>
+            </template>
+            <Button v-if="asksSignIn" variant="primary" :label="t('settings.pages.modules.memory-long-term.recipes.signature.sign_in')" :class="['shrink-0', signer ? '' : 'ms-auto']" @click="auth.requestLogin()" />
           </div>
-        </template>
-        <Button v-if="asksSignIn" variant="primary" :label="t('settings.pages.modules.memory-long-term.recipes.signature.sign_in')" :class="['shrink-0', signer ? '' : 'ms-auto']" @click="auth.requestLogin()" />
-      </div>
+        </div>
+      </Transition>
     </header>
 
-    <div v-if="terms" :class="['min-w-0 flex-[3_1_20rem] p-5', 'flex flex-col']">
-      <div :class="['flex flex-col gap-4']">
+    <div v-if="terms" :class="['p-5', 'flex flex-col']" :inert="signing">
+      <div :class="['flex flex-col']">
         <section :class="['flex flex-col gap-1']">
-          <h3 :class="[LABEL]">
-            {{ t('settings.pages.modules.memory-long-term.recipes.signature.license') }}
-          </h3>
-          <div ref="licenseRow" :class="['relative max-w-xl min-h-9 items-center', STACK, sliding ? '[&_[data-state=checked]_span]:opacity-0' : '']">
-            <div v-if="terms.license && (!drafting || sliding)" :class="['relative z-1 flex flex-wrap items-baseline gap-x-2', 'text-sm font-medium', drafting ? 'pointer-events-none' : '']">
-              <span ref="licenseName">{{ licenseOf(terms.license)?.label ?? terms.license }}</span>
-              <a
-                v-if="!drafting && LICENSE_URLS[terms.license]"
-                :href="LICENSE_URLS[terms.license]"
-                target="_blank"
-                rel="noreferrer"
-                :title="t('settings.pages.modules.memory-long-term.recipes.signature.license_open')"
-                :class="[
-                  'rounded', 'font-mono text-xs font-normal no-underline', 'text-neutral-500 dark:text-neutral-400',
-                  'transition-[color,opacity] duration-150 ease-linear hover:text-neutral-800 dark:hover:text-neutral-100', sliding ? 'opacity-0' : '',
-                  'outline-none focus-visible:outline-2 focus-visible:outline-primary-400',
-                ]"
-              >{{ terms.license }}</a>
-            </div>
-            <Transition v-bind="FADE">
-              <SelectTab
-                v-if="drafting"
-                v-model="license"
-                tab-space="compact"
-                :options="licenses"
-                :aria-label="t('settings.pages.modules.memory-long-term.recipes.signature.license')"
-                :class="['bg-white! dark:bg-neutral-900! shadow-sm!', '[&_[role=radio]]:min-w-0 [&_[role=radio]]:px-2! [&_[role=radio]]:py-2! lt-sm:[&_[role=radio]]:px-1! lt-sm:[&_[role=radio]]:text-xs!', picked ? '' : 'before:transition-none!']"
-              />
+          <div :class="['min-h-7 flex items-center justify-between gap-3']">
+            <h3 :class="[LABEL]">
+              {{ t('settings.pages.modules.memory-long-term.recipes.signature.license') }}
+            </h3>
+            <Transition :css="false" @enter="sweep.enter" @leave="sweep.leave">
+              <div v-if="changeable">
+                <Button size="sm" :label="t('settings.pages.modules.memory-long-term.recipes.signature.license_change')" @click="relicense" />
+              </div>
             </Transition>
           </div>
-          <p v-if="!terms.license || licenseOf(terms.license)" :class="['m-0', 'text-xs leading-relaxed', 'text-neutral-600 dark:text-neutral-300']">
-            {{ licenseOf(terms.license)?.description ?? t('settings.pages.modules.memory-long-term.recipes.signature.license_hint') }}
-          </p>
+          <div ref="licenseRow" :class="['relative min-h-9 items-center', STACK]">
+            <span v-if="terms.license && (!drafting || sliding)" ref="licenseName" :class="['relative z-1 origin-left justify-self-start', 'text-sm font-medium', drafting ? 'pointer-events-none' : '']">{{ licenseOf(release?.license ?? terms.license)?.label ?? terms.license }}</span>
+            <Transition :css="false" @enter="sweep.enter" @leave="sweep.leave">
+              <!-- A style of the app stops every transition on the root of `SelectTab`, so the edge crosses this wrapper. -->
+              <div v-if="drafting">
+                <SelectTab
+                  v-model="license"
+                  tab-space="compact"
+                  :options="licenses"
+                  :aria-label="t('settings.pages.modules.memory-long-term.recipes.signature.license')"
+                  :class="['bg-white! dark:bg-neutral-900! shadow-sm!', '[&_[role=radio]]:min-w-0 [&_[role=radio]]:px-2! [&_[role=radio]]:py-2! lt-sm:[&_[role=radio]]:px-1! lt-sm:[&_[role=radio]]:text-xs!', picked ? '' : 'before:transition-none!']"
+                />
+              </div>
+            </Transition>
+          </div>
+          <!-- Every description takes part in the size of the box, so a pick moves nothing below it. -->
+          <div v-if="!terms.license || licenseOf(terms.license)" ref="descriptionBox" :class="['w-fit', STACK, 'text-xs leading-relaxed', 'text-neutral-600 dark:text-neutral-300']">
+            <span v-for="text in descriptions" :key="text" :class="['invisible']" aria-hidden="true">{{ text }}</span>
+            <Transition :css="false" @enter="descriptionSweep.enter" @leave="descriptionSweep.leave">
+              <p :key="described" :class="['m-0']">
+                {{ descriptions[described] }}
+              </p>
+            </Transition>
+          </div>
         </section>
 
+        <!-- The gap above the copyright is inside the part that opens and closes, so nothing moves after the motion. -->
         <TransitionVertical :duration="edgeDuration">
-          <div v-if="terms.notice" :class="['-mt-4']">
+          <div v-if="terms.notice">
             <section :class="['flex flex-col gap-1 pt-4']">
               <h3 :class="[LABEL]">
                 {{ t('settings.pages.modules.memory-long-term.recipes.signature.copyright') }}
               </h3>
-              <!-- The text stays in its place. The field fades in over it. -->
-              <div :class="['relative h-9 max-w-xl flex items-center', 'text-sm font-medium']">
+              <!-- The text stays in its place. The field comes over it. -->
+              <div :class="['relative h-9 flex items-center', 'text-sm font-medium']">
                 <span :class="['shrink-0']">©&nbsp;{{ drafting ? year : release?.copyright?.year }}</span>
                 <span :class="['relative min-w-0 flex-1 items-center', STACK]">
                   <span :class="['truncate pl-2.5']" :aria-hidden="drafting">{{ drafting ? holder : release?.copyright?.holder }}</span>
-                  <Transition v-bind="FADE">
-                    <Input v-if="drafting" v-model="holder" :aria-label="t('settings.pages.modules.memory-long-term.recipes.signature.copyright_holder')" :class="['font-medium', 'bg-white! dark:bg-neutral-900!']" />
+                  <Transition :css="false" @enter="sweep.enter" @leave="sweep.leave">
+                    <div v-if="drafting">
+                      <Input v-model="holder" :aria-label="t('settings.pages.modules.memory-long-term.recipes.signature.copyright_holder')" :class="['font-medium', 'bg-white! dark:bg-neutral-900!']" />
+                    </div>
                   </Transition>
                 </span>
               </div>
@@ -380,7 +413,7 @@ const LABEL = 'm-0 text-xs font-normal text-neutral-500 dark:text-neutral-400'
           </div>
         </TransitionVertical>
 
-        <section v-if="sources.length" :class="['flex flex-col gap-2']">
+        <section v-if="sources.length" :class="['flex flex-col gap-2 pt-4']">
           <h3 :class="[LABEL]">
             {{ t('settings.pages.modules.memory-long-term.recipes.signature.sources') }}
           </h3>
@@ -400,24 +433,30 @@ const LABEL = 'm-0 text-xs font-normal text-neutral-500 dark:text-neutral-400'
         </section>
       </div>
 
-      <!-- "Sign" and "Change the license" are one button. Its right edge stays, and its left edge moves. -->
-      <div v-if="drafting || (signedIn && !block && own && view.standing === 'valid')" :class="['mt-5 flex items-center justify-end gap-2']">
-        <p v-if="drafting && dirty" :class="[LABEL, 'mr-auto!']">
-          {{ t('settings.pages.modules.memory-long-term.recipes.signature.unsaved') }}
-        </p>
-        <Transition v-bind="FADE">
-          <Button v-if="relicensing" :label="t('settings.pages.modules.memory-long-term.recipes.cancel')" :disabled="signing" @click="cancel" />
+      <!-- The foot closes the card: the buttons while a signature is in preparation, and the details of a signature after it. -->
+      <div ref="foot" :class="['items-start', STACK]">
+        <Transition :css="false" @enter="sweep.enter" @leave="leaveLayer">
+          <div v-if="footKey === 'actions'" key="actions" data-layer :class="['pt-5 flex items-center justify-end gap-2']">
+            <p v-if="dirty" :class="[LABEL, 'mr-auto!']">
+              {{ t('settings.pages.modules.memory-long-term.recipes.signature.unsaved') }}
+            </p>
+            <Button v-if="relicensing" :label="t('settings.pages.modules.memory-long-term.recipes.cancel')" :disabled="signing" @click="cancel" />
+            <Button variant="primary" :label="t('settings.pages.modules.memory-long-term.recipes.signature.sign')" :disabled="!ready" :loading="signing" :class="['min-w-24']" @click="submit" />
+          </div>
+          <dl v-else-if="footKey === 'details'" key="details" data-layer :class="['m-0 pt-5', 'grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5', 'text-[11px] leading-5', 'text-neutral-500 dark:text-neutral-400']">
+            <template v-for="detail in shownDetails" :key="detail.label">
+              <dt>{{ detail.label }}</dt>
+              <dd :class="['m-0 font-mono']">
+                <CopyableLabel :value="detail.value">
+                  <a v-if="detail.href" :href="detail.href" target="_blank" rel="noreferrer" :title="t('settings.pages.modules.memory-long-term.recipes.signature.license_open')" :class="['rounded text-inherit no-underline', 'transition-colors duration-150 hover:text-neutral-800 dark:hover:text-neutral-100', 'outline-none focus-visible:outline-2 focus-visible:outline-primary-400']">{{ detail.value }}</a>
+                  <template v-else>
+                    {{ detail.text ?? detail.value }}
+                  </template>
+                </CopyableLabel>
+              </dd>
+            </template>
+          </dl>
         </Transition>
-        <div ref="actionButton" :class="['shrink-0 rounded-lg']">
-          <Button
-            :variant="drafting ? 'primary' : 'secondary'"
-            :label="drafting ? t('settings.pages.modules.memory-long-term.recipes.signature.sign') : t('settings.pages.modules.memory-long-term.recipes.signature.license_change')"
-            :disabled="drafting && !ready"
-            :loading="signing"
-            :class="['w-full whitespace-nowrap']"
-            @click="drafting ? submit() : relicensing = true"
-          />
-        </div>
       </div>
 
       <TransitionVertical :duration="edgeDuration">
@@ -435,21 +474,6 @@ const LABEL = 'm-0 text-xs font-normal text-neutral-500 dark:text-neutral-400'
               {{ t('settings.pages.modules.memory-long-term.recipes.signature.reason', { reason: failure.reason, id: failure.caseId }) }}
             </Alert>
           </div>
-        </div>
-      </TransitionVertical>
-
-      <TransitionVertical :duration="edgeDuration">
-        <div v-if="details.length">
-          <dl :class="['m-0 pt-5', 'grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5', 'text-[11px] leading-5', 'text-neutral-500 dark:text-neutral-400']">
-            <template v-for="detail in details" :key="detail.label">
-              <dt>{{ detail.label }}</dt>
-              <dd :class="['m-0 font-mono']">
-                <CopyableLabel :value="detail.value">
-                  {{ detail.text ?? detail.value }}
-                </CopyableLabel>
-              </dd>
-            </template>
-          </dl>
         </div>
       </TransitionVertical>
     </div>

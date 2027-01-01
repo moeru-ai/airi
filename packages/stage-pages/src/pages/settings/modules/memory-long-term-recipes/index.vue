@@ -150,7 +150,7 @@ function typeOf(recipe: Recipe): RecipeType {
 function originOf(recipe: Recipe) {
   const view = signatureViews.value?.get(recipe.id)
   if (!view?.release)
-    return [sourceLabels.value[recipe.source]]
+    return [sourceLabels.value[recipe.source], ...(view?.standing === 'newer' ? [standingLabels.value.newer] : [])]
   const author = isOwn(recipe, view) ? sourceLabels.value.user : nameOf(view.release.author)
   const version = t('settings.pages.modules.memory-long-term.recipes.signature.version', { version: view.release.version })
   return [author, version, ...(view.standing === 'valid' ? [] : [standingLabels.value[view.standing]])]
@@ -422,7 +422,8 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
       </TransitionVertical>
     </div>
 
-    <CardWall v-if="viewHeight" v-slot="{ item }" :items="items" :prepare="prepareCard" :reach="searchedItem">
+    <!-- The first frame of a cell names its author, so the wall waits for the signatures. -->
+    <CardWall v-if="viewHeight && (signatureViews || !signatures.available)" v-slot="{ item }" :items="items" :prepare="prepareCard" :reach="searchedItem">
       <section
         data-recipe-cell
         :data-settings-search="recipeSearchKey(item)"

@@ -3,6 +3,7 @@ import type { Recipe, RecipeFields, RecipeGrant } from '@proj-airi/stage-ui/stor
 
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { useRecipeSignatures } from '@proj-airi/stage-ui/composables/use-recipe-signatures'
+import { useRecipeSignaturesStore } from '@proj-airi/stage-ui/stores/recipe-signatures'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { Alert } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
@@ -29,6 +30,8 @@ const block = computed(() => blocked.value.get(recipeId.value))
 // A change that waits has no signature of its own. The recipe that it changes has one.
 const views = useRecipeSignatures(() => recipe.value && !recipe.value.replaces ? [recipe.value] : [])
 const view = computed(() => views.value?.get(recipeId.value))
+const signatures = useRecipeSignaturesStore()
+const showsAuthor = computed(() => signatures.available && !recipe.value?.replaces)
 
 // The recipes load from IndexedDB, so a page opened by a link waits for them before it says that a recipe is gone.
 const loaded = ref(false)
@@ -105,11 +108,15 @@ function openSignature() {
     @reject="reject"
     @history="openHistory"
   >
-    <template v-if="block || view" #origin>
-      <Alert v-if="block" tone="danger" :title="t('settings.pages.modules.memory-long-term.recipes.signature.blocked_title')">
+    <template v-if="block" #notice>
+      <Alert tone="danger" :title="t('settings.pages.modules.memory-long-term.recipes.signature.blocked_title')">
         {{ t('settings.pages.modules.memory-long-term.recipes.signature.reason', { reason: block.reason, id: block.caseId }) }}
       </Alert>
-      <RecipeAuthorRow v-if="view" :recipe="recipe" :view="view" :blocked="block !== undefined" @open="openSignature" />
+    </template>
+    <template v-if="showsAuthor" #author>
+      <!-- The row keeps its place until the first result, so the fields below it do not move. -->
+      <div v-if="!view" :class="['h-14 rounded-xl', 'bg-neutral-100 dark:bg-neutral-800']" aria-hidden="true" />
+      <RecipeAuthorRow v-else :recipe="recipe" :view="view" :blocked="block !== undefined" @open="openSignature" />
     </template>
   </RecipeEditor>
   <p v-else-if="loaded" :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">

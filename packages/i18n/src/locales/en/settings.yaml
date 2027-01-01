@@ -1589,6 +1589,7 @@ pages:
           license: License
           license_hint: The license says what other people can do with this recipe.
           license_open: Read the license
+          license_id: License ID
           license_change: Change the license
           license_change_note: Your signature makes version {next}. Version {version} keeps its license.
           licenses:

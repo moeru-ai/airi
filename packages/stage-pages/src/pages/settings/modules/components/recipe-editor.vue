@@ -537,7 +537,7 @@ function discard() {
 
 <template>
   <div :class="['flex flex-col', 'gap-6']">
-    <div v-if="waiting || $slots.origin" :class="['flex flex-col', 'gap-3']">
+    <div v-if="waiting || $slots.notice" :class="['flex flex-col', 'gap-3']">
       <div v-if="waiting" :class="['flex flex-wrap items-center', 'gap-3', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900/60', 'px-3 py-2.5']">
         <span
           :class="['i-mingcute:shield-shape-line', 'shrink-0 text-base', waiting === 'version' ? 'text-red-600 dark:text-red-400' : 'text-neutral-500 dark:text-neutral-400']"
@@ -557,8 +557,8 @@ function discard() {
           <Button size="sm" variant="primary" icon="i-mingcute:check-line" :label="t('settings.pages.modules.memory-long-term.recipes.approve')" :disabled="dirty || saving" @click="base && emit('approve', cloneDeep(recipeContentOf(base)))" />
         </div>
       </div>
-      <!-- Who made the recipe, and whether it is blocked. -->
-      <slot name="origin" />
+      <!-- A message about the whole recipe, for example a block. -->
+      <slot name="notice" />
     </div>
     <!--
       Two columns on a wide page: the fields on the left, and the body of the recipe on the right. The body is the code
@@ -567,6 +567,8 @@ function discard() {
     -->
     <div :class="['grid items-start', 'gap-x-8 gap-y-4', 'grid-cols-1 lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)]', hasCode ? 'lg:grid-rows-[auto_auto_1fr]' : 'lg:grid-rows-[auto_1fr]']">
       <div :class="['flex flex-col', 'gap-4', 'lg:col-start-1']">
+        <!-- Who made the recipe. It is as wide as the fields, so its two ends stay close on a wide page. -->
+        <slot name="author" />
         <FieldInput v-model="form.name" :label="t('settings.pages.modules.memory-long-term.recipes.add.name')" />
         <p v-if="recipeNameTaken" :class="['-mt-2 text-xs', 'text-neutral-500 dark:text-neutral-400']">
           {{ t('settings.pages.modules.memory-long-term.recipes.add.name_taken') }}

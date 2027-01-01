@@ -33,7 +33,7 @@ onMounted(async () => {
 <template>
   <div :class="['pb-8']">
     <RecipeSignatureCard v-if="recipe && view" :key="recipe.id" :recipe="recipe" :view="view" :block="blocked.get(recipe.id)" :dirty="dirty" />
-    <p v-else-if="loaded && !recipe" :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
+    <p v-else-if="loaded && !recipe" :class="['m-0 text-sm', 'text-neutral-500 dark:text-neutral-400']">
       {{ t('settings.pages.modules.memory-long-term.recipes.missing') }}
     </p>
   </div>
