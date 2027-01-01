@@ -6,6 +6,7 @@ import type { DisplayModelRow } from '../../schemas/display-models'
 import type { UploadSession } from '../../schemas/upload-sessions'
 import type { ObjectStore } from '../adapters/object-store'
 import type { RecordedChanges, Transaction } from './account-changes'
+import type { MarketItemHome } from './market-items'
 import type { UploadSessionService } from './upload-sessions'
 
 import { Buffer } from 'node:buffer'
@@ -13,13 +14,15 @@ import { Buffer } from 'node:buffer'
 import { ApiError, createBadRequestError, createConflictError, createNotFoundError, createPayloadTooLargeError, createPaymentRequiredError, createTooManyRequestsError } from '@proj-airi/backend-shared/http'
 import { ImageThumbnailSchema } from '@proj-airi/server-sdk-shared/v2'
 import { isAfter } from 'date-fns'
-import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 
 import * as v from 'valibot'
 
 import { accountChanges } from '../../schemas/account-changes'
 import { displayModels } from '../../schemas/display-models'
 import { recordChanges } from './account-changes'
+import { createMarketDirectoryHome, downloadUrlOf, marketSourceOfRow } from './market-directory-home'
+import { marketFileOf } from './market-items'
 
 const PURPOSE = 'display-model'
 const PREVIEW_PURPOSE = 'display-model-preview'
@@ -83,6 +86,15 @@ export const DEFAULT_DISPLAY_MODEL_LIMITS: DisplayModelLimits = {
   quotaBytes: 2 * 1024 * 1024 * 1024,
 }
 
+/** The content of a model version on the market. */
+const MarketModelContentSchema = v.object({ format: v.picklist(['live2d-zip', 'vrm']), url: v.string() })
+
+/** The market source that clients read, with the market cover. */
+function publicMarket(row: DisplayModelRow) {
+  const source = marketSourceOfRow(row)
+  return source ? { ...source, coverUrl: row.marketCoverUrl } : null
+}
+
 /** The preview metadata that clients read. The object key stays on the server. */
 function publicPreview(row: DisplayModelRow) {
   if (!row.previewSha256 || row.previewByteSize === null)
@@ -101,6 +113,7 @@ function publicModel(row: DisplayModelRow) {
     byteSize: row.byteSize,
     sha256: row.sha256,
     preview: publicPreview(row),
+    market: publicMarket(row),
     revision: row.revision,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -118,6 +131,7 @@ function toSyncModel(row: DisplayModelRow): SyncDisplayModel {
     byteSize: row.byteSize,
     sha256: row.sha256,
     preview: publicPreview(row),
+    market: publicMarket(row),
     revision: row.revision,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -212,6 +226,58 @@ export function createDisplayModelService(
       return () => pushListeners.delete(listener)
     },
 
+    /**
+     * Where a market model goes in the account: one ready model whose file and cover stay on the market. A newer
+     * version replaces the file and keeps the name that the user gave.
+     */
+    marketHome(): MarketItemHome {
+      return createMarketDirectoryHome(db, {
+        table: displayModels,
+        category: 'display-model',
+        lockAccount: (tx, ownerId) => uploads.lockOwner(tx, ownerId),
+        emit: emitPush,
+        prepare: (acquisition) => {
+          const content = v.safeParse(MarketModelContentSchema, acquisition.content)
+          if (!content.success || !acquisition.title)
+            return undefined
+          const file = marketFileOf(acquisition, content.output.url)
+          if (!file || (file.format !== undefined && file.format !== content.output.format))
+            return undefined
+          const { format } = content.output
+          const title = acquisition.title
+          const cover = acquisition.coverUrl ? marketFileOf(acquisition, acquisition.coverUrl) : undefined
+          const values = {
+            format,
+            originalFilename: `${title}.${FORMATS[format].extension}`,
+            byteSize: file.byteSize,
+            sha256: file.sha256.toLowerCase(),
+            objectKey: null,
+            status: 'ready' as const,
+            marketFileUrl: file.url,
+            marketCoverUrl: acquisition.coverUrl ?? null,
+            // The cover is the preview. Its checksum lets a device keep the image that it already has.
+            previewObjectKey: null,
+            previewSha256: cover?.sha256.toLowerCase() ?? null,
+            previewByteSize: cover?.byteSize ?? null,
+            previewThumbnail: null,
+          }
+          return async (tx, ownerId, id, current, source) => {
+            if (current) {
+              const [row] = await tx.update(displayModels)
+                .set({ ...values, ...source, revision: sql`${displayModels.revision} + 1`, updatedAt: new Date() })
+                .where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.id, id)))
+                .returning()
+              return row
+            }
+            const [row] = await tx.insert(displayModels)
+              .values({ id, ownerId, name: title, ...values, ...source, revision: 1 })
+              .returning()
+            return row
+          }
+        },
+      })
+    },
+
     /** Lists ready models and deletion markers. Pending uploads stay hidden from other devices. */
     async list(ownerId: string) {
       const rows = await db.select().from(displayModels).where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.status, 'ready')))
@@ -248,7 +314,8 @@ export function createDisplayModelService(
         const [{ ready }] = await tx
           .select({ ready: sql<number>`coalesce(sum(${displayModels.byteSize}), 0)::float8` })
           .from(displayModels)
-          .where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.status, 'ready'), isNull(displayModels.deletedAt), ne(displayModels.id, input.id)))
+          // A model from the market keeps its bytes on the market, so only models in object storage count.
+          .where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.status, 'ready'), isNull(displayModels.deletedAt), isNotNull(displayModels.objectKey), ne(displayModels.id, input.id)))
         const reserved = await uploads.reservedBytes(tx, ownerId, PURPOSE, input.id)
         const required = ready + reserved.total + input.byteSize
         if (required - reserved.subject > limits.quotaBytes)
@@ -332,7 +399,7 @@ export function createDisplayModelService(
     async createDownload(ownerId: string, id: string) {
       const row = await requireLiveModel(ownerId, id)
       return {
-        url: await objectStore.createDownloadUrl(row.objectKey!),
+        url: await downloadUrlOf(objectStore, row.objectKey, row.marketFileUrl),
         expiresInSeconds: DOWNLOAD_EXPIRES_IN_SECONDS,
         byteSize: row.byteSize,
         sha256: row.sha256,
@@ -423,10 +490,10 @@ export function createDisplayModelService(
 
     async createPreviewDownload(ownerId: string, id: string) {
       const row = await requireLiveModel(ownerId, id)
-      if (!row.previewObjectKey || !row.previewSha256 || row.previewByteSize === null)
+      if (!row.previewSha256 || row.previewByteSize === null)
         throw createNotFoundError('The model has no preview')
       return {
-        url: await objectStore.createDownloadUrl(row.previewObjectKey),
+        url: await downloadUrlOf(objectStore, row.previewObjectKey, row.marketCoverUrl),
         expiresInSeconds: DOWNLOAD_EXPIRES_IN_SECONDS,
         byteSize: row.previewByteSize,
         sha256: row.previewSha256,

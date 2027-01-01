@@ -3,7 +3,7 @@ export { AccountSyncRequestError, createAccountSyncClient, readAccountResponse }
 export type { DocumentCollection, DocumentSyncStateStore } from './document-collection'
 export { createDocumentCollectionKind } from './document-collection'
 export type { DocumentFeed, DocumentMirrorRecord, DocumentMirrorStore } from './document-feed'
-export { CHARACTER_CARDS_FEED, CHARACTER_MEMORIES_FEED, createDocumentSyncKind, createMirroredDocumentClient, RECIPES_FEED, SETTINGS_FEED } from './document-feed'
+export { CHARACTER_CARDS_FEED, CHARACTER_MEMORIES_FEED, createDocumentSyncKind, createMirroredDocumentClient, RECIPES_FEED, SETTINGS_FEED, VOICES_FEED } from './document-feed'
 export type { SyncApplyOrigin, SyncEngineOptions, SyncEngineReport, SyncFailure, SyncKind, SyncPushResult, SyncRefusalReason, SyncRefusedItem, SyncRunContext } from './engine'
 export { SyncEngine } from './engine'
 export type { SettingsSource } from './settings-collection'

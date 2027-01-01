@@ -1,4 +1,4 @@
-import { defineFieldSyncTables } from './field-sync-tables'
+import { defineFieldSyncTables, defineMarketFieldSyncTables } from './field-sync-tables'
 
 /**
  * The settings of an account. One document for each sync group of the client, one field for each setting.
@@ -21,3 +21,9 @@ export const {
   documents: accountToolCards,
   fields: accountToolCardFields,
 } = defineFieldSyncTables('account_tool_cards')
+
+/** The voices of an account. One document for each voice that the user got from the market. */
+export const {
+  documents: accountVoices,
+  fields: accountVoiceFields,
+} = defineMarketFieldSyncTables('account_voices')

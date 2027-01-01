@@ -5,12 +5,13 @@ import type { FieldSyncSecrets, FieldSyncStore, PushedField } from './field-sync
 import { Buffer } from 'node:buffer'
 
 import { createBadRequestError } from '@proj-airi/backend-shared/http'
-import { settingDocumentIds } from '@proj-airi/server-sdk-shared'
+import { MARKET_SOURCE_KEY, MarketSourceSchema, settingDocumentIds, VoiceConfigSchema, voiceDocumentFields, VoiceSampleSchema } from '@proj-airi/server-sdk-shared'
 
 import * as v from 'valibot'
 
-import { accountRecipeFields, accountRecipes, accountSettingFields, accountSettings, accountToolCardFields, accountToolCards } from '../../schemas/account-documents'
+import { accountRecipeFields, accountRecipes, accountSettingFields, accountSettings, accountToolCardFields, accountToolCards, accountVoiceFields, accountVoices } from '../../schemas/account-documents'
 import { createFieldSyncStore } from './field-sync'
+import { createMarketDocumentHome, deriveMarketColumns } from './market-document-home'
 import { migrateProviderConfigs } from './providers'
 
 /** `/<part>` or `/<part>/<part>`. The client owns the meaning of each part. */
@@ -75,6 +76,22 @@ const TOOL_CARD_RULES: DocumentKindRules = {
   history: { revisionsPerKey: 10, deletedDocumentRetentionMs: 30 * DAY_MS, maxHistoryBytes: 64 * 1024 * 1024 },
 }
 
+/** A voice is a few fields of provider configuration. The market is its only source today. */
+const VOICE_RULES: DocumentKindRules = {
+  documentId: DocumentIdSchema,
+  maxValueBytes: 16 * 1024,
+  limits: { maxDocuments: 500, maxBytes: 4 * 1024 * 1024 },
+  history: { revisionsPerKey: 5, deletedDocumentRetentionMs: 30 * DAY_MS, maxHistoryBytes: 8 * 1024 * 1024 },
+}
+
+/** The shapes of the voice fields that devices read without a further check. Other keys accept any JSON. */
+const voiceFieldSchemas: Record<string, v.GenericSchema> = {
+  [voiceDocumentFields.voice]: VoiceConfigSchema,
+  [voiceDocumentFields.name]: v.string(),
+  [voiceDocumentFields.samples]: v.array(VoiceSampleSchema),
+  [MARKET_SOURCE_KEY]: MarketSourceSchema,
+}
+
 function optionsOf(rules: DocumentKindRules) {
   return { validate: validatorOf(rules), limits: rules.limits, history: rules.history }
 }
@@ -123,5 +140,54 @@ export function createAccountToolCardService(db: Database) {
   return createFieldSyncStore(db, { documents: accountToolCards, fields: accountToolCardFields }, {
     ...optionsOf(TOOL_CARD_RULES),
     sync: { category: 'tool-card' },
+  })
+}
+
+/** Checks the bounds of each voice field, and the shape of each field that devices read. */
+function validateVoice(fields: PushedField[], documentId: string) {
+  validatorOf(VOICE_RULES)(fields, documentId)
+  const invalid = fields
+    .filter(field => !('removed' in field) && field.key in voiceFieldSchemas && !v.is(voiceFieldSchemas[field.key], field.value))
+    .map(field => field.key)
+  if (invalid.length > 0)
+    throw createBadRequestError('Invalid voice field', 'INVALID_REQUEST', invalid)
+}
+
+/** Stores the voices that a user got from the market. A device writes a voice into a card when a character uses it. */
+export function createAccountVoiceService(db: Database) {
+  return createFieldSyncStore(db, { documents: accountVoices, fields: accountVoiceFields }, {
+    ...optionsOf(VOICE_RULES),
+    validate: validateVoice,
+    deriveColumns: deriveMarketColumns,
+    sync: { category: 'voice' },
+  })
+}
+
+/** The content of a voice version on the market: the provider configuration and optional samples. */
+const VoiceContentSchema = v.object({
+  ...VoiceConfigSchema.entries,
+  samples: v.optional(v.array(VoiceSampleSchema)),
+})
+
+/**
+ * Where a market voice goes in the account: one voice document. A newer version replaces the configuration and the
+ * samples, and keeps the name that the user gave.
+ */
+export function createVoiceMarketHome(db: Database, voices: FieldSyncStore) {
+  return createMarketDocumentHome(db, {
+    store: voices,
+    documents: accountVoices,
+    keep: [voiceDocumentFields.name],
+    fieldsOf: (acquisition) => {
+      const content = v.safeParse(VoiceContentSchema, acquisition.content)
+      if (!content.success || !acquisition.title)
+        return undefined
+      const { samples, ...voice } = content.output
+      return {
+        [voiceDocumentFields.voice]: voice,
+        [voiceDocumentFields.name]: acquisition.title,
+        [voiceDocumentFields.samples]: samples ?? [],
+      }
+    },
   })
 }
