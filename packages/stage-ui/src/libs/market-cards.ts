@@ -15,7 +15,10 @@ import { getCloudUrl } from './server'
  * The server writes the source when the user gets the item. `hasUpdate` is `true` when the author published a newer
  * version than the one on the card.
  */
-export function marketSourceOf(card: AiriCard): (MarketCardSource & { hasUpdate: boolean }) | undefined {
+/** The market item and version a card came from, and whether the author published a newer version. */
+export type CardMarketSource = MarketCardSource & { hasUpdate: boolean }
+
+export function marketSourceOf(card: AiriCard): CardMarketSource | undefined {
   const parsed = safeParse(MarketCardSourceSchema, card.extensions.airi.market)
   if (!parsed.success)
     return undefined

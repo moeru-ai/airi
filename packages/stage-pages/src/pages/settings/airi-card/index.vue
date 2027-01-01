@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { CardMarketSource } from '@proj-airi/stage-ui/libs/market-cards'
 import type { TrashItem } from '@proj-airi/stage-ui/types/trash'
 
 import { SettingsSearchField } from '@proj-airi/stage-ui/components'
@@ -87,8 +88,8 @@ interface CardItem {
   description?: string
   version: string
   displayModelId?: string
-  /** The character came from the market, so it can look the same as the built-in one. */
-  fromMarket: boolean
+  /** Where the character came from on the market, so it can be told apart from the built-in one. */
+  marketSource?: CardMarketSource
 }
 
 watch(inputFiles, async (newFiles) => {
@@ -118,7 +119,7 @@ const cardsArray = computed<CardItem[]>(() =>
     description: card.description,
     version: card.version,
     displayModelId: getAiriCardEditorModuleSettings(card).displayModelId || undefined,
-    fromMarket: marketSourceOf(card) !== undefined,
+    marketSource: marketSourceOf(card),
   })),
 )
 
@@ -293,7 +294,7 @@ async function handleRestoreDeletedCard(item: TrashItem<'character'>) {
           :name="item.name"
           :is-active="item.id === activeCardId"
           :version="item.version"
-          :from-market="item.fromMarket"
+          :market-source="item.marketSource"
           :model-id="item.displayModelId"
           :sync-state="cardSyncStates[item.id]"
         />

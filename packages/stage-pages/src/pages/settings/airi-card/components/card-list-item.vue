@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { CardMarketSource } from '@proj-airi/stage-ui/libs/market-cards'
 import type { CardSyncState } from '@proj-airi/stage-ui/stores/modules/airi-card'
 
 import { computed } from 'vue'
@@ -12,8 +13,8 @@ const props = defineProps<{
   name: string
   isActive: boolean
   version: string
-  /** The character came from the market. The label tells it apart from a built-in character with the same look. */
-  fromMarket?: boolean
+  /** Where the character came from on the market, read from the card. Absent for a character that did not come from the market. */
+  marketSource?: CardMarketSource
   modelId?: string
   /** Absent when the user is not signed in, because nothing is uploaded then. */
   syncState?: CardSyncState
@@ -62,7 +63,7 @@ const refused = computed(() => props.syncState === 'refused')
       <div :class="['mt-1 flex items-center justify-between gap-2']">
         <span :class="['min-w-0 truncate text-xs text-neutral-500 dark:text-neutral-400']">
           <span class="tabular-nums">v{{ version }}</span>
-          <span v-if="fromMarket" data-market-source>
+          <span v-if="marketSource" data-market-source :data-market-item="marketSource.itemId">
             · {{ t('settings.pages.card.market.source') }}
           </span>
         </span>
