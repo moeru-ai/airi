@@ -80,7 +80,7 @@ A signature says who signed the content, and that the content is the same. It sa
 
 ### 5. Trusted keys
 
-A client gets the public keys with its build. The build reads them from the Cloud that the client talks to, and leaves out each key that says it leaked. No person holds a root key.
+A client gets the public keys with its build. The build reads them from the Cloud that the client talks to, and keeps the revocation of each key that leaked. Such a key proves no signature and endorses no key. The client needs it to find the old signatures that need a new one. No person holds a root key.
 
 - For each new key, the keys before it sign an endorsement. A client trusts a new key only with an endorsement of a key that it trusts.
 - A key signs its own revocation. A client accepts a revocation only from the key that it names. Another key under the same id says nothing about it.

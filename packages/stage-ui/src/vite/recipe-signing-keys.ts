@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { cwd } from 'node:process'
 
 import { errorMessageFrom } from '@moeru/std'
-import { RecipeKeyEndorsementSchema, recipeSigningAlgorithm } from '@proj-airi/server-sdk-shared'
+import { RecipeKeyEndorsementSchema, recipeSigningAlgorithm, RecipeTokenSchema } from '@proj-airi/server-sdk-shared'
 import { loadEnv } from 'vite'
 
 import * as v from 'valibot'
@@ -16,12 +16,12 @@ import * as v from 'valibot'
 // Removal condition: when the Vite configs load through a bundler that resolves extensionless imports.
 
 const answerSchema = v.object({
-  keys: v.array(v.object({ ...RecipeKeyEndorsementSchema.entries.key.entries, revocation: v.optional(v.unknown()) })),
+  keys: v.array(v.object({ ...RecipeKeyEndorsementSchema.entries.key.entries, revocation: v.nullish(RecipeTokenSchema) })),
 })
 
 /**
- * The public keys that Cloud signs with, without the ones that say they leaked, or `undefined` while Cloud has no recipe
- * signatures. It throws when Cloud does not answer.
+ * The public keys of Cloud, or `undefined` while Cloud has no recipe signatures. A key that leaked stays with its
+ * revocation, so the client finds the signatures that need a new one. It throws when Cloud does not answer.
  */
 async function signingKeysOf(cloudUrl: string) {
   const url = `${cloudUrl}/v1/recipe-signatures/keys`
@@ -35,7 +35,7 @@ async function signingKeysOf(cloudUrl: string) {
     return undefined
   if (!response.ok)
     throw new Error(`${url} answered ${response.status}.`)
-  return v.parse(answerSchema, await response.json()).keys.filter(key => key.alg === recipeSigningAlgorithm && !key.revocation).map(({ kid, alg, pub }) => ({ kid, alg, pub }))
+  return v.parse(answerSchema, await response.json()).keys.filter(key => key.alg === recipeSigningAlgorithm).map(({ kid, alg, pub, revocation }) => ({ kid, alg, pub, ...(revocation ? { revocation } : {}) }))
 }
 
 /**

@@ -54,7 +54,7 @@ const BUILD_KEYS: readonly RecipeSigningKey[] = Object.freeze(import.meta.env.RE
 const NO_KEYS: readonly RecipeSigningKey[] = Object.freeze([])
 
 /** A client without the keys of Cloud hides the signatures. */
-export const CAN_VERIFY = BUILD_KEYS.length > 0
+export const CAN_VERIFY = BUILD_KEYS.some(key => !key.revocation)
 
 /** The public keys of `roots`, and each key of `listed` that one of them or a key before it endorses. An id names one key. */
 function endorsedKeysOf(roots: readonly RecipeSigningKey[], listed: readonly RecipeSigningKey[]): Map<string, string> {
@@ -75,5 +75,6 @@ export function clientKeysOf(listed = NO_KEYS): KeyRing {
   // Another key under a known id says nothing about the known one, so its revocation counts for nothing.
   const revoked = new Map([...BUILD_KEYS, ...listed].filter(key => known.get(key.kid) === key.pub && isRevoked(key)).map(key => [key.kid, key.pub]))
   const isTrustable = (key: RecipeSigningKey) => !revoked.has(key.kid)
-  return { trusted: endorsedKeysOf(BUILD_KEYS.filter(isTrustable), listed.filter(isTrustable)), revoked }
+  // The build takes a revocation from Cloud without a check, so a build key with one is never a root, also when it proves nothing.
+  return { trusted: endorsedKeysOf(BUILD_KEYS.filter(key => !key.revocation && isTrustable(key)), listed.filter(isTrustable)), revoked }
 }
