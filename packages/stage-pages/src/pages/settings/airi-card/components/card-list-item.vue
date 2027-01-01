@@ -29,7 +29,7 @@ const refused = computed(() => props.syncState === 'refused')
 <template>
   <RouterLink
     :to="`/settings/airi-card/${encodeURIComponent(id)}`"
-    :aria-label="`${t('settings.pages.card.view-card')}: ${name}`"
+    :aria-label="marketSource ? `${t('settings.pages.card.view-card')}: ${name} · ${t('settings.pages.card.market.source')}` : `${t('settings.pages.card.view-card')}: ${name}`"
     :class="[
       'group grid min-w-0 content-start gap-2.5 text-left text-inherit no-underline',
       'rounded-2xl outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary-400',

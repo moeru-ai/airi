@@ -9,15 +9,15 @@ import { safeParse } from 'valibot'
 import { authedFetch } from './auth-fetch'
 import { getCloudUrl } from './server'
 
+/** The market item and version a card came from, and whether the author published a newer version. */
+export type CardMarketSource = MarketCardSource & { hasUpdate: boolean }
+
 /**
  * Where a character came from on the market, or `undefined` for a character that the user made.
  *
  * The server writes the source when the user gets the item. `hasUpdate` is `true` when the author published a newer
  * version than the one on the card.
  */
-/** The market item and version a card came from, and whether the author published a newer version. */
-export type CardMarketSource = MarketCardSource & { hasUpdate: boolean }
-
 export function marketSourceOf(card: AiriCard): CardMarketSource | undefined {
   const parsed = safeParse(MarketCardSourceSchema, card.extensions.airi.market)
   if (!parsed.success)
