@@ -4,12 +4,13 @@ import type { Recipe, RecipeFields, RecipeGrant } from '@proj-airi/stage-ui/stor
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { toast } from 'vue-sonner'
 
 import RecipeEditor from '../components/recipe-editor.vue'
+
+import { useRecipeApproval } from '../../../../composables/use-recipe-approval'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -17,6 +18,7 @@ const router = useRouter()
 const recipesStore = useRecipesStore()
 const { recipes, decisionTargets } = storeToRefs(recipesStore)
 const { trackMemoryItemManaged } = useAnalytics()
+const approveRecipe = useRecipeApproval()
 
 const recipeId = computed(() => String((route.params as { recipeId?: string }).recipeId ?? ''))
 const recipe = computed(() => recipes.value.find(item => item.id === recipeId.value))
@@ -29,6 +31,11 @@ onMounted(async () => {
   loaded.value = true
 })
 
+watch(() => loaded.value && !recipe.value && recipes.value.some(item => item.id === route.query.of), (decided) => {
+  if (decided)
+    void router.replace(`/settings/modules/memory-long-term-recipes/${encodeURIComponent(String(route.query.of))}`)
+}, { immediate: true })
+
 /**
  * Approves the stored version. A new version moves into its recipe and leaves no record of its own, so the page goes
  * on with that recipe.
@@ -37,17 +44,7 @@ async function approve(shown: RecipeFields) {
   const current = recipe.value
   if (!current)
     return
-  // The editor gives the version that its form shows, and the store saves nothing when the record differs from it.
-  const result = await recipesStore.accept(current.id, shown)
-  if (result === 'stale') {
-    toast.error(t('settings.pages.modules.memory-long-term.recipes.approve_stale', { name: current.name }))
-    return
-  }
-  if (result === 'name-taken') {
-    toast.error(t('settings.pages.modules.memory-long-term.recipes.approve_name_taken', { name: shown.name }))
-    return
-  }
-  if (result === 'accepted' && current.replaces)
+  if (await approveRecipe(current, shown) === 'accepted' && current.replaces)
     void router.replace(`/settings/modules/memory-long-term-recipes/${encodeURIComponent(current.replaces)}`)
 }
 
@@ -74,6 +71,15 @@ async function save(fields: Partial<Omit<RecipeFields, 'permissions'>> & Pick<Re
     trackMemoryItemManaged({ item_type: 'recipe', action: 'updated' })
   return result
 }
+
+/** Opens the history of the recipe. The history of a new version is the one of the recipe that it changes. */
+async function openHistory(on?: 'change') {
+  const id = recipe.value?.replaces ?? recipeId.value
+  // A decision on the history page removes the new version. The way back then leads from it to its recipe.
+  if (recipe.value?.replaces)
+    await router.replace({ query: { of: recipe.value.replaces } })
+  void router.push({ path: `/settings/modules/memory-long-term-recipes/${encodeURIComponent(id)}/history`, query: on ? { open: 'waiting' } : {} })
+}
 </script>
 
 <template>
@@ -86,6 +92,7 @@ async function save(fields: Partial<Omit<RecipeFields, 'permissions'>> & Pick<Re
     @change="save"
     @approve="approve"
     @reject="reject"
+    @history="openHistory"
   />
   <p v-else-if="loaded" :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
     {{ t('settings.pages.modules.memory-long-term.recipes.missing') }}

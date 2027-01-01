@@ -82,9 +82,9 @@ const providerTitle = computed(() => {
   return providersStore.findProviderDefinition(providerId)?.nameLocalize({ t })
 })
 
-/** The edit page of a recipe shows the name of the recipe as its title. */
-const recipeTitle = computed(() => {
-  const match = /^\/settings\/modules\/memory-long-term-recipes\/([^/]+)$/.exec(route.path)
+/** The name of the recipe of an edit page or a history page. The one shows it as its title, the other as its subtitle. */
+const recipeName = computed(() => {
+  const match = /^\/settings\/modules\/memory-long-term-recipes\/([^/]+)(?:\/history)?$/.exec(route.path)
   if (!match || match[1] === 'new')
     return undefined
   const id = decodeURIComponent(match[1]!)
@@ -94,8 +94,8 @@ const recipeTitle = computed(() => {
 // const activeSettingsTutorial = ref('default')
 const routeHeaderMetadata = computed(() => {
   const { titleKey, subtitleKey, title, subtitle } = routeMeta.value
-  const resolvedTitle = (titleKey ? translateMetadata(t, titleKey) : title) ?? recipeTitle.value
-  const resolvedSubtitle = subtitleKey ? translateMetadata(t, subtitleKey) : subtitle
+  const resolvedTitle = (titleKey ? translateMetadata(t, titleKey) : title) ?? recipeName.value
+  const resolvedSubtitle = (subtitleKey ? translateMetadata(t, subtitleKey) : subtitle) ?? (titleKey ? recipeName.value : undefined)
 
   if (resolvedTitle || resolvedSubtitle) {
     return {

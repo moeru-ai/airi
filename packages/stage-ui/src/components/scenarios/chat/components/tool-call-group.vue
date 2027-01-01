@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { ToolCallRerunRequest } from '../../../../stores/tool-call-rerun'
 import type { ToolCardCall } from '../../../../stores/tool-cards'
-import type { ChatAssistantMessage, ChatSlicesToolCallResult } from '../../../../types/chat'
+import type { ChatSlicesToolCallResult } from '../../../../types/chat'
+import type { ReceiptLabel } from './computer-use-receipt'
 import type { ToolCallGroupItem, ToolCallState } from './tool-call-group'
 import type { ChatToolCallWidgetRegistry } from './tool-call-renderer'
 
@@ -36,8 +37,6 @@ const props = withDefaults(defineProps<{
   items: ToolCallGroupItem[]
   /** Reads the result by occurrence, even if the provider repeats a call id. */
   resultOf: (sliceIndex: number) => ChatSlicesToolCallResult | undefined
-  /** The same local reply that owns resultOf, never a lookup by provider call id. */
-  receiptOwner?: ChatAssistantMessage & { id?: string }
   /** Widgets by tool name. An unfolded row shows the widget when the widget can read the result of the call. */
   widgets: ChatToolCallWidgetRegistry
   /** The reply is still being written, so a call that finishes now is new. */
@@ -68,19 +67,22 @@ const stateLabels = {
   error: () => t('stage.chat.tool-calls.state.error'),
 }
 
-const evidenceLabels = {
+/** A few words at the end of the row of a desktop call. The summary says what the call did, and the dot says how it ended. */
+const receiptTexts = {
   'rejected': () => t('stage.chat.tool-calls.computer-use.rejected'),
   'unknown': () => t('stage.chat.tool-calls.computer-use.unknown'),
   'cancelled': () => t('stage.chat.tool-calls.computer-use.cancelled'),
   'denied': () => t('stage.chat.tool-calls.computer-use.denied'),
+  'not-run': () => t('stage.chat.tool-calls.computer-use.not-run'),
   'pending': () => t('stage.chat.tool-calls.computer-use.pending'),
-  'authorized': () => t('stage.chat.tool-calls.computer-use.authorized'),
+  'delivered': () => t('stage.chat.tool-calls.computer-use.delivered'),
   'observed': () => t('stage.chat.tool-calls.computer-use.observed'),
+  'no-screenshot': () => t('stage.chat.tool-calls.computer-use.no-screenshot'),
   'matched': () => t('stage.chat.tool-calls.computer-use.matched'),
   'mismatch': () => t('stage.chat.tool-calls.computer-use.mismatch'),
   'png': () => t('stage.chat.tool-calls.computer-use.png'),
   'invalid-png': () => t('stage.chat.tool-calls.computer-use.invalid-png'),
-}
+} satisfies Record<ReceiptLabel, () => string>
 
 const llmTools = useLlmToolsStore()
 const toolCards = useToolCardsStore()
@@ -94,26 +96,26 @@ const calls = computed(() => {
     // shows when no candidate leads to an icon.
     const result = props.resultOf(item.sliceIndex)
     const receipt = readComputerUseReceipt(item.toolCall, result, {
-      owner: props.receiptOwner,
-      index: item.sliceIndex,
       streaming: props.streaming,
       interrupted: props.interrupted,
     })
-    const iconMask = receipt ? undefined : tablerIconMask(icons)
     const label = receipt?.label
-    const evidence = label && evidenceLabels[label]()
+    const iconMask = label === 'unknown' ? undefined : tablerIconMask(icons)
     const widget = props.widgets[item.toolCall.toolName]
     const reading = widget?.read(result?.result, item.toolCall.args)
     const title = widget?.title?.(result?.result, item.toolCall.args)
-    const state = receipt?.interrupted || reading?.failed ? 'error' as const : resolveToolCallBlockState(result)
+    // A receipt settles its call, also an interrupted call that never gets a result.
+    const plainState = reading?.failed ? 'error' as const : resolveToolCallBlockState(result)
+    const state = receipt?.state ?? plainState
     // A desktop call keeps its receipt. Other results fall back to a card when no widget reads them.
     const read = !receipt && !reading && state === 'done' ? readToolCardCall(item.toolCall.toolName, item.toolCall.args, result?.result) : undefined
     const cardCall: ToolCardCall | undefined = read && { ...read, callId: `${props.messageId}/${item.key}`, toolName: item.toolCall.toolName, args: item.toolCall.args, summary, locale: locale.value, ...(props.sessionId ? { sessionId: props.sessionId } : {}) }
     return {
       ...item,
-      // A model summary can describe an intention. Only the receipt describes the outcome.
-      summary: receipt ? undefined : summary,
-      evidence,
+      summary,
+      // The row of a desktop call shows its status. Another row gives it to screen readers and as its hover title.
+      showsStatus: Boolean(label),
+      status: label ? receiptTexts[label]() : stateLabels[plainState](),
       needsManualCheck: receipt?.needsManualCheck,
       canRerun: canRerunToolCall(item.toolCall.toolName),
       name: title ? translateMetadata(t, title.key, title.params ?? {}) : toolDisplayName(item.toolCall.toolName),
@@ -142,22 +144,21 @@ const summary = computed(() => summarizeToolCallGroup(calls.value.map(call => ca
 const label = computed(() => {
   const value = summary.value
   if (value.count === 1) {
-    const { name, titled, evidence } = calls.value[0]!
-    if (evidence)
-      return evidence
+    const { name, titled } = calls.value[0]!
     if (titled)
       return name
     if (value.phase === 'running')
       return t('stage.chat.tool-calls.running-one', { name })
+    if (value.unknown)
+      return t('stage.chat.tool-calls.unknown-one', { name })
     return value.failed ? t('stage.chat.tool-calls.failed-one', { name }) : name
   }
   if (value.phase === 'running')
     return t('stage.chat.tool-calls.combo-running', { count: value.count })
-  if (calls.value.some(call => call.evidence)) {
-    const failed = calls.value.filter(call => !call.evidence && call.state === 'error').length
-    return failed ? t('stage.chat.tool-calls.computer-use.review-failed', { failed }) : t('stage.chat.tool-calls.computer-use.review', { count: value.count })
-  }
-  return value.failed ? t('stage.chat.tool-calls.combo-failed', { count: value.count, failed: value.failed }) : t('stage.chat.tool-calls.combo', { count: value.count })
+  const { count, failed, unknown } = value
+  if (unknown)
+    return failed ? t('stage.chat.tool-calls.combo-failed-unknown', { count, failed, unknown }) : t('stage.chat.tool-calls.combo-unknown', { count, unknown })
+  return failed ? t('stage.chat.tool-calls.combo-failed', { count, failed }) : t('stage.chat.tool-calls.combo', { count })
 })
 
 const reducedMotion = usePreferredReducedMotion()
@@ -190,11 +191,12 @@ function hitIcon(call: ToolCallGroupCall) {
   if (call.state === 'executing')
     return 'i-svg-spinners:ring-resize'
   // The error icon takes the place of a tool icon, so it comes from the same set.
-  return call.state === 'error' && !call.evidence ? 'i-tabler:circle-x' : call.icon
+  return call.state === 'error' ? 'i-tabler:circle-x' : call.icon
 }
 
 /**
  * A finished call marks its tool icon with a small dot. A running call shows a spinner in place of the icon, so it has no dot.
+ * A call with an unknown outcome or a waiting approval is neither a success nor a miss, so it has no dot.
  * The dot color only repeats the state: the row carries the state as text for screen readers and as its hover title.
  */
 const STATE_DOTS: Partial<Record<ToolCallState, string>> = {
@@ -299,7 +301,7 @@ function rerun(item: ToolCallGroupItem) {
             <button
               type="button"
               :aria-expanded="openCalls.has(call.key)"
-              :title="call.evidence ?? stateLabels[call.state]()"
+              :title="call.status"
               :class="[
                 'min-w-0 flex flex-1 items-center gap-1.5 rounded-lg px-1.5 py-1 text-start text-xs',
                 'outline-none transition-colors duration-200',
@@ -315,7 +317,7 @@ function rerun(item: ToolCallGroupItem) {
                 />
                 <!-- The ring takes the panel color, so the dot reads apart from the icon under it. -->
                 <span
-                  v-if="!call.evidence && STATE_DOTS[call.state]"
+                  v-if="STATE_DOTS[call.state]"
                   :class="[
                     'absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full',
                     'ring-1.5 ring-neutral-100 dark:ring-neutral-900',
@@ -323,15 +325,12 @@ function rerun(item: ToolCallGroupItem) {
                   ]"
                 />
               </span>
-              <!-- The summary names the row, and the unfolded details name the tool. A call without a summary shows the tool name. -->
-              <span v-if="call.evidence" :class="['min-w-0 flex flex-1 flex-col gap-0.5']">
-                <span :class="['truncate', 'text-primary-600 dark:text-primary-300']">{{ call.name }}</span>
-                <span :class="['text-xs leading-snug', 'text-neutral-700 dark:text-neutral-200']">{{ call.evidence }}</span>
-              </span>
-              <span v-else :class="['min-w-0 flex-1 truncate', 'text-primary-600 dark:text-primary-300']">
+              <!-- Each level says one thing once. The pill names the tool, the row says what this call did, and the details name the tool. -->
+              <!-- A call without a summary shows the tool name. -->
+              <span :class="['min-w-0 flex-1 truncate', 'text-primary-600 dark:text-primary-300']">
                 {{ call.summary ?? call.name }}<template v-if="call.summary && call.state === 'executing'">…</template>
               </span>
-              <span v-if="!call.evidence" :class="['sr-only']">{{ stateLabels[call.state]() }}</span>
+              <span :class="call.showsStatus ? ['shrink-0 text-[11px]', 'text-neutral-500 dark:text-neutral-400'] : ['sr-only']">{{ call.status }}</span>
             </button>
             <button
               v-if="props.canRerun && call.canRerun"

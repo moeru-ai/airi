@@ -2,6 +2,7 @@ import type { Database } from '../../libs/db'
 import type { PushedField } from './field-sync'
 
 import { createBadRequestError } from '@proj-airi/backend-shared/http'
+import { MARKET_CARD_SOURCE_KEY, MarketCardSourceSchema } from '@proj-airi/server-sdk-shared/v2'
 
 import * as v from 'valibot'
 
@@ -49,6 +50,7 @@ const knownFieldSchemas: Record<string, v.GenericSchema> = {
   '/extensions/airi/modules/live2d': objectSchema,
   '/extensions/airi/modules/displayModelId': textSchema,
   '/extensions/airi/modules/activeBackgroundId': textSchema,
+  [MARKET_CARD_SOURCE_KEY]: MarketCardSourceSchema,
 }
 
 function assertCardFields(fields: PushedField[]) {

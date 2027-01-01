@@ -15,6 +15,7 @@ import * as v from 'valibot'
 import { useLive2DMotionMagicSettings } from '../features/motions/live2d'
 import { createJsonDataExportAdapter, decodeJsonFile } from '../libs/data-transfer'
 import { clearSherpawModelAssets } from '../libs/providers/providers/sherpaw/model-assets'
+import { declaredPermissions } from '../libs/recipe-content'
 import { useChatStore } from '../stores/chat'
 import { useChatSessionStore } from '../stores/chat/session-store'
 import { useDisplayModelsStore } from '../stores/display-models'
@@ -88,12 +89,6 @@ function bindStoreFromSchema<
   return {
     state: () => pick<TStore, keyof TSchema['entries']>(store, v.keyof(schema).options),
     restore: (state: unknown) => store.$patch(current => Object.assign(current, state)),
-  }
-}
-
-async function restoreStoreBundle(bundle: ValidatedStoreBundle, owners: Record<string, StoreStateOwner>): Promise<void> {
-  for (const [key, owner] of Object.entries(owners)) {
-    await owner.restore(bundle[key])
   }
 }
 
@@ -234,18 +229,21 @@ export function useDataMaintenance() {
     webSearch: bindStoreFromSchema(webSearchStore, moduleSettingsSchemas.webSearch),
     discord: bindStoreFromSchema(discordStore, moduleSettingsSchemas.discord),
     factorio: bindStoreFromSchema(factorioStore, moduleSettingsSchemas.factorio),
-    // An old file also carries `proposalsEnabled`, which nothing reads. See `recipesStateSchema`.
-    recipes: {
-      state: () => ({ recipes: recipesStore.recipes }),
-      restore: (state) => {
-        const { recipes } = state as v.InferOutput<typeof moduleSettingsSchemas.recipes>
-        recipesStore.$patch((current: object) => Object.assign(current, { recipes }))
-      },
-    },
     memory: {
       ...bindStoreFromSchema(memoryStore, moduleSettingsSchemas.memory),
       restore: (state) => {
         memoryStore.restoreState(state as v.InferOutput<typeof moduleSettingsSchemas.memory>)
+      },
+    },
+    // The recipes come last. They go back in one write, so a module that fails before them leaves them as they are.
+    // An old file also carries `proposalsEnabled`, which nothing reads. See `recipesStateSchema`.
+    recipes: {
+      // The grants, the session lanes, and the turn of the switch stay on this device. A change that waits is no part of a
+      // backup.
+      state: () => ({ recipes: recipesStore.recipes.filter(recipe => !recipe.replaces).map(({ keepsSessionMode: _lanes, enabledId: _turn, ...recipe }) => ({ ...recipe, permissions: declaredPermissions(recipe.permissions) })) }),
+      restore: (state) => {
+        const { recipes } = state as v.InferOutput<typeof moduleSettingsSchemas.recipes>
+        return recipesStore.restoreBackup(recipes)
       },
     },
   } satisfies Record<keyof typeof moduleSettingsSchemas, StoreStateOwner>
@@ -256,7 +254,8 @@ export function useDataMaintenance() {
     containsSensitiveInformation?: (bundle: ExportStoreBundle) => boolean,
   ): DataExportAdapter<ExportStoreBundle> {
     const read = async () => {
-      await memoryStore.ready()
+      // Both stores read IndexedDB after they start, and a backup of an unread store holds nothing.
+      await Promise.all([memoryStore.ready(), recipesStore.ready()])
       return Object.fromEntries(Object.entries(owners).map(([key, owner]) => [key, v.parse(serializedStoreStateSchema, owner.state())]))
     }
     const format = schema.entries.format.literal
@@ -277,9 +276,18 @@ export function useDataMaintenance() {
   ): DataImportAdapter<ValidatedStoreBundle, unknown, Blob> {
     const exporter = createStoreExportAdapter(schema, owners)
     const validate = async (value: unknown) => v.parse(schema, value).data
-    const apply = async (value: ValidatedStoreBundle) => {
-      await restoreStoreBundle(value, owners)
+    /** The modules that the last import started to change, in their order. */
+    const started = new Set<string>()
+    const restoreModules = async (bundle: ValidatedStoreBundle, keys: Iterable<string>) => {
+      for (const key of keys) {
+        started.add(key)
+        await owners[key]!.restore(bundle[key])
+      }
       await afterApply?.()
+    }
+    const apply = async (value: ValidatedStoreBundle) => {
+      started.clear()
+      await restoreModules(value, Object.keys(owners))
     }
 
     return {
@@ -293,7 +301,8 @@ export function useDataMaintenance() {
         restore: async (snapshot) => {
           const file = new File([snapshot], 'settings-rollback.json', { type: 'application/json' })
           const previous = await validate(await decodeJsonFile(file))
-          await apply(previous)
+          // A module that the import did not reach keeps what another window changed since the capture.
+          await restoreModules(previous, [...started])
         },
       },
     }

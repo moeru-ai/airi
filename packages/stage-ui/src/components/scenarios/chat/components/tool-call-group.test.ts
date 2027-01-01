@@ -42,7 +42,7 @@ describe('tool call groups', () => {
   // The folded line follows the newest running call, then reports the total and the failures.
   it('summarizes running and settled calls', () => {
     expect(summarizeToolCallGroup(['done', 'executing'])).toEqual({ phase: 'running', count: 2, current: 1 })
-    expect(summarizeToolCallGroup(['done', 'error', 'done'])).toEqual({ phase: 'settled', count: 3, failed: 1 })
+    expect(summarizeToolCallGroup(['done', 'error', 'done'])).toEqual({ phase: 'settled', count: 3, failed: 1, unknown: 0 })
   })
 })
 

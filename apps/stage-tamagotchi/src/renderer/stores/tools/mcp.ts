@@ -104,7 +104,7 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
   }
 
   function dispose() {
-    runtime.reset()
+    runtime.cancelDiscovery()
     llmToolsStore.removeToolsByIds(...registeredToolIds())
     llmToolsetPromptsStore.clearToolsetPrompts('mcp-tools')
   }

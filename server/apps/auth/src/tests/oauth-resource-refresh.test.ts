@@ -8,12 +8,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import * as schema from '@proj-airi/auth-shared'
 
-import { createAuth, OIDC_CLIENT_ID_ELECTRON, OIDC_CLIENT_ID_POCKET, OIDC_CLIENT_ID_WEB, seedTrustedClients } from '../auth'
+import { createAuth, OIDC_CLIENT_ID_ELECTRON, OIDC_CLIENT_ID_MARKET, OIDC_CLIENT_ID_POCKET, OIDC_CLIENT_ID_WEB, seedTrustedClients } from '../auth'
 import { parseAuthEnv } from '../env'
 import { createTestDatabase } from './mock-db'
 
 const PUBLIC_URL = 'http://localhost:3000'
 const WEB_REDIRECT_URI = 'http://localhost:5173/auth/callback'
+const MARKET_REDIRECT_URI = 'https://market.example.com/auth/callback'
 const SECRET = 'test-secret-test-secret-test-secret'
 
 function signSessionCookie(token: string, secret: string): string {
@@ -53,6 +54,7 @@ describe('oauth provider resource authorization and refresh replay', () => {
       AUTH_GOOGLE_CLIENT_SECRET: 'google-secret',
       AUTH_GITHUB_CLIENT_ID: 'github-client',
       AUTH_GITHUB_CLIENT_SECRET: 'github-secret',
+      AUTH_MARKET_REDIRECT_URIS: MARKET_REDIRECT_URI,
     })
 
     await seedTrustedClients(authDb, env)
@@ -222,6 +224,7 @@ describe('oauth provider resource authorization and refresh replay', () => {
     [OIDC_CLIENT_ID_ELECTRON, `${PUBLIC_URL}/api/auth/oidc/electron-callback`],
     [OIDC_CLIENT_ID_POCKET, 'capacitor://localhost/auth/callback'],
     [OIDC_CLIENT_ID_POCKET, 'ai.moeru.airi-pocket://links/auth/callback'],
+    [OIDC_CLIENT_ID_MARKET, MARKET_REDIRECT_URI],
   ])('authorizes trusted client %s for redirect URI %s', async (clientId, redirectUri) => {
     const { codeChallenge } = createPkcePair()
     const authorizeUrl = new URL('/api/auth/oauth2/authorize', PUBLIC_URL)

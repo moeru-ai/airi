@@ -5,6 +5,7 @@ import { defineInvokeEventa, defineOutboundEventa } from '@moeru/eventa'
 
 import * as v from 'valibot'
 
+export * from './card-fields'
 export type {
   CreateAttachmentRequest,
   CreateAttachmentResponse,
@@ -34,6 +35,7 @@ export {
   WireAttachmentSchema,
 } from './chat'
 
+export * from './recipe-signatures'
 export * from './sync'
 
 export const AuthenticateRequestSchema = v.object({

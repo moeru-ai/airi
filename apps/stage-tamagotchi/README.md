@@ -68,12 +68,8 @@ Cancellation invalidates waiting approvals for the same source, session, and tur
 A committed operation keeps its actual result.
 Cancellation does not report that the operation never ran.
 
-For `computer_act`, Stage matches the Host receipt to the completed reply.
-Main checks the execution IDs and sends the receipt to other open chat windows over Eventa.
-Stage waits for Main to confirm the same delivery before it shows the receipt.
-A chat window retains the receipt across synchronized copies of the same reply.
-A change to the reply, the next request in that session, or a Stage reload revokes it.
-The transcript retains the tool result. A reopened reply asks the owner to check the app before another action.
+For `computer_act`, the chat reads the recorded tool result, so a call reads the same in a new reply and after a restart.
+If the answer to an action got lost, the chat asks the owner to check the app before another action.
 Delivery alone cannot confirm the task result. Desktop tools need a new call because a rerun replaces the original evidence.
 Chat also blocks a turn retry if it would discard a `computer_act` call, even when the stream ended before a result arrived.
 Check the app before sending a new request.
@@ -103,7 +99,7 @@ Native observation, screenshot reads, and history previews are currently denied 
 Trusted window capture requires lifecycle binding at dispatch. Window titles and model-supplied targets do not grant access.
 This containment does not establish admission for visual tasks. See `docs/ai/adr/2026-11-09-native-observation-admission.md`.
 
-Electron starts a private AUV daemon with the matching AUV SDK and CLI 0.0.43 on demand, over a private Unix socket or Windows named pipe.
+Electron starts a private AUV daemon with the matching AUV SDK and CLI 0.0.46 on demand, over a private Unix socket or Windows named pipe.
 Each CLI call runs its command on that daemon. The CLI and the daemon both write their traces and artifacts to the same store.
 It serializes commands across windows, stores artifacts under the app's user-data directory, and stops the daemon during app shutdown.
 The CLI runs without a shell. Model arguments cannot change the device, endpoint, run, or storage root.
