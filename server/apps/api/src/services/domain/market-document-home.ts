@@ -1,4 +1,5 @@
 import type { Database } from '../../libs/db'
+import type { accountVoices } from '../../schemas/account-documents'
 import type { characterCards } from '../../schemas/character-cards'
 import type { FieldSyncStore } from './field-sync'
 import type { MarketAcquisition, MarketItemHome } from './market-items'
@@ -7,8 +8,6 @@ import { MARKET_SOURCE_KEY, MarketSourceSchema } from '@proj-airi/server-sdk-sha
 import { and, asc, eq, gt, isNull, or } from 'drizzle-orm'
 
 import * as v from 'valibot'
-
-import { accountVoices } from '../../schemas/account-documents'
 
 /** The documents tables of the field-sync kinds that the market writes. Each has the `marketDocumentColumns`. */
 type MarketDocumentsTable = typeof characterCards | typeof accountVoices

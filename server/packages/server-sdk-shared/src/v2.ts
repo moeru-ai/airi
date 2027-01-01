@@ -6,7 +6,6 @@ import { defineInvokeEventa, defineOutboundEventa } from '@moeru/eventa'
 import * as v from 'valibot'
 
 export * from './card-fields'
-export * from './market-source'
 export type {
   CreateAttachmentRequest,
   CreateAttachmentResponse,
@@ -35,6 +34,7 @@ export {
   SendMessagesRequestSchema,
   WireAttachmentSchema,
 } from './chat'
+export * from './market-source'
 
 export * from './recipe-signatures'
 export * from './sync'
