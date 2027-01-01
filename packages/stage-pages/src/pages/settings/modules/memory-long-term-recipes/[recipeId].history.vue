@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { StorageReading } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
-import type { RecipeFields, RecipeHistory, RecipeHistoryEntry } from '@proj-airi/stage-ui/stores/recipes'
+import type { RecipeFields, RecipeHistory, RecipeVersion } from '@proj-airi/stage-ui/stores/recipes'
 
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
@@ -28,7 +28,7 @@ import { useRecipeFieldLabels } from '../components/recipe-field-labels'
 interface HistoryRow {
   key: string
   at: number
-  source: RecipeHistoryEntry['source']
+  source: RecipeVersion['source']
   restored?: number
   /** What the row compares with. Without it, there is nothing to compare, and the row does not open. */
   before?: RecipeFields
@@ -36,6 +36,8 @@ interface HistoryRow {
   comparesWithCurrent?: boolean
   after: RecipeFields
   state: 'waiting' | 'current' | 'past'
+  /** The block of this version. Its code does not run, and it does not take the place of the current one. */
+  block?: RecipeVersion['block']
   /** Set on a rejected change while its row folds away. */
   gone?: boolean
 }
@@ -44,7 +46,7 @@ const { t, locale } = useI18n()
 const route = useRoute()
 const recipesStore = useRecipesStore()
 const recipeStorage = useRecipeStorageStore()
-const { recipes, blocked } = storeToRefs(recipesStore)
+const { recipes, blocked, revocations } = storeToRefs(recipesStore)
 const { trackMemoryItemManaged } = useAnalytics()
 const approveRecipe = useRecipeApproval()
 const fieldLabels = useRecipeFieldLabels()
@@ -79,11 +81,12 @@ function rowsOf({ entries, waiting }: RecipeHistory): HistoryRow[] {
       comparesWithCurrent,
       after: entry.content,
       state: index === 0 ? 'current' : 'past',
+      block: entry.block,
     }
   })
   if (!waiting || !current)
     return past
-  return [{ key: `waiting:${waiting.id}`, at: waiting.updatedAt, source: waiting.recipe.source, before: current, after: approvedContentOf(current, waiting.recipe), state: 'waiting' }, ...past]
+  return [{ key: `waiting:${waiting.id}`, at: waiting.updatedAt, source: waiting.recipe.source, before: current, after: approvedContentOf(current, waiting.recipe), state: 'waiting', block: blocked.value.get(waiting.id) }, ...past]
 }
 
 /** Reads the history again. A later read replaces the rows, so an earlier one that ends late does nothing. */
@@ -118,9 +121,9 @@ async function read() {
   }
 }
 
-/** The records of the recipe and of its waiting change. Every window that changes one of them starts a new read. */
+/** The records of the recipe and of its waiting change. Every window that changes one of them starts a new read, and a new list of blocks does too. */
 const watched = computed(() => JSON.stringify(recipes.value.filter(recipe => recipe.id === recipeId.value || recipe.replaces === recipeId.value)))
-watch(watched, async () => {
+watch([watched, revocations], async () => {
   const first = status.value === 'loading'
   await read()
   // "View changes" on the edit page opens this page on the change that waits.
@@ -133,17 +136,23 @@ watch(watched, async () => {
 function storageCheckOf(row: HistoryRow) {
   const module = row.after.module ?? ''
   const stored = recipeStorage.recordOf(recipeId.value, PROFILE_CHAT_SCOPE_ID)
-  // The check runs the module, and no code of a blocked recipe runs.
-  if (!stored || blocked.value.has(recipeId.value) || row.state === 'current' || module === (history.value.entries[0]?.content.module ?? ''))
+  // The check runs the module, and no code of a blocked recipe or of a blocked version runs.
+  if (!stored || row.block || blocked.value.has(recipeId.value) || row.state === 'current' || module === (history.value.entries[0]?.content.module ?? ''))
     return undefined
   return { key: `${stored.updatedAt}\n${module}`, module, stored }
 }
 /** What the code of each opened row gets from the stored data, by the key of its check. */
 const readings = ref(new Map<string, StorageReading>())
-watch(() => rows.value.filter(row => opened.value.has(row.key)).flatMap(row => storageCheckOf(row) ?? []), async (checks) => {
-  for (const { key, module, stored } of checks) {
-    if (!readings.value.has(key))
-      readings.value.set(key, await storageReadingOf(module, stored))
+const checks = computed(() => rows.value.filter(row => opened.value.has(row.key)).flatMap(row => storageCheckOf(row) ?? []))
+watch(checks, async (list) => {
+  for (const { key, module, stored } of list) {
+    // A block that comes meanwhile takes the check out of the list, and then it gives no reading.
+    const wanted = () => checks.value.some(check => check.key === key)
+    if (readings.value.has(key) || !wanted())
+      continue
+    const reading = await storageReadingOf(module, stored, wanted)
+    if (wanted())
+      readings.value.set(key, reading)
   }
 })
 
@@ -165,6 +174,8 @@ function toggle(row: HistoryRow) {
 /** The edit page keeps its unsaved fields. Restore and Approve wait for them, because a new content under them shows as a conflict. */
 const hasDraft = (row: HistoryRow) => recipeDrafts.has(row.state === 'waiting' ? history.value.waiting?.id ?? '' : recipeId.value)
 function noteOf(row: HistoryRow) {
+  if (row.block)
+    return t('settings.pages.modules.memory-long-term.recipes.blocked', { reason: row.block.reason })
   if (hasDraft(row))
     return row.state === 'waiting' ? t('settings.pages.modules.memory-long-term.recipes.approve_unsaved') : t('settings.pages.modules.memory-long-term.recipes.history.restore_unsaved')
   return storageNoteOf(row)
@@ -308,14 +319,14 @@ const DOT_CLASSES = {
                   <TransitionVertical :duration="edgeDuration">
                     <div v-if="row.state !== 'current'">
                       <div :class="['flex flex-wrap items-center justify-end gap-x-3 gap-y-2', 'pt-3']">
-                        <p v-if="noteOf(row)" :class="['min-w-0 flex-1 basis-48', 'text-xs', hasDraft(row) ? 'text-neutral-500 dark:text-neutral-400' : 'text-red-600 dark:text-red-400']">
+                        <p v-if="noteOf(row)" :class="['min-w-0 flex-1 basis-48', 'text-xs', hasDraft(row) && !row.block ? 'text-neutral-500 dark:text-neutral-400' : 'text-red-600 dark:text-red-400']">
                           {{ noteOf(row) }}
                         </p>
                         <div v-if="row.state === 'waiting'" :class="['flex items-center gap-2']">
                           <Button size="sm" icon="i-mingcute:close-line" :label="t('settings.pages.modules.memory-long-term.recipes.reject')" :disabled="busy" @click="reject" />
-                          <Button size="sm" variant="primary" icon="i-mingcute:check-line" :label="t('settings.pages.modules.memory-long-term.recipes.approve')" :disabled="busy || hasDraft(row)" @click="approve(row)" />
+                          <Button v-if="!row.block" size="sm" variant="primary" icon="i-mingcute:check-line" :label="t('settings.pages.modules.memory-long-term.recipes.approve')" :disabled="busy || hasDraft(row)" @click="approve(row)" />
                         </div>
-                        <Button v-else size="sm" icon="i-mingcute:history-anticlockwise-line" :label="t('settings.pages.modules.memory-long-term.recipes.history.restore')" :disabled="busy || hasDraft(row)" @click="restore(row)" />
+                        <Button v-else-if="!row.block" size="sm" icon="i-mingcute:history-anticlockwise-line" :label="t('settings.pages.modules.memory-long-term.recipes.history.restore')" :disabled="busy || hasDraft(row)" @click="restore(row)" />
                       </div>
                     </div>
                   </TransitionVertical>

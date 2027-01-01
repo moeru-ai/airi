@@ -363,7 +363,7 @@ const heldNotice = computed<{ tone: 'warning' | 'danger', title: string, text: s
 })
 
 async function exportRecipe(recipe: Recipe) {
-  useDownload(new Blob([await recipeFileOf(recipe)], { type: 'application/json' }), recipeFileNameOf(recipe.name)).download()
+  useDownload(new Blob([await recipeFileOf(recipe, signatures.judge)], { type: 'application/json' }), recipeFileNameOf(recipe.name)).download()
 }
 
 async function toggleRecipeEnabled(id: string, value: boolean) {

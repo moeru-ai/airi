@@ -266,7 +266,7 @@ const recipeStorage = useRecipeStorageStore()
 const declaredStorage = ref<CardStorageDeclaration>()
 // `storageOf` runs the module, so a blocked recipe declares nothing. What its cards stored still shows.
 watch(() => props.blocked ? undefined : props.recipe?.module, async (module) => {
-  declaredStorage.value = await storageOf(module)
+  declaredStorage.value = await storageOf(module, () => !props.blocked)
 }, { immediate: true })
 /**
  * What the cards of the recipe stored for the account that is signed in. A change that waits for approval has no

@@ -44,11 +44,7 @@ export async function loadRecipeCards(recipe: RecipeCardSource): Promise<LoadedR
     try {
       // QuickJS loads only for a recipe with card scripts, so the chat does not carry it until one comes.
       const { CardScript } = await import('../../../libs/bubble-cards/script')
-      script = await CardScript.load(recipe.module, `recipe-${recipe.id}.js`)
-      if (blocked.value.has(recipe.id)) {
-        script.dispose()
-        script = undefined
-      }
+      script = await CardScript.load(recipe.module, `recipe-${recipe.id}.js`, () => !blocked.value.has(recipe.id))
     }
     catch (error) {
       console.warn(`[recipes] The module of the recipe "${recipe.id}" did not load:`, errorMessageFrom(error))

@@ -151,6 +151,17 @@ export function publishedNameOf({ name, publishedName }: Pick<Recipe, 'name' | '
   return publishedName ?? name
 }
 
+/**
+ * A recipe with other fields, for example after an edit, an approval, or a restore. A name that someone writes is the
+ * name of the recipe everywhere, so the one before it goes.
+ */
+export function recipeWith(recipe: Recipe, fields: Partial<Recipe>): Recipe {
+  const next = { ...recipe, ...fields }
+  if (next.name !== recipe.name)
+    delete next.publishedName
+  return next
+}
+
 /** A recipe under a name that this device gives it, because another recipe has its name. */
 export function renamedRecipe(recipe: Recipe, name: string): Recipe {
   return name === recipe.name ? recipe : { ...recipe, name, publishedName: publishedNameOf(recipe) }

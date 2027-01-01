@@ -1,7 +1,7 @@
 import type { Recipe, RecipeToken } from '@proj-airi/core-agent'
 
 import type { RecipeFields } from '../stores/recipes'
-import type { KeptRecipe } from './recipe-signature'
+import type { KeptRecipe, RecipeJudge } from './recipe-signature'
 
 import { RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { RecipeTokenSchema } from '@proj-airi/server-sdk-shared'
@@ -10,7 +10,7 @@ import * as v from 'valibot'
 
 import { recipeCardsSchema, recipeDecisionActionSchema, recipeDecisionQuestionSchema } from '../composables/data-maintenance-schemas'
 import { decisionTargetsOf } from './recipe-content'
-import { isAsSigned, publishedOf, recipeHashOf } from './recipe-signature'
+import { passedTokenOf, publishedOf, recipeHashOf } from './recipe-signature'
 
 /**
  * A recipe as a file, to share it or move it to another device. The file holds what the recipe does, its code, its
@@ -49,17 +49,18 @@ export interface RecipeFile {
 
 /**
  * The file of a recipe, as JSON text. A recipe that still does what its author signed leaves with the signature and the
- * name of the author, so the next person can verify it. A changed recipe leaves without a signature.
+ * name of the author, so the next person can verify it. A changed recipe leaves without a signature, and so does one
+ * whose signature `judge` finds invalid.
  *
  * @example
- * await recipeFileOf({ name: 'Morning', description: 'At the first chat of a day', instructions: 'Say good morning.', keywords: [] })
+ * await recipeFileOf({ name: 'Morning', description: 'At the first chat of a day', instructions: 'Say good morning.', keywords: [] }, undefined)
  * // => '{\n  "format": "airi-recipe",\n  "version": 1,\n  "recipe": { "name": "Morning", ... }\n}'
  */
-export async function recipeFileOf(recipe: KeptRecipe): Promise<string> {
+export async function recipeFileOf(recipe: KeptRecipe, judge: RecipeJudge | undefined): Promise<string> {
   // The grants of the owner and what the cards stored stay on this device. The device that imports the file asks again.
   // The stored data is about the owner, for example a history of results, so a shared file never carries it.
   const { member } = await publishedOf(recipe)
-  const signature = await isAsSigned(recipe) ? recipe.signed : undefined
+  const signature = await passedTokenOf(recipe, judge)
   return JSON.stringify({ format: 'airi-recipe', version: 1, recipe: member, ...(signature ? { signature } : {}) }, null, 2)
 }
 

@@ -433,12 +433,16 @@ export class CardScript {
   private clockShiftMs = 0
 
   /**
-   * Evaluates the module source of a card script.
+   * Evaluates the module source of a card script. The first load of a window waits for QuickJS, and a block of the recipe
+   * can come meanwhile. So `mayRun` answers right before the evaluation, with no await between.
    *
-   * @throws {Error} When the module does not evaluate, or exports none of `view`, `cards`, and `tools`.
+   * @throws {Error} When `mayRun` refuses, when the module does not evaluate, or when it exports none of `view`, `cards`,
+   * and `tools`.
    */
-  static async load(source: string, name: string): Promise<CardScript> {
+  static async load(source: string, name: string, mayRun?: () => boolean): Promise<CardScript> {
     const quickjs = await getQuickJS()
+    if (mayRun && !mayRun())
+      throw new Error(`The recipe of the module ${name} stopped before the module ran.`)
     const runtime = quickjs.newRuntime()
     runtime.setMemoryLimit(MEMORY_LIMIT_BYTES)
     runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))

@@ -17,7 +17,12 @@ export function recipeScriptOf(recipe: Pick<Recipe, 'id' | 'module'>): Promise<C
     return cached.script
   if (cached)
     void cached.script.then(script => script.dispose(), () => {})
-  const script = import('./script').then(({ CardScript }) => CardScript.load(module, `recipe-${recipe.id}.js`))
+  const script: Promise<CardScript> = import('./script').then(({ CardScript }) => CardScript.load(
+    module,
+    `recipe-${recipe.id}.js`,
+    // A recipe that left the usable ones while QuickJS loaded is no longer in the cache, for example after a block.
+    () => loaded.get(recipe.id)?.script === script,
+  ))
   loaded.set(recipe.id, { module, script })
   script.catch(() => {
     if (loaded.get(recipe.id)?.script === script)

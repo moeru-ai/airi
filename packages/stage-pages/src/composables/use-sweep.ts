@@ -23,7 +23,6 @@ export function useSweep(surface: () => HTMLElement | null | undefined, isBack: 
   const reducedMotion = usePreferredReducedMotion()
   const still = () => reducedMotion.value === 'reduce'
 
-  /** The last way of the edge, as the places on the screen where it starts and ends. */
   let way: { from: number, to: number, animation?: Animation, fresh: boolean } | undefined
 
   /** The way of the edge for the current change. The parts of one update share it. */

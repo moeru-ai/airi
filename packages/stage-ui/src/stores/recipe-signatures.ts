@@ -2,7 +2,7 @@ import type { Recipe, RecipeToken } from '@proj-airi/core-agent'
 
 import type { RecipeFile } from '../libs/recipe-file'
 import type { RecipeJudge } from '../libs/recipe-signature'
-import type { RecipeAuthor, RecipeCase } from '../libs/recipe-signing-cloud'
+import type { RecipeAuthor, RecipeRefusal } from '../libs/recipe-signing-cloud'
 
 import { errorMessageFrom } from '@moeru/std'
 import { useIntervalFn } from '@vueuse/core'
@@ -35,7 +35,7 @@ export interface RecipeTerms {
  * - `failed`: the network, Cloud, or the storage of the device failed, or the recipe got another signature meanwhile.
  *   Another press can succeed.
  */
-export type RecipeSignResult = { state: 'signed' } | { state: 'failed' } | ({ state: 'revoked' | 'taken-down' } & RecipeCase)
+export type RecipeSignResult = { state: 'signed' } | { state: 'failed' } | RecipeRefusal
 
 /**
  * The signatures of the recipes: when this window asks Cloud, and what it knows from the answers.
@@ -75,8 +75,8 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
 
   const authors = shallowRef<ReadonlyMap<string, RecipeAuthor>>(new Map())
   /**
-   * How the last request about each author id ended. Cloud also answers for an id that it does not know, and `authors` then
-   * has no entry. Without an answer, nobody knows whether the account that is signed in is the author.
+   * Whether Cloud said who each author id is. Cloud also answers for an id that it does not know, and `authors` then has no
+   * entry. Without an answer, nobody knows whether the account that is signed in is the author.
    */
   const lookUps = shallowRef<ReadonlyMap<string, 'answered' | 'failed'>>(new Map())
   const refused = shallowRef<ReadonlySet<string>>(new Set())
@@ -101,7 +101,11 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
   async function lookUpAuthors(ids: readonly string[]) {
     if (!active.value || !ids.length)
       return
-    const ended = (state: 'answered' | 'failed') => lookUps.value = new Map([...lookUps.value, ...ids.map(id => [id, state] as const)])
+    const ended = (state: 'answered' | 'failed') => {
+      // The account of an author id never changes, so an answer holds for the session, and a later failure keeps it.
+      const open = ids.filter(id => lookUps.value.get(id) !== 'answered')
+      lookUps.value = new Map([...lookUps.value, ...open.map(id => [id, state] as const)])
+    }
     try {
       const found = await cloud.lookUpAuthors(ids)
       const next = new Map([...authors.value, ...found.map(author => [author.id, author] as const)])
@@ -117,23 +121,27 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
 
   /**
    * The token with a new signature, when only a leaked key signed it. Cloud signs a payload that it has a record of. A
-   * payload that it never signed is forged, so {@link judge} refuses it from now on.
+   * payload that it never signed is forged, so {@link judge} refuses it from now on. For a blocked recipe, the token stays
+   * as it is, and `refusal` has the block.
    */
-  async function renewed(token: RecipeToken): Promise<RecipeToken> {
+  async function renewed(token: RecipeToken): Promise<{ token: RecipeToken, refusal?: RecipeRefusal }> {
     if (!active.value || !judge.value || !needsNewSignature(token, judge.value))
-      return token
+      return { token }
     const answer = await cloud.renew(token)
-    if (answer !== 'never-signed')
-      return answer ?? token
-    refused.value = new Set([...refused.value, token.payload])
-    return token
+    switch (answer.state) {
+      case 'signed': return { token: answer.token }
+      case 'never-signed':
+        refused.value = new Set([...refused.value, token.payload])
+        return { token }
+      case 'failed': return { token }
+      default: return { token, refusal: answer }
+    }
   }
 
-  /** Gives a stored recipe a new signature when only a leaked key signed it. */
   async function renew(recipe: Recipe) {
     if (!recipe.signed)
       return
-    const token = await renewed(recipe.signed)
+    const { token } = await renewed(recipe.signed)
     if (token !== recipe.signed)
       await recipesStore.setSignature(recipe.id, token, recipe.signed)
   }
@@ -149,20 +157,33 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
    */
   async function inspect(file: RecipeFile) {
     await refresh()
-    const token = file.token && await renewed(file.token)
+    const renewal = file.token && await renewed(file.token)
+    const token = renewal?.token
     const view = await fileSignatureViewOf(file.content, token, judge.value)
     return {
       standing: view.standing,
       kept: await importedFieldsOf(file.recipe, file.content, token, view),
-      block: await blockOf(file),
+      // Cloud can know a block that the list of this device does not have yet.
+      block: await blockOf(file) ?? renewal?.refusal,
     }
   }
 
   async function sign(recipe: Recipe, terms: RecipeTerms): Promise<RecipeSignResult> {
+    const result = await requestSignature(recipe, terms)
+    // The list of this device does not have the block yet. With the new list, the recipe stops now.
+    if (result.state === 'revoked')
+      await refresh()
+    return result
+  }
+
+  async function requestSignature(recipe: Recipe, terms: RecipeTerms): Promise<RecipeSignResult> {
     const { member, hash: content } = await publishedOf(recipe)
     if (!active.value || !content)
       return { state: 'failed' }
-    const base = recipe.signed && await renewed(recipe.signed)
+    const renewal = recipe.signed && await renewed(recipe.signed)
+    if (renewal?.refusal)
+      return renewal.refusal
+    const base = renewal?.token
     // Only a leaked key signed the base, and Cloud did not sign it again now. A signature without the base loses the
     // sources and the version of the recipe, so the owner tries again later.
     if (base && judge.value && needsNewSignature(base, judge.value))

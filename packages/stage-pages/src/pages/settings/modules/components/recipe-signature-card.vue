@@ -77,8 +77,9 @@ const signedIn = computed(() => signatures.signedIn)
 const relicensing = ref(false)
 const signable = computed(() => isSignable(props.recipe, props.view.standing, props.block !== undefined))
 const drafting = computed(() => signedIn.value && !props.block && identified.value && (signable.value || (relicensing.value && own.value)))
-/** The owner can sign the recipe only after Cloud says whose recipe it is, and the request for it failed. */
-const unidentified = computed(() => signedIn.value && signable.value && !identified.value)
+/** The request for the author failed. A signature and a change of the license both wait for its answer. */
+const unidentified = computed(() => signedIn.value && !props.block && release.value !== undefined
+  && (signable.value || props.view.standing === 'valid') && signatures.lookUps.get(release.value.author.id) === 'failed')
 const nextVersion = computed(() => own.value && release.value ? release.value.version + 1 : 1)
 
 /** The owner can give the signed recipe another license. */
@@ -101,8 +102,14 @@ function resetTerms() {
   holder.value = (own.value ? release.value?.copyright?.holder : undefined) ?? auth.user?.name ?? ''
 }
 resetTerms()
-// The form opens only after Cloud says whose recipe it is, so the owner typed nothing yet.
-watch(identified, resetTerms)
+// The form opens after Cloud says whose recipe it is. Only a new session takes that answer back, for example a sign-out,
+// and the next account starts with its own terms.
+watch(identified, (known) => {
+  if (known)
+    resetTerms()
+  else
+    relicensing.value = false
+})
 const holds = computed(() => license.value !== NO_NOTICE)
 const year = computed(() => (own.value ? release.value?.copyright?.year : undefined) ?? getYear(Date.now()))
 const sameTerms = computed(() => props.view.standing === 'valid' && license.value === release.value?.license && (holds.value ? holder.value.trim() : undefined) === release.value?.copyright?.holder)
@@ -500,7 +507,8 @@ const LABEL = 'm-0 text-xs font-normal text-neutral-500 dark:text-neutral-400'
       </TransitionVertical>
 
       <TransitionVertical :duration="edgeDuration">
-        <div v-if="failure">
+        <!-- After the block reaches this device, the head of the card shows it. -->
+        <div v-if="failure && !block">
           <div :class="['pt-4']">
             <Alert v-if="failure.state === 'failed'" tone="warning" live="polite">
               {{ t('settings.pages.modules.memory-long-term.recipes.signature.failed') }}

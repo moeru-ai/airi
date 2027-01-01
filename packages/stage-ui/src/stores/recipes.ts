@@ -1,9 +1,10 @@
 import type { Recipe, RecipeContent, RecipePermission, RecipeToken } from '@proj-airi/core-agent'
 import type { RecipeRevocation } from '@proj-airi/server-sdk-shared'
 
-import type { RecipeAcceptResult, RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord, RecipeRestoreResult } from '../database/repos/recipes.repo'
+import type { RecipeHistoryEntry } from '../database/repos/recipe-history.repo'
+import type { RecipeAcceptResult, RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord, RecipeRestoreResult, RecipeHistory as StoredRecipeHistory } from '../database/repos/recipes.repo'
 import type { DocumentCollection } from '../libs/account-sync/document-collection'
-import type { RecipeTrust, TrustedKeys } from '../libs/recipe-signature'
+import type { KeptRecipe, RecipeTrust } from '../libs/recipe-signature'
 
 import { errorMessageFrom } from '@moeru/std'
 import { isStartableRecipe, usableRecipes } from '@proj-airi/core-agent'
@@ -17,12 +18,13 @@ import { documentSyncRepo } from '../database/repos/document-sync.repo'
 import { recipeTrustRepo } from '../database/repos/recipe-trust.repo'
 import { recipesRepo } from '../database/repos/recipes.repo'
 import { RECIPES_FEED } from '../libs/account-sync/document-feed'
+import { approvedContentOf, recipeWith } from '../libs/recipe-content'
 import { clientKeysOf, publishedOf, revocationListOf, revocationOf } from '../libs/recipe-signature'
 import { joinRecipe, recipeConflictCopy, recipeDocumentId, recipeIdOfDocument, splitRecipe } from '../libs/recipe-sync/recipe-fields'
 import { useRecipeStorageStore } from './recipe-storage'
 
 export type { RecipeHistoryEntry } from '../database/repos/recipe-history.repo'
-export type { RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeHistory } from '../database/repos/recipes.repo'
+export type { RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult } from '../database/repos/recipes.repo'
 
 /** The fields that the owner writes in the recipe editor. */
 export type RecipeFields = RecipeContent
@@ -31,19 +33,12 @@ export type { DecisionAction, Recipe, RecipeCard, RecipePermission } from '@proj
 
 const NO_REVOCATIONS: readonly RecipeRevocation[] = Object.freeze([])
 
-/**
- * The blocks of the recipes, by recipe id. A change that waits has the block of the recipe that it changes: it starts from
- * the same code, and it uses the grants of that recipe.
- */
-async function blockedOf(records: readonly RecipeRecord[], revocations: readonly RecipeRevocation[], trusted: TrustedKeys) {
-  // Most lists are empty, and then no recipe needs its hash.
-  if (!revocations.length)
-    return new Map<string, RecipeRevocation>()
-  const covered = new Map(await Promise.all(records.map(async ({ id, recipe }) => [id, revocationOf(revocations, (await publishedOf(recipe)).hash, recipe.signed, trusted)] as const)))
-  return new Map(records.flatMap(({ id, recipe }) => {
-    const block = covered.get(id) ?? (recipe.replaces ? covered.get(recipe.replaces) : undefined)
-    return block ? [[id, block] as const] : []
-  }))
+/** An entry of the history of a recipe, with the block that the recipe has after a restore of it. */
+export type RecipeVersion = RecipeHistoryEntry & { block?: RecipeRevocation }
+
+/** See `recipesRepo.history`. */
+export interface RecipeHistory extends Pick<StoredRecipeHistory, 'waiting'> {
+  entries: RecipeVersion[]
 }
 
 /**
@@ -86,6 +81,32 @@ export const useRecipesStore = defineStore('recipes', () => {
    */
   const decisionTargets = computed(() => recipes.value.filter(recipe => !recipe.replaces && isStartableRecipe(recipe)))
 
+  /**
+   * The block that covers the content or the signature of `recipe`. The recipe can be one that no record holds, for
+   * example what a restore saves.
+   */
+  async function blockOf(recipe: KeptRecipe): Promise<RecipeRevocation | undefined> {
+    // Most lists are empty, and then no recipe needs its hash.
+    if (!revocations.value.length)
+      return undefined
+    return revocationOf(revocations.value, (await publishedOf(recipe)).hash, recipe.signed, keyRing.value.trusted)
+  }
+
+  /**
+   * The blocks of the stored recipes, by recipe id. A change that waits also has the block of the recipe that it changes,
+   * because it starts from the same code and uses the same grants. It also has the block of what its approval saves, which
+   * can hold later edits of the owner.
+   */
+  async function blocksOf(live: readonly RecipeRecord[]) {
+    const own = new Map(await Promise.all(live.map(async ({ id, recipe }) => [id, await blockOf(recipe)] as const)))
+    const all = await Promise.all(live.map(async ({ id, recipe }) => {
+      const target = live.find(record => record.id === recipe.replaces)?.recipe
+      const block = own.get(id) ?? (target && (own.get(target.id) ?? await blockOf(recipeWith(target, approvedContentOf(target, recipe)))))
+      return block ? [[id, block] as const] : []
+    }))
+    return new Map(all.flat())
+  }
+
   /** Reads the recipes again, after the reads that started before. */
   function load() {
     pendingLoad = pendingLoad.catch(() => {}).then(async () => {
@@ -95,7 +116,7 @@ export const useRecipesStore = defineStore('recipes', () => {
         live = await recipesRepo.list()
       if (!isEqual(stored, trust.value))
         trust.value = stored
-      const covered = await blockedOf(live, revocations.value, keyRing.value.trusted)
+      const covered = await blocksOf(live)
       // The blocks come before the recipes, so a blocked recipe of another device never runs in between.
       if (!isEqual(covered, blocked.value))
         blocked.value = covered
@@ -217,9 +238,12 @@ export const useRecipesStore = defineStore('recipes', () => {
   /**
    * Approves a recipe that waits, and turns it on. A change of an approved recipe moves into that recipe. See
    * `recipesRepo.accept`. `shown` is what the owner saw. A record whose content differs from it stays, and the result
-   * says `stale`. Every window and conversation that waits on the recipe hears the decision.
+   * says `stale`. A blocked change never takes the place of a recipe that runs, and the result says `blocked`. Every
+   * window and conversation that waits on the recipe hears the decision.
    */
-  async function accept(id: string, shown: RecipeContent): Promise<RecipeAcceptResult> {
+  async function accept(id: string, shown: RecipeContent): Promise<RecipeAcceptResult | 'blocked'> {
+    if (blocked.value.has(id))
+      return 'blocked'
     const result = await recipesRepo.accept(id, shown, Date.now())
     const target = recipes.value.find(recipe => recipe.id === id)?.replaces
     await publish(target ? [id, target] : [id])
@@ -267,12 +291,19 @@ export const useRecipesStore = defineStore('recipes', () => {
   }
 
   /** What an approved recipe did over time. See `recipesRepo.history`. */
-  function historyOf(id: string) {
-    return recipesRepo.history(id)
+  async function historyOf(id: string): Promise<RecipeHistory> {
+    const { entries, waiting } = await recipesRepo.history(id)
+    const recipe = recipes.value.find(item => item.id === id)
+    return { entries: await Promise.all(entries.map(async entry => ({ ...entry, block: recipe && await blockOf(recipeWith(recipe, entry.content)) }))), waiting }
   }
 
-  /** Gives a recipe the content that it had at `at`, the time of an entry of its history. See `recipesRepo.restore`. */
-  async function restore(id: string, at: number): Promise<RecipeRestoreResult> {
+  /**
+   * Gives a recipe the content that it had at `at`, the time of an entry of its history. See `recipesRepo.restore`. A
+   * blocked version stays in the history, and the result says `blocked`.
+   */
+  async function restore(id: string, at: number): Promise<RecipeRestoreResult | 'blocked'> {
+    if ((await historyOf(id)).entries.find(entry => entry.at === at)?.block)
+      return 'blocked'
     const result = await recipesRepo.restore(id, at, Date.now())
     await publish([id])
     return result
@@ -373,6 +404,7 @@ export const useRecipesStore = defineStore('recipes', () => {
     keyRing,
     revocations,
     blocked,
+    blockOf,
     usable,
     startable,
     decisionTargets,

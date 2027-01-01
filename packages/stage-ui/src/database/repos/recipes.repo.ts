@@ -7,7 +7,7 @@ import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { normalizeKey, prefixStorage } from 'unstorage'
 
-import { approvedContentOf, changedKeys, declaredContentOf, recipeContentOf, recipeNameKeyOf, recipeNamesOf, recipeWithName, renamedRecipe, sharedRecipeNamesOf, uniqueRecipeName } from '../../libs/recipe-content'
+import { approvedContentOf, changedKeys, declaredContentOf, recipeContentOf, recipeNameKeyOf, recipeNamesOf, recipeWith, recipeWithName, renamedRecipe, sharedRecipeNamesOf, uniqueRecipeName } from '../../libs/recipe-content'
 import { recipeWithFittingMember } from '../../libs/recipe-file'
 import { listRawItems, storage } from '../storage'
 import { recipeHistoryRepo } from './recipe-history.repo'
@@ -123,12 +123,6 @@ function withLanes(recipe: Recipe, lanes: Recipe['keepsSessionMode']) {
     recipe.keepsSessionMode = lanes
   else
     delete recipe.keepsSessionMode
-}
-
-/** A name that the owner or the character writes is the name of the recipe everywhere, so the one before it goes. */
-function withWrittenName(recipe: Recipe, before: Recipe) {
-  if (recipe.name !== before.name)
-    delete recipe.publishedName
 }
 
 /**
@@ -376,11 +370,10 @@ export const recipesRepo = {
       if (!stored || 'deleted' in stored)
         return 'gone'
       const { keepsSessionMode, ...rest } = fields
-      const next: Recipe = { ...stored.recipe, ...rest }
+      const next = recipeWith(stored.recipe, rest)
       // A change that waits carries the name of its recipe, so that recipe has the name of the change and takes no conflict.
       if (next.name !== stored.recipe.name && nameHolderOf(all, next.name, stored.recipe.replaces ?? id))
         return 'name-taken'
-      withWrittenName(next, stored.recipe)
       withGrants(next, grants)
       const sets = 'keepsSessionMode' in fields
       const holds = sets && sameCode(shownModule, next.module)
@@ -422,12 +415,11 @@ export const recipesRepo = {
         return undefined
       const waiting = target.recipe.approved ? live.find(record => record.recipe.replaces === targetId) : target
       if (waiting) {
-        const next = plain({ ...waiting, recipe: { ...waiting.recipe, ...fields }, updatedAt })
+        const next = plain({ ...waiting, recipe: recipeWith(waiting.recipe, fields), updatedAt })
         // A recipe that waits for its first approval has its name already, so a new name takes the check of an edit. A
         // change of an approved recipe carries the name of that recipe, and its approval checks the name.
         if (!next.recipe.replaces && next.recipe.name !== waiting.recipe.name && nameHolderOf(live, next.recipe.name, waiting.id))
           return 'name-taken'
-        withWrittenName(next.recipe, waiting.recipe)
         await save(batch, next, waiting)
         return next
       }
@@ -465,11 +457,10 @@ export const recipesRepo = {
         return 'accepted'
       }
       const content = approvedContentOf(target.recipe, stored.recipe)
-      const next: Recipe = { ...target.recipe, ...content, permissions: permissionsWithGrants(content.permissions, [target.recipe, stored.recipe]) }
+      const next = recipeWith(target.recipe, { ...content, permissions: permissionsWithGrants(content.permissions, [target.recipe, stored.recipe]) })
       // A change that keeps the name keeps a name that the recipe has, so only a new name can be taken.
       if (next.name !== target.recipe.name && nameHolderOf(all, next.name, target.id))
         return 'name-taken'
-      withWrittenName(next, target.recipe)
       withLanes(next, lanesFor(target.recipe, next.module))
       await save(batch, { ...target, recipe: next, updatedAt }, target, { source: stored.recipe.source })
       await bury(batch, id, updatedAt)
@@ -517,8 +508,7 @@ export const recipesRepo = {
       const content = recipeContentOf(entry.content)
       if (content.name !== stored.recipe.name && nameHolderOf(all, content.name, id))
         return 'name-taken'
-      const next: Recipe = { ...stored.recipe, ...content, permissions: permissionsWithGrants(content.permissions, [stored.recipe]) }
-      withWrittenName(next, stored.recipe)
+      const next = recipeWith(stored.recipe, { ...content, permissions: permissionsWithGrants(content.permissions, [stored.recipe]) })
       withLanes(next, lanesFor(stored.recipe, next.module))
       await save(batch, { ...stored, recipe: next, updatedAt }, stored, { source: 'restore', restored: at })
       return 'restored'

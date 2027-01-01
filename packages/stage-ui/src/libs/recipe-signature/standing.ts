@@ -70,7 +70,7 @@ async function viewOf(token: RecipeToken | undefined, judge: RecipeJudge | undef
  * Whether a recipe is still what its author signed. The release in the token decides, so nothing that a backup or another
  * device says about the recipe can pass a changed one as signed.
  */
-export async function isAsSigned(recipe: KeptRecipe): Promise<boolean> {
+async function isAsSigned(recipe: KeptRecipe): Promise<boolean> {
   const release = recipe.signed && releaseOf(recipe.signed)
   if (!release)
     return false
@@ -89,6 +89,15 @@ export function signatureViewOf(recipe: KeptRecipe, judge: RecipeJudge | undefin
 /** What the owner can know about the signature of a file, before the import. */
 export function fileSignatureViewOf(member: { name: string }, token: RecipeToken | undefined, judge: RecipeJudge | undefined) {
   return viewOf(token, judge, async release => release.name === member.name && release.content === await recipeContentHash(member))
+}
+
+/**
+ * The token that leaves the device with a recipe. It fits the content, and no key refutes it. A token that nothing
+ * verified yet goes along, so a signed-out owner can pass the recipe on, and another client verifies it.
+ */
+export async function passedTokenOf(recipe: KeptRecipe, judge: RecipeJudge | undefined): Promise<RecipeToken | undefined> {
+  const { standing } = await signatureViewOf(recipe, judge)
+  return standing !== 'invalid' && await isAsSigned(recipe) ? recipe.signed : undefined
 }
 
 /** Whether only a leaked key signed a token. Cloud signs its payload again when it has a record of it. */

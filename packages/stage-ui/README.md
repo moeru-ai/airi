@@ -95,8 +95,9 @@ AIRI Cloud signs a recipe for its author. The author, the version, and the licen
 - `RecipeSigningCloud` (`libs/recipe-signing-cloud.ts`) owns the signing routes of Cloud: the requests, their session, the request ids, and the meaning of each answer.
 - `useRecipeSignaturesStore` (`stores/recipe-signatures.ts`) decides when the client asks Cloud and what it does with an answer. It signs, renews a signature after a key leaked, and keeps the nicknames of authors.
 - `useRecipesStore().blocked` has the recipes that the stored list covers. `usable` leaves them out, so they do not run. `loadRecipeCards()` loads no code of them, so their previews do not run either. The list also holds offline and after a sign-out.
+- `useRecipesStore().blockOf()` gives the block of a content that no record holds, for example an earlier version. `accept()` and `restore()` refuse a blocked version. A caller of `CardScript.load()` passes `mayRun`, which answers right before the code runs.
 - `useRecipeSignatures()` (`composables/use-recipe-signatures.ts`) gives a page the result for each recipe that it shows.
-- `recipeFileOf()` writes the signature into the file only while the recipe has the content that its author signed.
+- `recipeFileOf()` writes the signature into the file only while the recipe has the content that its author signed, and the client does not know the signature to be false.
 
 The Cloud flag `recipe-signatures` shows the signatures.
 

@@ -96,7 +96,10 @@ The list is complete, and the client compares it on the device. So a request doe
 - A token that a trusted key refutes is forged. The recipe id and the author id in it count for nothing. The ids in a token of an unknown or leaked key still count.
 - `issuedAt` tells how old the list is when the network fails.
 - After the revocation of a key, a client drops a list that only this key signed.
-- A client stops an installed recipe that the list covers, and shows the case and the reason. No code of the recipe runs: no preview, no reading of its storage, and no check of a change that the character proposes. A change that waits for the approval of the owner has the block of its recipe.
+- A client stops an installed recipe that the list covers, and shows the case and the reason. No code of the recipe runs: no preview, no reading of its storage, and no check of a change that the character proposes.
+- A change that waits for the approval of the owner has the block of its recipe. It also has a block of its own content, and of the content that the approval saves.
+- An approval or a restore never puts a blocked version in the place of the current one. The owner can still read and reject it.
+- A client compares a recipe with the list again right before its code runs, because the list can change while the code loads.
 
 | Scope | Target | Covers |
 | --- | --- | --- |
@@ -109,9 +112,10 @@ The list is complete, and the client compares it on the device. So a request doe
 - A recipe keeps its token. It is unchanged while its content hash and its name are the ones in the token. No other record on the device, in a backup, or in the account sync says so.
 - If another recipe has the name of a recipe, the device gives it a new name and keeps the old one. The file, the signature, and the list of revocations use the old name until someone writes a name for the recipe. That name then is the name everywhere.
 - A recipe keeps the `recipe` member of its file when the device cannot write the member again, for example with a key that the client does not know. This also applies to a file without a token, so a later revocation still finds its content.
-- The export, a signature, and the comparison with the list of revocations read the same content. An unchanged recipe leaves the device with its token. A changed one leaves without a token.
+- The export, a signature, and the comparison with the list of revocations read the same content. An unchanged recipe leaves the device with its token, also with one that nothing verified yet. A changed one leaves without a token, and so does one whose token the client knows to be forged.
 - A recipe that someone changed after the signature keeps the token after the import. So a signature of the new owner can name the original as the source. A forged token goes.
-- Only Cloud says whether an account is the author of a release, and whether it has a record of a release. The client offers a signature for a changed recipe after that answer. It sends each readable token that is not forged as the base, also one of a key that it does not know yet.
+- Only Cloud says whether an account is the author of a release, and whether it has a record of a release. The client offers a signature for a changed recipe after that answer. The answer holds until the end of the session. It sends each readable token that is not forged as the base, also one of a key that it does not know yet.
+- If Cloud refuses a signature or a renewal because of a block, the client shows the case and the reason. Then it reads the list again, and the list decides whether the installed recipe stops.
 - A signature replaces only the token that the client sent to Cloud. If another device stored a newer token meanwhile, the newer one stays.
 - The keys and the list of revocations stay on the device after a sign-out. The backup of the recipes and the account sync carry the token of each recipe.
 

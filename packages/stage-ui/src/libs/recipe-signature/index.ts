@@ -1,6 +1,6 @@
 export { publishedOf, recipeContentHash, recipeHashOf } from './content-hash'
 export type { KeptRecipe } from './content-hash'
-export { fileSignatureViewOf, importedFieldsOf, isAsSigned, needsNewSignature, revocationOf, signatureViewOf } from './standing'
+export { fileSignatureViewOf, importedFieldsOf, needsNewSignature, passedTokenOf, revocationOf, signatureViewOf } from './standing'
 export type { RecipeJudge, RecipeSignatureView, RecipeStanding } from './standing'
 export type { TrustedKeys } from './token'
 export { revocationListOf } from './trust'

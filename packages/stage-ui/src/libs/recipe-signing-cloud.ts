@@ -59,20 +59,31 @@ interface RecipeSigningRequest {
   base?: RecipeToken
 }
 
+/** A block of the recipe: `revoked` for a harmful one, and `taken-down` for a copyright claim. */
+export type RecipeRefusal = { state: 'revoked' | 'taken-down' } & RecipeCase
+
 /**
  * What Cloud answered to a request for a signature.
  *
  * - `unknown-base`: Cloud has no record of the base.
- * - `revoked`: the recipe is harmful.
- * - `taken-down`: a copyright claim covers the recipe.
  * - `failed`: no answer, or one that the client cannot read. Another request can succeed.
  */
-type RecipeSigningAnswer
-  = | { state: 'signed', token: RecipeToken }
-    | { state: 'unknown-base' | 'failed' }
-    | ({ state: 'revoked' | 'taken-down' } & RecipeCase)
+type RecipeSigningAnswer = { state: 'signed', token: RecipeToken } | { state: 'unknown-base' | 'failed' } | RecipeRefusal
 
-const REFUSALS: Readonly<Record<string, 'revoked' | 'taken-down'>> = { RECIPE_REVOKED: 'revoked', RECIPE_TAKEN_DOWN: 'taken-down' }
+/** What Cloud answered to a request for a new signature of the same payload. `never-signed`: Cloud has no record of it. */
+type RecipeRenewalAnswer = { state: 'signed', token: RecipeToken } | { state: 'never-signed' | 'failed' } | RecipeRefusal
+
+const REFUSALS: Readonly<Record<string, RecipeRefusal['state']>> = { RECIPE_REVOKED: 'revoked', RECIPE_TAKEN_DOWN: 'taken-down' }
+
+/** The first error of an answer: its code, and the block when the code names one. */
+function failureOf(error: unknown): { code?: string, refusal?: RecipeRefusal } {
+  const answer = v.safeParse(errorSchema, error)
+  if (!answer.success)
+    return {}
+  const { code, meta } = answer.output.errors[0]!
+  const state = REFUSALS[code]
+  return { code, ...(state ? { refusal: { state, caseId: meta?.caseId ?? '', reason: meta?.reason ?? '' } } : {}) }
+}
 
 /**
  * The signing routes of AIRI Cloud, for the account that is signed in.
@@ -125,19 +136,17 @@ export class RecipeSigningCloud {
     return answers.flatMap(({ data }) => v.parse(authorsSchema, data).authors)
   }
 
-  /**
-   * Asks for a new signature of the same payload. `never-signed` means that Cloud has no record of the payload, so someone
-   * else made it. Without an answer, the result is `undefined`.
-   */
-  async renew(token: RecipeToken): Promise<RecipeToken | 'never-signed' | undefined> {
+  async renew(token: RecipeToken): Promise<RecipeRenewalAnswer> {
     const { signal } = this.session
-    const { data, response } = await recipeSignatureServiceRenewRecipeSignature({ ...this.requestOptions(), body: { token } })
+    const { data, error, response } = await recipeSignatureServiceRenewRecipeSignature({ ...this.requestOptions(), body: { token } })
     if (signal.aborted)
-      return undefined
+      return { state: 'failed' }
     if (response?.status === 404)
-      return 'never-signed'
+      return { state: 'never-signed' }
     const answer = v.safeParse(signedRecipeSchema, data)
-    return answer.success && answer.output.token.payload === token.payload ? answer.output.token : undefined
+    if (answer.success && answer.output.token.payload === token.payload)
+      return { state: 'signed', token: answer.output.token }
+    return failureOf(error).refusal ?? { state: 'failed' }
   }
 
   /** `recipeId` is the id on this device. Two recipes with the same content then get two releases. */
@@ -153,11 +162,9 @@ export class RecipeSigningCloud {
     if (answer.success)
       return { state: 'signed', token: answer.output.token }
 
-    const failures = v.safeParse(errorSchema, error)
-    const failure = failures.success ? failures.output.errors[0] : undefined
-    if (failure?.code === 'INVALID_RECIPE_BASE')
+    const { code, refusal } = failureOf(error)
+    if (code === 'INVALID_RECIPE_BASE')
       return { state: 'unknown-base' }
-    const refusal = failure && REFUSALS[failure.code]
-    return refusal ? { state: refusal, caseId: failure.meta?.caseId ?? '', reason: failure.meta?.reason ?? '' } : { state: 'failed' }
+    return refusal ?? { state: 'failed' }
   }
 }
