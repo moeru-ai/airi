@@ -15,8 +15,11 @@ function recipeMeta(name: string | undefined): ApprovalText[] {
   return name ? [{ textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-recipe', params: { name } }] : []
 }
 
-/** The answers to a call of a card script. They are the ones of each other capability of a recipe (see `script-card.vue`). */
-const SCRIPT_ANSWERS = { approveKey: 'stage.chat.card-permission.allow-once', alwaysKey: 'stage.chat.card-permission.allow-always', rejectKey: 'stage.chat.card-permission.deny' }
+/**
+ * The answers to a call of a card script, as for each other capability of a recipe (see `script-card.vue`). The card shows
+ * one command, so the button names the recipe that it allows.
+ */
+const SCRIPT_ANSWERS = { approveKey: 'stage.chat.card-permission.allow-once', alwaysKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-always-recipe', rejectKey: 'stage.chat.card-permission.deny' }
 
 /** Who started the action, when a card did. */
 const originOf = (view: TerminalApprovalView) => view.kind === 'terminal' ? view.submission.origin : view.origin

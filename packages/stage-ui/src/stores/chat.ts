@@ -340,7 +340,7 @@ export const useChatStore = defineStore('chat', () => {
   const cardRuntime = useCardRuntimeStore()
   const cardStepReader = useCardStepReader()
   const recipeStorage = useRecipeStorageStore()
-  cardRuntime.onReport(report => void notifyConversation(report.sessionId, { source: cardNoticeSource(report.recipe), text: report.text, sentByCard: { source: cardNoticeSource(report.recipe), recipeId: report.recipeId } }, { waitForCompletion: false }))
+  cardRuntime.onReport(async report => await notifyConversation(report.sessionId, { source: cardNoticeSource(report.recipe), text: report.text, sentByCard: { source: cardNoticeSource(report.recipe), recipeId: report.recipeId } }, { waitForCompletion: false }) !== undefined)
 
   /** The persona of a session. A session without one falls back to the stage character. */
   function personaOf(sessionId: string) {
@@ -912,7 +912,7 @@ export const useChatStore = defineStore('chat', () => {
     }
     /**
      * The tools of recipes in this session: the tools of their modules, their cards, and the events of their cards.
-     * `ownRecipe` limits the timers to the ones of that recipe, for a recipe that runs in its own session.
+     * `ownRecipe` limits the timers and the steps to the ones of that recipe, for a recipe that runs in its own session.
      */
     const recipeTools = async (usable: readonly Recipe[], ownRecipe?: string) => [
       // A new part has no state yet.
@@ -930,7 +930,7 @@ export const useChatStore = defineStore('chat', () => {
       // A step of a card script waits for its answer in the conversation of its card, so the tool comes with the cards.
       // Only the desktop app has the tools that such a step calls.
       ...isStageTamagotchi() && usable.some(recipe => recipe.module && recipe.cards?.length)
-        ? await createCardStepTool({ stepOf: id => cardRuntime.stepOf(id), answer: (id, answer) => cardRuntime.answerStep(id, answer), trialRunOf: (id, until, signal) => cardRuntime.trialRunOf(id, until, signal), settleTrial: (id, decision) => cardRuntime.settleTrial(id, decision), rejectCode: (recipeId, step, problem) => cardRuntime.rejectCode(recipeId, step, problem), ...cardStepReader })
+        ? await createCardStepTool({ stepOf: id => cardRuntime.stepOf(id), answer: (id, answer) => cardRuntime.answerStep(id, answer), trialRunOf: (id, until, signal) => cardRuntime.trialRunOf(id, until, signal), settleTrial: (id, decision) => cardRuntime.settleTrial(id, decision), rejectCode: async (recipeId, step, problem) => (ownRecipe === undefined || recipeId === ownRecipe) && await cardRuntime.rejectCode(recipeId, step, problem), ...cardStepReader })
         : [],
       ...await createRecipeTools(usable, recipes.scriptOf, id => recipes.usable.find(recipe => recipe.id === id), async (recipe, script) => storedFor(script, await recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID))),
       // Only cards set timers, so the timers of every conversation come with the cards of usable recipes. The context
@@ -2401,13 +2401,13 @@ export const useChatStore = defineStore('chat', () => {
         id: place.messageId,
         role: 'assistant',
         content: '',
-        slices: [{ type: 'part', id: place.partId, kind: place.kind, data: start.data, text: start.text, runner }],
+        slices: [{ type: 'part', id: place.partId, kind: place.kind, data: start.data, text: start.text || recipe.name, runner }],
         tool_results: [],
         createdAt: Date.now(),
       })
       void cardRuntime.dispatch(place, { name: 'start', value: { word: `/${command.word}`, text: command.rest.trim() } }, 'hand')
         .catch(error => console.warn('[chat] A card did not start:', errorMessageFrom(error)))
-      return { sessionId, messageId }
+      return { sessionId, messageId, replyId: place.messageId }
     }
     finally {
       cardStarts.delete(key)
@@ -2467,13 +2467,15 @@ export const useChatStore = defineStore('chat', () => {
   /**
    * Waits until the turn of a stored message ends. Returns its finished reply or its error message, or undefined when
    * the turn stored neither, for example when the owner stopped it. The wait reads the synchronized state, so it takes
-   * as long as the reply in every window.
+   * as long as the reply in every window. A receipt with `replyId` has its reply already: the card that a code word opened.
    */
-  async function replyOf(receipt: { sessionId: string, messageId: string }) {
+  async function replyOf(receipt: { sessionId: string, messageId: string, replyId?: string }) {
     await until(() => activeTurns.value.some(turn => turn.turnId === receipt.messageId)).toBe(false)
     // This call to the leader returns after the changes of the turn, so this window has the reply then.
     await chatSession.loadSession(receipt.sessionId)
     const messages = chatSession.getSessionMessages(receipt.sessionId)
+    if (receipt.replyId !== undefined)
+      return messages.find(message => message.id === receipt.replyId)
     const index = messages.findIndex(message => message.id === receipt.messageId)
     if (index < 0)
       return undefined
@@ -2517,7 +2519,6 @@ export const useChatStore = defineStore('chat', () => {
   async function retry(payload: ChatRetryPayload): Promise<ChatSendResult> {
     const { sessionId } = payload
     assertSessionOpen(sessionId)
-    assertChatReady(sessionId)
     if (!await chatSession.loadSession(sessionId))
       throw new Error('Failed to load the target chat session')
     const request = await taskContext.runOrdinary(
@@ -2547,6 +2548,12 @@ export const useChatStore = defineStore('chat', () => {
     if (!retryContent)
       throw new Error('Retry target has no retriable user message')
 
+    // A code word opens its card again without a model, as its first send did.
+    const commandRecipeId = sourceMessage?.role === 'user' ? sourceMessage.commandRecipeId : undefined
+    const command = sourceMessage?.notice ? undefined : cardCommandOf({ sessionId, messageId: '', ...retryContent, sentByCard: sourceMessage?.sentByCard })
+    if (!command)
+      assertChatReady(sessionId)
+
     // The new turn must not see the turn it replaces. Only plain objects can leave this renderer.
     const storedMessages = toRaw(currentMessages).map(message => toRaw(message))
     const retryHistory = storedMessages.slice(0, sourceIndex)
@@ -2566,13 +2573,12 @@ export const useChatStore = defineStore('chat', () => {
       // A retried notice stays a notice, and a message that a card wrote keeps its card, so neither becomes owner speech.
       // A retry names the recipe that the message named, also when its code word belongs to more recipes now, and also
       // when it did not start then. So another recipe with the code word never takes its place.
-      const commandRecipeId = sourceMessage?.role === 'user' ? sourceMessage.commandRecipeId : undefined
+      const source = { sessionId, messageId, ...retryContent, ...(commandRecipeId ? { recipeId: commandRecipeId } : {}), replyToMessageId: sourceMessage?.replyToMessageId }
+      if (command && await startCard(source, command))
+        return { sessionId, messages: chatSession.getSessionMessages(sessionId).slice(retryHistory.length).map(message => structuredClone(toRaw(message))) }
+      assertChatReady(sessionId)
       request = startSend({
-        sessionId,
-        messageId,
-        ...retryContent,
-        ...(commandRecipeId ? { recipeId: commandRecipeId } : {}),
-        replyToMessageId: sourceMessage?.replyToMessageId,
+        ...source,
         tools: payload.tools ?? sourceMessage?.tools?.filter(tool => !requiresToolSelection(tool.name)),
       }, {
         ...(sourceMessage?.notice ? { notice: { source: sourceMessage.notice.source } } : {}),

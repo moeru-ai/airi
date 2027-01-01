@@ -42,9 +42,11 @@ function toolValue(result: ElectronMcpCallToolResult, ofHost: boolean): unknown 
   // Only the owner rejects a call of a script, because the Host asks where Auto refuses.
   if (status === 'rejected')
     throw new CardCallDeclined()
-  if (status === 'unknown' || status === 'cancelled')
+  // An action on the desktop can fail after a part of it ran, and the service then says that nobody repeats it.
+  const execution = v.safeParse(v.object({ doNotReplay: v.literal(true) }), ofHost ? result.structuredContent?.execution : undefined)
+  if (status === 'unknown' || status === 'cancelled' || execution.success || result.dispatchOutcome === 'outcome_unknown')
     throw new CardCallUnknown(text || 'The result of the call is unknown. Check what it did before you repeat it.')
-  const command = v.safeParse(commandOutputSchema, result.structuredContent?.backendResult)
+  const command = v.safeParse(commandOutputSchema, ofHost ? result.structuredContent?.backendResult : undefined)
   if (command.success) {
     const { exitCode, stdout, stderr } = command.output
     if (result.isError)

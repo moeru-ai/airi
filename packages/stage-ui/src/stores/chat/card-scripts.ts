@@ -9,7 +9,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { nanoid } from 'nanoid'
 
 import { cardCallsRepo } from '../../database/repos/card-calls.repo'
-import { fitsStep, recipeLocalsRepo } from '../../database/repos/recipe-locals.repo'
+import { recipeLocalsRepo, versionFor } from '../../database/repos/recipe-locals.repo'
 import { CARD_STEP_TOOL_NAME } from '../../libs/bubble-cards/card-step'
 import { waitWithSignal } from '../../utils/wait-with-signal'
 import { runCardScript } from '../../workers/card-run/card-run'
@@ -120,8 +120,8 @@ interface OpenStep {
 
 /** What the scripts need from the chat around them. */
 export interface CardScriptsHost {
-  /** Gives a step to the character in the conversation of its card. */
-  tell: (request: CardStepRequest, text: string) => void
+  /** Gives a step to the character in the conversation of its card. False when the chat did not take the message. */
+  tell: (request: CardStepRequest, text: string) => Promise<boolean>
   /** Stores the state of a call in the part of its card. */
   storeCall: (place: CardPlace, call: ChatPartCall) => void
   /** The owner declined a call of a script, so the script stops. */
@@ -142,6 +142,8 @@ interface ScriptContext {
   source: string
   /** The last call of the script failed, so the record already shows where the script stopped. */
   callFailed?: boolean
+  /** Nobody knows how the last call of the script ended. */
+  callUnknown?: boolean
   /** Wakes the script when the code of a step starts, by the number of its `local` call. */
   starts: Map<number, () => void>
 }
@@ -265,14 +267,19 @@ export class CardScripts {
       }
       // The character can end a turn to wait for the result of a command, and goes on with the step in the next one.
       else if (open.heard && !this.device?.owesResult(sessionId)) {
-        this.steps.delete(key)
-        open.waiters.forEach(waiter => waiter.reject(new Error('The character gave no answer to this step.')))
+        this.leaveStep(key, open)
       }
     }
   }
 
+  /** Ends a step that gets no answer. */
+  private leaveStep(key: string, open: OpenStep) {
+    this.steps.delete(key)
+    open.waiters.forEach(waiter => waiter.reject(new Error('The character gave no answer to this step.')))
+  }
+
   /** Runs a script of `recipe` until it ends or `signal` stops it. `help` answers the helpers that reach the part. */
-  async run(place: CardPlace, recipe: Recipe, run: CardScriptRun, script: Pick<ScriptContext, 'locals' | 'source'>, help: CardScriptHelp, signal: AbortSignal): Promise<CardRunOutcome> {
+  async run(place: CardPlace, recipe: Recipe, run: CardScriptRun, script: Pick<ScriptContext, 'locals' | 'source'>, help: CardScriptHelp, signal: AbortSignal): Promise<CardRunOutcome & { unknown?: boolean }> {
     const context: ScriptContext = { recipe, place, name: run.name, signal, startedAt: Date.now(), ...script, starts: new Map() }
     const outcome = await runCardScript({
       module: recipe.module ?? '',
@@ -284,7 +291,7 @@ export class CardScripts {
     // An error between two calls leaves no failed call, so the record names the script itself.
     if ('error' in outcome && !context.callFailed)
       await this.recorded(context, 'script', { name: run.name }, () => Promise.reject(new Error(outcome.error))).catch(() => {})
-    return outcome
+    return 'error' in outcome && context.callUnknown ? { ...outcome, unknown: true } : outcome
   }
 
   /**
@@ -305,12 +312,13 @@ export class CardScripts {
     keep('running')
     try {
       const result = await call(waits => keep(waits ? 'waiting' : 'running'))
-      context.callFailed = false
+      context.callFailed = context.callUnknown = false
       keep('done', { result })
       return result
     }
     catch (error) {
       context.callFailed = true
+      context.callUnknown = error instanceof CardCallUnknown
       const state = signal.aborted ? 'stopped' : error instanceof CardCallUnknown ? 'unknown' : 'error'
       keep(state, { error: errorMessageFrom(error) })
       throw error
@@ -377,12 +385,9 @@ export class CardScripts {
       const open = this.trials.get(keyOf(recipe.id, name))
       const trial = open?.request.does === does ? open : undefined
       const kept = trial ? undefined : await recipeLocalsRepo.get(recipe.id, name)
-      // A recipe that goes back to an earlier sentence runs the code of that time again.
-      const earlier = kept && kept.sentence !== does ? kept.earlier?.find(version => fitsStep(version, does)) : undefined
-      if (earlier)
-        await recipeLocalsRepo.replace(recipe.id, name, earlier)
-      const code = trial?.code ?? earlier?.code ?? (kept && fitsStep(kept, does) ? kept.code : undefined)
-      let failed = kept ? { code: kept.code, error: kept.problem ?? 'The recipe describes the step in another way now, so this code is out of date.' } : undefined
+      const version = kept ? versionFor(kept, does) : undefined
+      const code = trial?.code ?? (version?.problem ? undefined : version?.code)
+      let failed = kept ? { code: (version ?? kept).code, error: version?.problem ?? 'The recipe describes the step in another way now, so this code is out of date.' } : undefined
       if (code !== undefined) {
         const ran = await this.runCode(context, { name, input, call, code }, trial)
         const decision = trial && await this.verdictOf(context, trial, name)
@@ -474,6 +479,7 @@ export class CardScripts {
     }
     finally {
       context.callFailed = run.callFailed
+      context.callUnknown = run.callUnknown
     }
   }
 
@@ -482,9 +488,14 @@ export class CardScripts {
     const key = keyOf(recipe.id, step.name)
     let open = this.steps.get(key)
     if (open?.request.does !== step.does) {
-      open = { request: { id: nanoid(), sessionId: place.sessionId, recipeId: recipe.id, recipe: recipe.name, script, source, ...step }, waiters: new Set() }
-      this.steps.set(key, open)
-      this.host.tell(open.request, stepText(open.request))
+      const asked: OpenStep = { request: { id: nanoid(), sessionId: place.sessionId, recipeId: recipe.id, recipe: recipe.name, script, source, ...step }, waiters: new Set() }
+      open = asked
+      this.steps.set(key, asked)
+      // A chat without a model takes no message, so no turn comes that could end the step.
+      void this.host.tell(asked.request, stepText(asked.request)).then((taken) => {
+        if (!taken && this.steps.get(key) === asked)
+          this.leaveStep(key, asked)
+      })
     }
     const waiter = Promise.withResolvers<CardStepAnswer>()
     open.waiters.add(waiter)

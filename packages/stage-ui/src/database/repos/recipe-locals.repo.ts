@@ -26,9 +26,15 @@ export interface RecipeLocal extends RecipeLocalVersion {
   earlier?: RecipeLocalVersion[]
 }
 
-/** Whether the code does the step that `sentence` of the recipe describes now. */
-export function fitsStep(local: RecipeLocalVersion, sentence: string) {
-  return !local.problem && local.sentence === sentence
+/** The code of a step at each time, the newest first. */
+export const versionsOf = (local: RecipeLocal): RecipeLocalVersion[] => [local, ...local.earlier ?? []]
+
+/**
+ * The code that belongs to the step as `sentence` of the recipe describes it now. A recipe that goes back to an earlier
+ * sentence gets the code of that time. Code with a `problem` does not run.
+ */
+export function versionFor(local: RecipeLocal, sentence: string) {
+  return versionsOf(local).find(version => version.sentence === sentence)
 }
 
 const records = prefixStorage(storage, 'recipe-locals')
@@ -54,8 +60,20 @@ export const recipeLocalsRepo = {
   /** Gives a step other code, and keeps the code of before. A version that comes back leaves the earlier ones. */
   async replace(recipeId: string, name: string, next: RecipeLocalVersion) {
     const before = await this.get(recipeId, name)
-    const earlier = before ? [{ code: before.code, sentence: before.sentence, problem: before.problem, savedAt: before.savedAt }, ...before.earlier ?? []] : []
-    await this.set({ ...next, recipeId, name, earlier: earlier.filter(version => version.code !== next.code).slice(0, KEPT_ENTRIES) })
+    const earlier = before ? versionsOf(before).map(({ code, sentence, problem, savedAt }) => ({ code, sentence, problem, savedAt })) : []
+    await this.set({ ...next, recipeId, name, earlier: earlier.filter(version => version.code !== next.code || version.sentence !== next.sentence).slice(0, KEPT_ENTRIES) })
+  },
+  /** Takes the code of a step for `sentence` out of use. False when it has none. */
+  async reject(recipeId: string, name: string, sentence: string, problem: string) {
+    const local = await this.get(recipeId, name)
+    const version = local ? versionFor(local, sentence) : undefined
+    if (!local || !version)
+      return false
+    if (version === local)
+      await this.set({ ...local, problem })
+    else
+      await this.set({ ...local, earlier: local.earlier?.map(entry => entry === version ? { ...entry, problem } : entry) })
+    return true
   },
   async remove(recipeId: string, name: string) {
     await records.removeItem(keyOf(recipeId, name))

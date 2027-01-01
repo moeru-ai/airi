@@ -26,7 +26,7 @@ import { env, execPath, platform } from 'node:process'
 
 import { useLogg } from '@guiiai/logg'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
+import { CallToolResultSchema, ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { errorMessageFrom } from '@moeru/std'
 import { waylandCaptureTimeoutMs } from '@proj-airi/stage-shared/computer-use'
@@ -561,7 +561,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
     const capturesWaylandDisplay = isBundledWaylandSession(session)
       && (toolName === 'computer_observe' || (toolName === 'computer_verify' && payload.arguments?.check === 'screenshot_ready'))
     const ofScript = requestId !== undefined && terminalApproval?.actions.isScriptRequest(requestId) === true
-    const result = await session.client.callTool({
+    const call = session.client.callTool({
       name: toolName,
       arguments: payload.arguments ?? {},
       ...(terminalNonce ? { _meta: { [terminalOriginMetaKey]: { nonce: terminalNonce, requestId, toolCallId: attribution?.toolCallId, ...(ofScript ? { script: true as const } : {}) } } } : {}),
@@ -570,8 +570,12 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       maxTotalTimeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestMaxTotalTimeoutMsec,
       ...(callSignal ? { signal: callSignal } : {}),
     })
+    // The server got the call, and its answer never came. A script reads any other error as a fault of its code.
+    const lost = await call.then(() => undefined, (error: unknown) => error instanceof McpError && (error.code === ErrorCode.RequestTimeout || error.code === ErrorCode.ConnectionClosed) ? error : undefined)
+    if (lost)
+      return { dispatchOutcome: 'outcome_unknown', isError: true, content: [{ type: 'text', text: lost.message }] }
 
-    const normalized = normalizeCallToolResult(result)
+    const normalized = normalizeCallToolResult(await call)
 
     if (terminalNonce && attribution && terminalApproval && normalized.structuredContent?.status === 'approval_required') {
       return bindTerminalApproval({ options: terminalApproval, connection: { client: session.client, serverName, nonce: terminalNonce, pid: session.transport instanceof StdioClientTransport ? session.transport.pid : null, bundledTerminal: session.bundledTerminal, isCurrent: () => sessions.get(serverName) === session }, payload, attribution, result: normalized })

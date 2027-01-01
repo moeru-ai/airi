@@ -23,6 +23,7 @@ import { CARD_HELD_KINDS, cardPlaceKey, cardTimerKey, chainMembers, donePartWrit
 import { storedFor } from '../../libs/bubble-cards/card-storage'
 import { applyPartChange, CardTimerScheduler } from '../../libs/bubble-cards/card-timer-scheduler'
 import { CardPartRuntime, heldUseOf, livePartOf } from '../../libs/bubble-cards/part-runtime'
+import { localsOf } from '../../libs/bubble-cards/recipe-card-check'
 import { sha256Hex } from '../../libs/file-transfer/transfer'
 import { injectKeyPiniaSynced, syncedRoles } from '../../libs/pinia/synced-context'
 import { capabilityOf } from '../../libs/recipe-content'
@@ -35,7 +36,7 @@ import { CardTimerOwner } from './card-timer-owner'
 import { useChatSessionStore } from './session-store'
 
 export type { CardPlace }
-export { fitsStep } from '../../database/repos/recipe-locals.repo'
+export { versionFor, versionsOf } from '../../database/repos/recipe-locals.repo'
 export type { RecipeLocal, RecipeLocalVersion } from '../../database/repos/recipe-locals.repo'
 export { cardPlaceKey }
 
@@ -137,11 +138,13 @@ function purposeOf(recipe: Recipe, kind: string) {
 }
 
 /** What the character reads when the code of a card fails. */
-function failureText(recipe: Recipe, card: string, problem: string, part: ChatSlicesPart | undefined) {
+function failureText(recipe: Recipe, card: string, problem: string, part: ChatSlicesPart | undefined, unknown = false) {
   return [
     `The card "${card}" of the recipe "${recipe.name}" (id ${recipe.id}) failed. ${problem}`,
     ...(part?.text ? [`The card shows: ${part.text}`] : []),
-    'Tell the owner in one line what stopped. Finish the work with your tools when the owner still needs it. When the code is wrong, repair it with a change of the recipe.',
+    unknown
+      ? 'Nobody knows whether the last call did its work, and a second one can do it twice. Check with your tools what it did, and tell the owner in one line. Do not run it again and change no code for it.'
+      : 'Tell the owner in one line what stopped. Finish the work with your tools when the owner still needs it. When the code is wrong, repair it with a change of the recipe.',
   ].join('\n')
 }
 
@@ -209,10 +212,11 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
 
   /** The runtime of each part, with the kind of its card. */
   const runtimes = new Map<string, { runtime: CardPartRuntime, host: CardPartHost, kind: string }>()
-  const reportListeners = new Set<(report: CardReport) => void>()
+  /** Each listener resolves to whether its chat took the report. */
+  const reportListeners = new Set<(report: CardReport) => Promise<boolean>>()
   const actListeners = new Set<(act: CardAct) => void>()
   const scripts = new CardScripts({
-    tell: (request, text) => reportListeners.forEach(listener => listener({ sessionId: request.sessionId, recipe: request.recipe, recipeId: request.recipeId, text })),
+    tell: async (request, text) => (await Promise.all([...reportListeners].map(listener => listener({ sessionId: request.sessionId, recipe: request.recipe, recipeId: request.recipeId, text })))).includes(true),
     storeCall: (place, call) => void sessions.storePartCalls(place.sessionId, place.messageId, place.partId, [call]).catch(error => console.warn('[cards] The record of a call did not save:', error)),
     tried: (id, run) => trials.value = { ...trials.value, [id]: run },
     declined: (place, script) => runtimes.get(cardPlaceKey(place))?.runtime.stopScript(script, 'owner'),
@@ -647,10 +651,10 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
         const { [key]: _before, ...others } = running.value
         running.value = Object.keys(now).length ? { ...others, [key]: now } : others
       },
-      failed: (problem) => {
+      failed: (problem, unknown) => {
         const found = owner()
         if (found)
-          reportListeners.forEach(listener => listener({ sessionId: place.sessionId, recipe: found.recipe.name, recipeId: found.recipe.id, text: failureText(found.recipe, found.card, problem, livePart(place)) }))
+          reportListeners.forEach(listener => listener({ sessionId: place.sessionId, recipe: found.recipe.name, recipeId: found.recipe.id, text: failureText(found.recipe, found.card, problem, livePart(place), unknown) }))
       },
       report: (text) => {
         const found = owner()
@@ -871,10 +875,10 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
 
   /** Takes the code of a step out of use. The character gets it back at the next run, with `problem`. */
   async function rejectCode(recipeId: string, name: string, problem: string) {
-    const local = await recipeLocalsRepo.get(recipeId, name)
-    if (!local)
+    const recipe = recipes.recipes.find(recipe => recipe.id === recipeId)
+    const sentence = (await localsOf(recipe?.module, () => !recipes.blocked.has(recipeId)))[name]
+    if (sentence === undefined || !await recipeLocalsRepo.reject(recipeId, name, sentence, problem))
       return false
-    await recipeLocalsRepo.set({ ...local, problem })
     stepsChanged.value++
     return true
   }
@@ -1373,7 +1377,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   }
 
   /** Listens to the reports of the cards. Returns the function that stops it. */
-  function onReport(listener: (report: CardReport) => void) {
+  function onReport(listener: (report: CardReport) => Promise<boolean>) {
     reportListeners.add(listener)
     return () => reportListeners.delete(listener)
   }

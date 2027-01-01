@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { RecipeLocal } from '@proj-airi/stage-ui/stores/chat/card-runtime'
+import type { RecipeLocal, RecipeLocalVersion } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 
 import { localsOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
-import { fitsStep, useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
+import { useCardRuntimeStore, versionFor } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { Button } from '@proj-airi/ui'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -46,13 +46,16 @@ const steps = computed(() => {
   return [...names].map((name) => {
     const does = declared.value[name]
     const local = kept.value.find(step => step.name === name)
-    return { name, does, code: local?.code, status: local && does !== undefined && !fitsStep(local, does) ? statusOf(local) : undefined }
+    const version = local && does !== undefined ? versionFor(local, does) : undefined
+    return { name, does, code: (version ?? local)?.code, status: local && does !== undefined ? statusOf(version) : undefined }
   })
 })
 
 /** Why the code does not run now, and what comes next. */
-function statusOf({ problem }: RecipeLocal) {
-  return problem ? t('settings.pages.modules.memory-long-term.recipes.code.local_steps.stopped', { problem }) : t('settings.pages.modules.memory-long-term.recipes.code.local_steps.outdated')
+function statusOf(version: RecipeLocalVersion | undefined) {
+  if (version && !version.problem)
+    return undefined
+  return version?.problem ? t('settings.pages.modules.memory-long-term.recipes.code.local_steps.stopped', { problem: version.problem }) : t('settings.pages.modules.memory-long-term.recipes.code.local_steps.outdated')
 }
 
 /** Keeps an edit, or drops it when the code is the saved one again. */
@@ -69,6 +72,8 @@ async function remove(name: string) {
     return
   }
   armed.value = undefined
+  const { [name]: _edit, ...others } = edits.value
+  edits.value = others
   await cardRuntime.removeStep(props.recipeId, name)
 }
 function disarm(event: PointerEvent) {

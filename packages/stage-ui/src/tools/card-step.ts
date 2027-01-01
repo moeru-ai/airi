@@ -96,7 +96,7 @@ export async function createCardStepTool(options: {
     tool({
       name: CARD_STEP_TOOL_NAME,
       description: [
-        'Answers a step that a card script waits for on this computer. A message of the card names the step, what it does, and its input. Use this tool only for such a message. First read the recipe with `builtIn_readRecipe`, because its manual has the rules that the step obeys.',
+        'Answers a step that a card script waits for on this computer. A message of the card names the step, what it does, and its input. Use this tool only for such a message. The manual of the recipe has the rules that the step obeys. When you do not see the manual, read the recipe with `builtIn_readRecipe` first.',
         'Give code, so the card does the step alone the next time. First find out with your tools what this computer has. Prefer a command of the system to a program that is not installed. Pick one that can do all that the description says.',
         'The code is a module for QuickJS: `export default async ({ input, call }) => { ... }`. `input` is the input of the step, and the value that the function returns is its result. `await call(tool, args)` calls a tool by its server and its name, as `server::tool`. `airi-terminal::terminal_exec` runs a shell command with the argument `command`, and the tools of each connected MCP server work the same way.',
         '`call` gives the output alone, without the parts that you see around it when you use the tool yourself. A command gives `{ exitCode, stdout, stderr }`. Another tool gives its structured content, or else its text.',

@@ -653,7 +653,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   }
 
   /**
-   * Releases the images and recordings that `previous` referenced and `next` no longer does.
+   * Releases the images, the recordings, and the details of calls that `previous` referenced and `next` no longer does.
    * The release queues after the save of `next`, so a stored message never references a deleted asset.
    */
   async function releaseRemovedAssets(sessionId: string, previous: readonly ChatHistoryItem[], next: readonly ChatHistoryItem[]) {
@@ -661,6 +661,16 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const removed = [...chatAssetIdsOf(previous)].filter(id => !kept.has(id))
     if (removed.length)
       await enqueuePersist(() => chatSessionsRepo.releaseAssets(sessionId, removed))
+    await releaseRemovedCalls(sessionId, previous, next)
+  }
+
+  /** Deletes what the card scripts of the removed messages sent and got. */
+  async function releaseRemovedCalls(sessionId: string, previous: readonly ChatHistoryItem[], next: readonly ChatHistoryItem[]) {
+    const idsOf = (messages: readonly ChatHistoryItem[]) => messages.flatMap(message => message.role === 'assistant' ? message.slices ?? [] : []).flatMap(slice => slice.type === 'part' ? slice.calls ?? [] : []).map(call => call.id)
+    const kept = new Set(idsOf(next))
+    const removed = idsOf(previous).filter(id => !kept.has(id))
+    if (removed.length)
+      await cardCallsRepo.delete(sessionId, removed)
   }
 
   /**

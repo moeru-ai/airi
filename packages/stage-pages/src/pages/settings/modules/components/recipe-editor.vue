@@ -482,7 +482,11 @@ async function saveSteps({ steps, module }: RecipeForm) {
   const recipeId = props.recipe.replaces ?? props.recipe.id
   const sentences = await localsOf(module, () => !props.blocked)
   for (const [name, code] of edits) {
-    await cardRuntime.saveStep(recipeId, name, code, sentences[name] ?? '')
+    // An empty field is a step without code.
+    if (code.trim())
+      await cardRuntime.saveStep(recipeId, name, code, sentences[name] ?? '')
+    else
+      await cardRuntime.removeStep(recipeId, name)
     // An edit that came while the save ran stays an edit.
     if (form.steps[name] === code)
       delete form.steps[name]

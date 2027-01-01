@@ -2,7 +2,7 @@
 import type { RecipeLocal, RecipeLocalVersion } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 
 import { localsOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
-import { useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
+import { useCardRuntimeStore, versionFor, versionsOf } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { momentLabel } from '@proj-airi/stage-ui/utils'
 import { Button, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
 import { usePreferredReducedMotion } from '@vueuse/core'
@@ -31,24 +31,33 @@ const cardRuntime = useCardRuntimeStore()
 const reducedMotion = usePreferredReducedMotion()
 const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
 
-const steps = shallowRef<RecipeLocal[]>([])
-watch(() => [props.recipeId, cardRuntime.stepsChanged], async () => {
-  steps.value = (await cardRuntime.stepsOf(props.recipeId)).filter(step => step.earlier?.length)
+const kept = shallowRef<RecipeLocal[]>([])
+const sentences = shallowRef<Record<string, string>>({})
+watch(() => [props.recipeId, props.module, cardRuntime.stepsChanged], async () => {
+  const [locals, now] = await Promise.all([cardRuntime.stepsOf(props.recipeId), localsOf(props.module, () => !props.blocked)])
+  kept.value = locals
+  sentences.value = now
 }, { immediate: true })
 
+/** Each step with the code that belongs to the recipe now, and each version with other code. */
+const steps = computed(() => kept.value.flatMap((local) => {
+  const current = versionFor(local, sentences.value[local.name] ?? '') ?? local
+  const others = versionsOf(local).filter(version => version.code !== current.code)
+  return others.length ? [{ name: local.name, current, others }] : []
+}))
+
 const opened = ref(new Set<string>())
-const keyOf = (step: RecipeLocal, version: RecipeLocalVersion) => `${step.name}:${version.savedAt}`
+const keyOf = (name: string, version: RecipeLocalVersion) => `${name}:${version.savedAt}`
 function toggle(key: string) {
   if (!opened.value.delete(key))
     opened.value.add(key)
 }
 
 const busy = ref(false)
-async function restore(step: RecipeLocal, version: RecipeLocalVersion) {
+async function restore(name: string, version: RecipeLocalVersion) {
   busy.value = true
   try {
-    const sentences = await localsOf(props.module, () => !props.blocked)
-    await cardRuntime.saveStep(props.recipeId, step.name, version.code, sentences[step.name] ?? version.sentence)
+    await cardRuntime.saveStep(props.recipeId, name, version.code, sentences.value[name] ?? version.sentence)
     opened.value.clear()
   }
   catch (error) {
@@ -68,28 +77,28 @@ async function restore(step: RecipeLocal, version: RecipeLocalVersion) {
     </h2>
     <div v-for="step in steps" :key="step.name" :class="['flex flex-col', 'gap-1']">
       <span :class="['px-2', 'font-mono text-xs font-medium']">{{ step.name }}</span>
-      <div v-for="version in step.earlier" :key="version.savedAt">
+      <div v-for="version in step.others" :key="version.savedAt">
         <button
           type="button"
-          :aria-expanded="opened.has(keyOf(step, version))"
+          :aria-expanded="opened.has(keyOf(step.name, version))"
           :class="['w-full flex items-center gap-3', 'rounded-lg px-2 py-1.5', 'text-left text-sm', 'hover:bg-neutral-100 dark:hover:bg-neutral-900/60', 'focus-visible:outline-2 focus-visible:outline-primary-400']"
-          @click="toggle(keyOf(step, version))"
+          @click="toggle(keyOf(step.name, version))"
         >
           <span :class="['min-w-0 flex-1']">{{ momentLabel(version.savedAt, Date.now(), locale) }}</span>
-          <span :class="['i-mingcute:down-line', 'shrink-0 text-base', 'text-neutral-400 dark:text-neutral-500', 'transition-transform duration-250 motion-reduce:transition-none', opened.has(keyOf(step, version)) ? 'rotate-180' : '']" aria-hidden="true" />
+          <span :class="['i-mingcute:down-line', 'shrink-0 text-base', 'text-neutral-400 dark:text-neutral-500', 'transition-transform duration-250 motion-reduce:transition-none', opened.has(keyOf(step.name, version)) ? 'rotate-180' : '']" aria-hidden="true" />
         </button>
         <TransitionVertical :duration="edgeDuration">
-          <div v-if="opened.has(keyOf(step, version))">
+          <div v-if="opened.has(keyOf(step.name, version))">
             <div :class="['flex flex-col gap-3', 'px-2 pb-3 pt-2']">
               <p v-if="version.problem" :class="['text-xs', 'text-neutral-700 dark:text-neutral-200']">
                 {{ t('settings.pages.modules.memory-long-term.recipes.code.local_steps.stopped', { problem: version.problem }) }}
               </p>
-              <TextDiff :before="step.code" :after="version.code" code />
+              <TextDiff :before="step.current.code" :after="version.code" code />
               <div :class="['flex flex-wrap items-center justify-end gap-x-3 gap-y-2']">
                 <p v-if="unsaved" :class="['min-w-0 flex-1 basis-48', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">
                   {{ t('settings.pages.modules.memory-long-term.recipes.history.restore_unsaved') }}
                 </p>
-                <Button size="sm" icon="i-mingcute:history-anticlockwise-line" :label="t('settings.pages.modules.memory-long-term.recipes.history.restore')" :disabled="busy || unsaved" @click="restore(step, version)" />
+                <Button size="sm" icon="i-mingcute:history-anticlockwise-line" :label="t('settings.pages.modules.memory-long-term.recipes.history.restore')" :disabled="busy || unsaved" @click="restore(step.name, version)" />
               </div>
             </div>
           </div>

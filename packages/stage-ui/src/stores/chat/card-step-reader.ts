@@ -7,7 +7,7 @@ type CardStep = Pick<CardStepRequest, 'name' | 'does' | 'input' | 'sessionId'>
 
 /** Whether a reader found nothing, or did not answer. */
 function isFine(reply: string | undefined) {
-  return !reply || /^\W*ok\b/i.test(reply)
+  return !reply || /^\W*ok\W*$/i.test(reply)
 }
 
 /** Reads the steps of a recipe, the code of this computer for them, in requests beside the chat that wrote the code. */
@@ -26,18 +26,14 @@ export function useCardStepReader() {
     return reply.trim() || undefined
   }
 
-  /**
-   * Says in one sentence what the code does. The owner reads the sentence on the approval card. A shared recipe carries it
-   * in place of the code, so the character of another owner knows what to do there.
-   */
+  /** Says in one or two sentences what the code does, for the owner who decides whether it can run on this computer. */
   async function describe(step: CardStep, code: string, signal?: AbortSignal) {
     return read(step, [
-      'You read the code of one step of a recipe and describe what the code does. Another person reads your description, without the code, to do the same step on another computer.',
-      'Write one or two short sentences: what the step does, which fields it takes from its input, what it returns, and when it is done.',
-      'Describe what the code does, also when that differs from its old description. Name every effect that it has on the computer and on other people.',
-      'Leave out what belongs to one computer or one person: paths, names of users, devices, accounts, and projects, and the name of a program that another one can replace.',
-      'Write in the language of the old description. Write only the description.',
-    ].join('\n'), `The step: ${step.name}\nIts old description: ${step.does}\nAn example of its input: ${JSON.stringify(step.input ?? null)}\n\nThe code:\n${code}`, signal)
+      'You read the code of one step of a recipe. The owner of this computer reads your description before the code runs here for the first time.',
+      'Write one or two short sentences in plain words: what the code does with this input, and every effect that it has on files, programs, settings, accounts, and other people. Name the places that it reads and the places that it changes.',
+      'Describe what the code does, also when that differs from the description of the step.',
+      'Write in the language of the description of the step. Write only your description.',
+    ].join('\n'), `The step: ${step.name}\nIts description: ${step.does}\nIts input now: ${JSON.stringify(step.input ?? null)}\n\nThe code:\n${code}`, signal)
   }
 
   /**

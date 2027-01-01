@@ -15,6 +15,7 @@ import { array, boolean, description, maxLength, minLength, nullable, picklist, 
 import { toJsonSchema } from 'xsschema'
 
 import { EMOTION_VALUES } from '../constants/emotions'
+import { versionFor } from '../database/repos/recipe-locals.repo'
 import { cardElementsPrompt } from '../libs/bubble-cards/card-node'
 import { REDO_CARD_STEP_TOOL_NAME } from '../libs/bubble-cards/card-step'
 import { readsStorage } from '../libs/bubble-cards/card-storage'
@@ -759,16 +760,22 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         if (!recipe)
           return JSON.stringify({ status: 'problems', problems: [`No recipe has the id or the name "${parsed.success ? parsed.output.name : ''}". The recipes: ${listed.join(', ') || 'none'}.`] })
         const draft = draftOf(read, recipe)
-        const steps = await options.stepsOf?.(recipe.id)
+        // The code that runs is the one for the sentences that the recipe has now.
+        const kept = await options.stepsOf?.(recipe.id) ?? []
+        const sentences = kept.length ? await localsOf(recipe.module, () => !options.blockOf?.(recipe)) : {}
+        const steps = kept.flatMap(({ name, ...local }) => {
+          const version = name in sentences ? versionFor({ name, ...local }, sentences[name]!) : undefined
+          return version ? [[name, { code: version.code, ...(version.problem ? { problem: version.problem } : {}) }]] : []
+        })
         return JSON.stringify({
           status: 'read',
           approved: recipe.approved,
           ...(draft !== recipe ? { waiting: 'A change of this recipe waits for the owner. You read the change, and a new change goes into it.' } : {}),
           // The id stays when a change renames the recipe, so the next call names the recipe by it.
           recipe: { ...inputOf(draft), recipe: recipe.id },
-          ...(steps?.length
+          ...(steps.length
             ? {
-                steps: Object.fromEntries(steps.map(({ name, code, problem }) => [name, { code, ...(problem ? { problem } : {}) }])),
+                steps: Object.fromEntries(steps),
                 stepsNote: `The code that this computer runs for the steps in \`locals\`. A change of the recipe does not change it. When a step does not do its work, call ${REDO_CARD_STEP_TOOL_NAME}.`,
               }
             : {}),

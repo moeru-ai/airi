@@ -88,10 +88,9 @@ const PROCESS_GROUP_KILL_GRACE_MS = 5_000
 // An inherited pipe can outlive the shell. Bound the drain without certifying a forced close.
 const OUTPUT_DRAIN_MS = 1_000
 
-/**
- * The limit of a command of a card script, which the card stops itself: the longest time that a timer of Node takes, less
- * the 30 seconds that the Host adds for its own limit.
- */
+// NOTICE:
+// The limit of a command of a card script, which the card stops itself: the longest time that a timer of Node takes, less
+// the 30 seconds that the Host adds for its own limit.
 const LONGEST_TIMEOUT_MS = 2 ** 31 - 1 - 30_000
 
 /**

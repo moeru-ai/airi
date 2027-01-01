@@ -193,19 +193,14 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       // A wake runs with the state, the text, and the storage that the event before it kept, as it does in the chat. Its
       // event follows from a timer, and runs at the time that the timer fires.
       const start = options.stored ?? null
-      const queue: Array<{ event: CardEvent, state: unknown, stored: unknown, text?: string, action?: true, fromTimer?: number, data?: unknown }> = (reading.node ? eventsOf(reading.node) : []).map(event => ({ event, state: null, stored: start }))
+      const queue: Array<{ event: CardEvent, state: unknown, stored: unknown, text?: string, action?: true, fromTimer?: number, data?: unknown, word?: true }> = (reading.node ? eventsOf(reading.node) : []).map(event => ({ event, state: null, stored: start }))
       // A code word shows the card and sends this event, so it is a way in also when no element sends it.
       // The card then draws the data of `start`, and not its example.
       if (opening?.card === card.name) {
         const shown = script.explainView(opening.data, null, card.name)
         if ('problem' in shown)
           problems.push(`Card "${card.name}" with the data of \`start\`: ${shown.problem}`)
-        const event = { name: 'start', value: { word: '/start', text: '' } }
-        const outcome = script.explainOn(event, opening.data, null, card.name, start)
-        const pressed = 'effects' in outcome ? (['open', 'save', 'send'] as const).filter(effect => outcome.effects?.[effect] !== undefined) : []
-        if (pressed.length)
-          problems.push(`Card "${card.name}": \`on\` returns \`${pressed.join('` and `')}\` on "start", and a code word presses no button, so nothing happens. Draw a button for it.`)
-        queue.push({ event, state: null, stored: start, data: opening.data })
+        queue.push({ event: { name: 'start', value: { word: '/start', text: '' } }, state: null, stored: start, data: opening.data, word: true })
       }
       // The actions of the card run with their examples, as the model sends them.
       const listed = script.explainActions(card.data, null, card.name)
@@ -228,10 +223,10 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       // The events of the elements and the timers that the check ran, and whether it left some unchecked.
       let checked = 0
       let unchecked = false
-      for (const { event, state: queued, stored: queuedStored, text, action, fromTimer, data = card.data } of queue) {
+      for (const { event, state: queued, stored: queuedStored, text, action, fromTimer, data = card.data, word } of queue) {
         const phase = event.value && typeof event.value === 'object' && 'phase' in event.value ? event.value.phase : undefined
-        // An action can share its name with a button and take a value of another shape, so its example runs on its own.
-        const key = `${action ? 'action' : fromTimer !== undefined ? 'timer' : 'element'}:${event.name}:${JSON.stringify(phase ?? 'press')}`
+        // An action or a code word can share its name with a button and bring a value of another shape, so each runs alone.
+        const key = `${action ? 'action' : word ? 'word' : fromTimer !== undefined ? 'timer' : 'element'}:${event.name}:${JSON.stringify(phase ?? 'press')}`
         if (seen.has(key))
           continue
         if (!action && checked === MAX_CHECKED_EVENTS) {
@@ -253,6 +248,9 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
           continue
         }
         proposalOnly.push(...outcome.notes.map(note => `Card "${card.name}": ${note}`))
+        const pressed = word ? (['open', 'save', 'send'] as const).filter(effect => outcome.effects?.[effect] !== undefined) : []
+        if (pressed.length)
+          problems.push(`Card "${card.name}": \`on\` returns \`${pressed.join('` and `')}\` on "start", and a code word presses no button, so nothing happens. Draw a button for it.`)
         // An action runs when the owner asks the character in words. An action that its own example leaves without an
         // effect is one that `on` does not take, so the character presses it and nothing happens.
         if (action && !outcome.effects) {

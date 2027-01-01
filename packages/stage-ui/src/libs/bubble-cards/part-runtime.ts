@@ -178,11 +178,11 @@ export interface CardPartHost {
    * model, and the network, and the host answers the others. A host that runs no script, for example a preview, leaves it
    * out, and the card gets the refusal `missing`.
    */
-  runScript?: (run: CardScriptRun, help: CardScriptHelp, signal: AbortSignal) => Promise<{ value?: unknown } | { error: string }>
+  runScript?: (run: CardScriptRun, help: CardScriptHelp, signal: AbortSignal) => Promise<{ value?: unknown } | { error: string, unknown?: boolean }>
   /** The scripts of the part that run now changed. */
   runsChanged?: (running: CardRunning) => void
   /** The code of the card failed. The character gets the problem, so it can finish the work or repair the code. */
-  failed?: (problem: string) => void
+  failed?: (problem: string, unknown?: boolean) => void
   /** Shows an emotion on the character beside the chat, and says the line of an answer with its voice. */
   act: (act: { emotion?: Emotion, line?: string }) => void
   /**
@@ -507,6 +507,18 @@ export class CardPartRuntime {
     return Object.fromEntries([...this.runs.keys()].map(name => [name, true as const]))
   }
 
+  /** The scripts that run once the effects of an event applied. */
+  private runningAfter(runs: CardEffects['run'] = []): CardRunning {
+    const names = new Set(this.runs.keys())
+    for (const run of runs) {
+      if ('stop' in run)
+        names.delete(run.name)
+      else
+        names.add(run.name)
+    }
+    return Object.fromEntries([...names].map(name => [name, true as const]))
+  }
+
   /** Takes a script out of the ones that run. A newer script of the name stays. */
   private endScript(run: ActiveRun) {
     if (this.runs.get(run.name) !== run)
@@ -541,7 +553,7 @@ export class CardPartRuntime {
         return
       }
       if ('error' in ended && await this.take(budget ? { id: budget } : { local: [] }, 'report'))
-        this.host.failed?.(`The script "${name}" stopped with an error: ${ended.error}`)
+        this.host.failed?.(`The script "${name}" stopped with an error: ${ended.error}`, 'unknown' in ended && ended.unknown)
       await this.dispatch({ name: event, value: 'error' in ended ? { error: ended.error } : ended.value ?? {} }, 'answer', { ...spend, ...(from ? { fromTimer: from } : {}), work })
     }
     catch (error) {
@@ -697,7 +709,7 @@ export class CardPartRuntime {
         handOn = { id: nanoid(), allows: [...spend.local] }
       // The model reads the actions of the part as the event leaves it, where it acts next. They are read before the
       // writes, because a recipe that turns off meanwhile frees its module.
-      const listed = toModel && !effects.end ? loaded.script.explainActions(part.data, update ? update.state : state, loaded.card, effects.store ? effects.store.value : stored, this.running()) : undefined
+      const listed = toModel && !effects.end ? loaded.script.explainActions(part.data, update ? update.state : state, loaded.card, effects.store ? effects.store.value : stored, this.runningAfter(effects.run)) : undefined
 
       if (effects.end) {
         change.ended = true
