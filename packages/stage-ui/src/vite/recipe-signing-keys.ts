@@ -20,43 +20,48 @@ const answerSchema = v.object({
 })
 
 /**
+ * The public keys that Cloud signs with, without the ones that say they leaked, or `undefined` while Cloud has no recipe
+ * signatures. It throws when Cloud does not answer.
+ */
+async function signingKeysOf(cloudUrl: string) {
+  const url = `${cloudUrl}/v1/recipe-signatures/keys`
+  const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+  // NOTICE:
+  // A build goes on without keys while Cloud has no recipe signatures.
+  // Cloud answers 401 for a route that it does not have, and 503 for signatures without a master key.
+  // Source: `GET https://cloud.airi.build/v1/recipe-signatures/keys` on 2026-12-31.
+  // Removal condition: when production Cloud answers this route with a key.
+  if (response.status === 401 || response.status === 503)
+    return undefined
+  if (!response.ok)
+    throw new Error(`${url} answered ${response.status}.`)
+  return v.parse(answerSchema, await response.json()).keys.filter(key => key.alg === recipeSigningAlgorithm && !key.revocation).map(({ kid, alg, pub }) => ({ kid, alg, pub }))
+}
+
+/**
  * Puts the public keys that verify signed recipes into the client, as `import.meta.env.RECIPE_SIGNING_KEYS`.
  *
  * The keys come from the Cloud that the client talks to, so a preview for a development server trusts only the keys of
  * that server. The address is `VITE_CLOUD_URL` as the client reads it: from the environment of the process, or else from
- * the `.env` files of the build. A key that says it leaked stays out. A client without keys hides the signatures.
+ * the `.env` files of the build. A client without keys hides the signatures.
  *
  * A build fails when Cloud does not answer, so no release loses its keys unnoticed. The dev server starts without them.
  */
 export function recipeSigningKeys(): Plugin {
-  async function load(cloudUrl: string) {
-    const url = `${cloudUrl}/v1/recipe-signatures/keys`
-    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
-    // NOTICE:
-    // A build goes on without keys while Cloud has no recipe signatures.
-    // Cloud answers 401 for a route that it does not have, and 503 for signatures without a master key.
-    // Source: `GET https://cloud.airi.build/v1/recipe-signatures/keys` on 2026-12-31.
-    // Removal condition: when production Cloud answers this route with a key.
-    if (response.status === 401 || response.status === 503) {
-      console.warn(`[recipe-signing-keys] ${url} answered ${response.status}. This client hides the signatures of recipes.`)
-      return []
-    }
-    if (!response.ok)
-      throw new Error(`${url} answered ${response.status}.`)
-    return v.parse(answerSchema, await response.json()).keys.filter(key => key.alg === recipeSigningAlgorithm && !key.revocation).map(({ kid, alg, pub }) => ({ kid, alg, pub }))
-  }
-
   return {
     name: 'airi-recipe-signing-keys',
     async config({ root = cwd(), envDir = root }, { command, mode }) {
       const { VITE_CLOUD_URL } = loadEnv(mode, envDir && resolve(root, envDir), 'VITE_CLOUD_URL')
-      const keys = await load(VITE_CLOUD_URL || 'https://cloud.airi.build').catch((error) => {
+      const cloudUrl = VITE_CLOUD_URL || 'https://cloud.airi.build'
+      const keys = await signingKeysOf(cloudUrl).catch((error) => {
         if (command === 'build')
           throw new Error('The public keys of signed recipes did not load.', { cause: error })
         console.warn('[recipe-signing-keys] The public keys of signed recipes did not load:', errorMessageFrom(error))
         return []
       })
-      return { define: { 'import.meta.env.RECIPE_SIGNING_KEYS': JSON.stringify(keys) } }
+      if (!keys)
+        console.warn(`[recipe-signing-keys] ${cloudUrl} has no recipe signatures. This client hides them.`)
+      return { define: { 'import.meta.env.RECIPE_SIGNING_KEYS': JSON.stringify(keys ?? []) } }
     },
   }
 }

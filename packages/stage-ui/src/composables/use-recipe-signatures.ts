@@ -17,10 +17,8 @@ async function lookAt(recipe: Recipe, judge: RecipeJudge | undefined) {
 }
 
 /**
- * What the owner can know about the signature of each recipe, by recipe id, as long as a page shows them.
- *
- * The page gets the newest keys and nicknames when it opens. A recipe that only a leaked key signed gets a new signature.
- * `views` is `undefined` until every recipe has its first result, and always while the client shows no signatures.
+ * A page that calls it asks Cloud for the newest keys and nicknames. It also gives the recipes that only a leaked key
+ * signed a new signature.
  */
 export function useRecipeSignatures(recipes: () => readonly Recipe[]) {
   const signatures = useRecipeSignaturesStore()

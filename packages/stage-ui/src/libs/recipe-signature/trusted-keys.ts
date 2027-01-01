@@ -19,7 +19,7 @@ const signingKeySchema = v.object({
 /** A public key as Cloud lists it. The keys of the build have no tokens. */
 export type RecipeSigningKey = v.InferOutput<typeof signingKeySchema>
 
-/** The list of keys. An entry that this version does not know leaves, and the others stay. */
+/** Drops an entry that this version cannot read, so a later kind of key does not hide the others. */
 export const signingKeysSchema = v.pipe(
   v.object({ issuer: v.string(), keys: v.array(v.unknown()) }),
   v.transform(({ issuer, keys }) => ({ issuer, keys: keys.filter((key): key is RecipeSigningKey => v.is(signingKeySchema, key)) })),
@@ -32,7 +32,6 @@ function isRevoked({ kid, pub, revocation }: RecipeSigningKey) {
     && payloadOf(revocation as RecipeToken, RecipeKeyRevocationSchema)?.kid === kid
 }
 
-/** Whether a trusted key names this key as its successor. */
 function isEndorsed({ kid, pub, endorsement }: RecipeSigningKey, trusted: TrustedKeys) {
   if (!endorsement || proofOf(endorsement, recipeTokenTypes.key, trusted) !== 'valid')
     return false
@@ -47,12 +46,19 @@ export interface KeyRing {
   revoked: ReadonlySet<string>
 }
 
-/** The keys as this client knows them. `listed` is the last answer of Cloud, the oldest key first. */
-export function keyRingOf(build: readonly RecipeSigningKey[], listed: readonly RecipeSigningKey[]): KeyRing {
+/** The keys that the build got from Cloud. A test and a build without the plugin `recipeSigningKeys` have none. */
+const BUILD_KEYS: readonly RecipeSigningKey[] = Object.freeze(import.meta.env.RECIPE_SIGNING_KEYS ?? [])
+const NO_KEYS: readonly RecipeSigningKey[] = Object.freeze([])
+
+/** Whether this client can verify a signature at all. */
+export const CAN_VERIFY = BUILD_KEYS.length > 0
+
+/** The keys that this client knows from its build and from the answers of Cloud. In `listed`, the oldest key comes first. */
+export function clientKeysOf(listed = NO_KEYS): KeyRing {
   // The build says which key an id names. A list that gives the id another key changes nothing.
-  const keys = [...build, ...listed.filter(key => !build.some(known => known.kid === key.kid && known.pub !== key.pub))]
+  const keys = [...BUILD_KEYS, ...listed.filter(key => !BUILD_KEYS.some(known => known.kid === key.kid && known.pub !== key.pub))]
   const revoked = new Set(keys.filter(isRevoked).map(key => key.kid))
-  const trusted = new Map(build.filter(key => !revoked.has(key.kid)).map(key => [key.kid, key.pub]))
+  const trusted = new Map(BUILD_KEYS.filter(key => !revoked.has(key.kid)).map(key => [key.kid, key.pub]))
   const waiting = listed.filter(key => !revoked.has(key.kid) && !trusted.has(key.kid))
   // Each round can trust a key that endorses the next one.
   for (let found = true; found;) {

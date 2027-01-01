@@ -17,10 +17,7 @@ const ROOM = 8
  * both states have stays outside, or has the same place in both. Every part takes its clip from its place on the
  * surface, so all of them show the one edge.
  *
- * @param surface The element that the edge crosses.
- * @param isBack Whether the current change is a way back.
- * @param motion The timing of the edge, read at each change. A surface that changes together with another part takes the
- * timing of that part.
+ * The edge reads `motion` at each change. A surface that changes together with another part takes the timing of that part.
  */
 export function useSweep(surface: () => HTMLElement | null | undefined, isBack: () => boolean, motion = () => EDGE_MOTION) {
   const reducedMotion = usePreferredReducedMotion()
@@ -86,7 +83,7 @@ function ownHeightOf(layer: HTMLElement | null | undefined) {
   return height
 }
 
-/** Moves the bottom edge of `box` from its height of now to the height that the next update gives its content. */
+/** Call it before the update that changes the content, because the height of now is the start of the motion. */
 export async function moveBottomEdge(box: HTMLElement | null | undefined, content: () => HTMLElement | null | undefined) {
   if (!box)
     return

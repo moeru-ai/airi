@@ -23,7 +23,7 @@ const emit = defineEmits<{ (e: 'open'): void }>()
 const { t } = useI18n()
 const signatures = useRecipeSignaturesStore()
 const { nameOf, isOwn, avatarOf } = useRecipeAuthors()
-const { labels, toneOf } = useRecipeStandings()
+const { labels, tones } = useRecipeStandings()
 
 const TONE_CLASSES = {
   neutral: { text: 'text-neutral-600 dark:text-neutral-300', icon: '' },
@@ -44,7 +44,7 @@ const name = computed(() => {
 /** The owner can sign the recipe now, so the row offers it, and the standing goes under the name. */
 const signable = computed(() => signatures.signedIn && !props.blocked && props.recipe.approved && ['unsigned', 'changed', 'invalid'].includes(props.view.standing))
 const standing = computed(() => labels.value[props.view.standing])
-const tone = computed(() => TONE_CLASSES[signable.value ? 'neutral' : toneOf(props.view.standing)])
+const tone = computed(() => TONE_CLASSES[signable.value ? 'neutral' : tones[props.view.standing]])
 const facts = computed(() => [
   props.view.release && t('settings.pages.modules.memory-long-term.recipes.signature.version', { version: props.view.release.version }),
   signable.value && standing.value,
@@ -62,7 +62,7 @@ const facts = computed(() => [
     ]"
     @click="emit('open')"
   >
-    <Avatar v-if="author" :key="author.id" v-bind="avatarOf(own ? undefined : author)" :class="['size-8 shrink-0 rounded-full']" />
+    <Avatar v-if="author" :key="author.id" v-bind="avatarOf(author, own)" :class="['size-8 shrink-0 rounded-full']" />
     <span :class="['min-w-0 flex flex-1 flex-col']">
       <span :class="['truncate', 'text-sm font-medium']">{{ name }}</span>
       <span v-if="facts" :class="['truncate', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">{{ facts }}</span>

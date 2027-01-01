@@ -22,14 +22,9 @@ export interface LoadedRecipeCards {
   dispose: () => void
 }
 
-/** Whether AIRI Cloud blocks a recipe. Its cards then load nowhere, a preview in Settings included. */
-function isBlocked(recipe: RecipeCardSource) {
-  return useRecipesStore().blocked.has(recipe.id)
-}
-
 /** What makes the cards of a recipe, as one value to compare. */
 function sourceOf(recipe: RecipeCardSource) {
-  return JSON.stringify([recipe.id, recipe.module, recipe.cards, isBlocked(recipe)])
+  return JSON.stringify([recipe.id, recipe.module, recipe.cards, useRecipesStore().blocked.has(recipe.id)])
 }
 
 /**
@@ -41,7 +36,7 @@ export async function loadRecipeCards(recipe: RecipeCardSource): Promise<LoadedR
   const cards = recipe.cards ?? []
   const owner: BubbleCardOwner = { type: 'recipe', id: recipe.id }
   let script: CardScript | undefined
-  if (recipe.module && cards.length > 0 && !isBlocked(recipe)) {
+  if (recipe.module && cards.length > 0 && !useRecipesStore().blocked.has(recipe.id)) {
     try {
       // QuickJS loads only for a recipe with card scripts, so the chat does not carry it until one comes.
       const { CardScript } = await import('../../../libs/bubble-cards/script')

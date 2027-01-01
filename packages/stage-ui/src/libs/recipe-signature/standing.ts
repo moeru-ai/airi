@@ -1,7 +1,7 @@
 import type { Recipe, RecipeToken } from '@proj-airi/core-agent'
 import type { RecipeRelease, RecipeRevocation } from '@proj-airi/server-sdk-shared'
 
-import type { KeptRecipe, SignedFileMembers } from './content-hash'
+import type { KeptRecipe } from './content-hash'
 import type { TokenProof, TrustedKeys } from './token'
 import type { KeyRing } from './trusted-keys'
 
@@ -87,8 +87,8 @@ export function signatureViewOf(recipe: KeptRecipe, judge: RecipeJudge | undefin
 }
 
 /** What the owner can know about the signature of a file, before the import. */
-export function fileSignatureViewOf(members: SignedFileMembers & { recipe: { name: string } }, token: RecipeToken | undefined, judge: RecipeJudge | undefined) {
-  return viewOf(token, judge, async release => release.name === members.recipe.name && release.content === await recipeContentHash(members))
+export function fileSignatureViewOf(member: { name: string }, token: RecipeToken | undefined, judge: RecipeJudge | undefined) {
+  return viewOf(token, judge, async release => release.name === member.name && release.content === await recipeContentHash(member))
 }
 
 /** Whether only a leaked key signed a token. Cloud signs its payload again when it has a record of it. */
@@ -107,7 +107,7 @@ export function needsNewSignature(token: RecipeToken, judge: RecipeJudge): boole
  */
 export async function importedFieldsOf(recipe: KeptRecipe, member: { name: string }, token: RecipeToken | undefined, view: RecipeSignatureView): Promise<Pick<Recipe, 'signed' | 'file'>> {
   const stored = await recipeHashOf(recipe)
-  const writes = view.standing !== 'newer' && stored === await recipeContentHash({ format: 'airi-recipe', version: 1, recipe: member })
+  const writes = view.standing !== 'newer' && stored === await recipeContentHash(member)
   return {
     ...(token && view.standing !== 'invalid' ? { signed: token } : {}),
     ...(stored === undefined || writes ? {} : { file: { member, stored } }),
@@ -120,7 +120,7 @@ export async function importedFieldsOf(recipe: KeptRecipe, member: { name: strin
  * A token that a trusted key refutes is forged, so the recipe and the author that it names say nothing. A token of a key
  * that this client does not trust still counts. Otherwise a blocked recipe runs again after its key leaked.
  */
-function coveringRevocationOf(revocations: readonly RecipeRevocation[], hash: string | undefined, token: RecipeToken | undefined, trusted: TrustedKeys) {
+export function revocationOf(revocations: readonly RecipeRevocation[], hash: string | undefined, token: RecipeToken | undefined, trusted: TrustedKeys) {
   const release = token && releaseOf(token)
   const named = !release || release === 'newer'
     ? undefined
@@ -128,15 +128,4 @@ function coveringRevocationOf(revocations: readonly RecipeRevocation[], hash: st
   if (named && releaseProofOf(token!, trusted) !== 'invalid')
     return named
   return revocations.find(({ scope, target }) => scope === 'release' && target === hash)
-}
-
-/** The revocation that covers a stored recipe. */
-export async function revocationOf(revocations: readonly RecipeRevocation[], recipe: KeptRecipe, trusted: TrustedKeys) {
-  // Most devices have no such list, and then no recipe needs its hash.
-  return revocations.length ? coveringRevocationOf(revocations, (await publishedOf(recipe)).hash, recipe.signed, trusted) : undefined
-}
-
-/** The revocation that covers a file, before the import. */
-export async function fileRevocationOf(revocations: readonly RecipeRevocation[], members: SignedFileMembers, token: RecipeToken | undefined, trusted: TrustedKeys) {
-  return coveringRevocationOf(revocations, await recipeContentHash(members), token, trusted)
 }

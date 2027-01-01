@@ -17,7 +17,7 @@ import { documentSyncRepo } from '../database/repos/document-sync.repo'
 import { recipeTrustRepo } from '../database/repos/recipe-trust.repo'
 import { recipesRepo } from '../database/repos/recipes.repo'
 import { RECIPES_FEED } from '../libs/account-sync/document-feed'
-import { clientKeysOf, revocationListOf, revocationOf } from '../libs/recipe-signature'
+import { clientKeysOf, publishedOf, revocationListOf, revocationOf } from '../libs/recipe-signature'
 import { joinRecipe, recipeConflictCopy, recipeDocumentId, recipeIdOfDocument, splitRecipe } from '../libs/recipe-sync/recipe-fields'
 import { useRecipeStorageStore } from './recipe-storage'
 
@@ -33,7 +33,10 @@ const NO_REVOCATIONS: readonly RecipeRevocation[] = Object.freeze([])
 
 /** The recipes that `revocations` covers, by recipe id. */
 async function blockedOf(records: readonly RecipeRecord[], revocations: readonly RecipeRevocation[], trusted: TrustedKeys) {
-  const covered = await Promise.all(records.map(async ({ id, recipe }) => [id, await revocationOf(revocations, recipe, trusted)] as const))
+  // Most lists are empty, and then no recipe needs its hash.
+  if (!revocations.length)
+    return new Map<string, RecipeRevocation>()
+  const covered = await Promise.all(records.map(async ({ id, recipe }) => [id, revocationOf(revocations, (await publishedOf(recipe)).hash, recipe.signed, trusted)] as const))
   return new Map(covered.flatMap(([id, revocation]) => revocation ? [[id, revocation] as const] : []))
 }
 
@@ -57,7 +60,7 @@ export const useRecipesStore = defineStore('recipes', () => {
   /** The last answers of Cloud about signatures, as this device stored them. */
   const trust = shallowRef<RecipeTrust>()
   /** The keys that this client trusts now. */
-  const keyRing = computed(() => clientKeysOf(trust.value))
+  const keyRing = computed(() => clientKeysOf(trust.value?.keys))
   /** The harmful recipes that the stored list names. The list holds offline and after a sign-out. */
   const revocations = computed(() => revocationListOf(trust.value?.revocations, keyRing.value.trusted)?.records ?? NO_REVOCATIONS)
   /** The recipes of this device that the list covers, by recipe id. */

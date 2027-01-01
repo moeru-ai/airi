@@ -2,7 +2,7 @@
 import type { LoadedRecipeCards } from '@proj-airi/stage-ui/components/scenarios/chat'
 import type { BubblePart } from '@proj-airi/stage-ui/libs/bubble-cards'
 import type { RecipeFile } from '@proj-airi/stage-ui/libs/recipe-file'
-import type { RecipeCase } from '@proj-airi/stage-ui/stores/recipe-signatures'
+import type { RecipeCase } from '@proj-airi/stage-ui/libs/recipe-signing-cloud'
 import type { DecisionAction, Recipe } from '@proj-airi/stage-ui/stores/recipes'
 
 import { commandWordsOf } from '@proj-airi/core-agent'

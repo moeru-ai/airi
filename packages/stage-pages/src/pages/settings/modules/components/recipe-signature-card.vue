@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { RecipeSignatureView } from '@proj-airi/stage-ui/libs/recipe-signature'
-import type { RecipeCase, RecipeSignResult } from '@proj-airi/stage-ui/stores/recipe-signatures'
+import type { RecipeCase } from '@proj-airi/stage-ui/libs/recipe-signing-cloud'
+import type { RecipeSignResult } from '@proj-airi/stage-ui/stores/recipe-signatures'
 import type { Recipe } from '@proj-airi/stage-ui/stores/recipes'
 
 import { cardWatermarkClasses } from '@proj-airi/stage-ui/libs/cards/classes'
@@ -37,7 +38,7 @@ type SignFailure = Exclude<RecipeSignResult, { state: 'signed' }>
 const { t, locale } = useI18n()
 const auth = useAuthStore()
 const signatures = useRecipeSignaturesStore()
-const { nameOf, isOwn, avatarOf } = useRecipeAuthors()
+const { nameOf, isOwn, avatarOf, ownAvatar } = useRecipeAuthors()
 const { labels } = useRecipeStandings()
 const reducedMotion = usePreferredReducedMotion()
 const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
@@ -188,12 +189,12 @@ const asksSignIn = computed(() => !signedIn.value && !props.block && (props.view
 /** Who signs under the verdict: the owner while a signature is in preparation, otherwise the author of the signature. */
 const signer = computed<{ id?: string, name: string, src?: string | null, seed?: string, edition: string } | undefined>(() => {
   if (drafting.value)
-    return { name: auth.user?.name ?? '', ...avatarOf(undefined), edition: versionOf(nextVersion.value) }
+    return { name: auth.user?.name ?? '', ...ownAvatar.value, edition: versionOf(nextVersion.value) }
   if (!release.value)
     return undefined
   const { author, version, issuedAt } = release.value
   const time = intlFormat(issuedAt, { dateStyle: 'long', timeStyle: 'short' }, { locale: locale.value })
-  return { id: author.id, name: nameOf(author), ...avatarOf(own.value ? undefined : author), edition: `${versionOf(version)} · ${time}` }
+  return { id: author.id, name: nameOf(author), ...avatarOf(author, own.value), edition: `${versionOf(version)} · ${time}` }
 })
 const shortId = (id: string) => `#${id.slice(0, 8)}`
 
@@ -440,7 +441,7 @@ const LABEL = 'm-0 text-xs font-normal text-neutral-500 dark:text-neutral-400'
           <ol :class="['m-0 list-none p-0']">
             <li v-for="(source, index) in sources" :key="`${source.recipeId}:${source.version}`" :class="['flex gap-3']">
               <span :class="['flex flex-col items-center']" aria-hidden="true">
-                <Avatar v-bind="avatarOf(signatures.authors.get(source.author.id)?.own ? undefined : source.author)" :class="['size-7 shrink-0 rounded-full']" />
+                <Avatar v-bind="avatarOf(source.author)" :class="['size-7 shrink-0 rounded-full']" />
                 <span v-if="index < sources.length - 1" :class="['my-1 w-0.5 flex-1 rounded-full', 'bg-neutral-300 dark:bg-neutral-600']" />
               </span>
               <span :class="['min-w-0 flex flex-1 flex-col', index < sources.length - 1 ? 'pb-4' : '']">

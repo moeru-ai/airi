@@ -92,7 +92,8 @@ The Recipes page opens a page of every timer, where the owner stops a timer, rem
 AIRI Cloud signs a recipe for its author. The author, the version, and the license of a signed recipe travel in the recipe file, and each client verifies them on the device. `docs/ai/adr/2026-12-31-recipe-signatures.md` gives the format and the rules for a client.
 
 - `libs/recipe-signature` holds the content hash, the verification, and the trusted keys. It sends no request.
-- `useRecipeSignaturesStore` (`stores/recipe-signatures.ts`) sends the requests to Cloud: a signature, a new signature after a key leaked, the keys, the list of harmful recipes, and the nicknames of authors.
+- `RecipeSigningCloud` (`libs/recipe-signing-cloud.ts`) owns the signing routes of Cloud: the requests, their session, the request ids, and the meaning of each answer.
+- `useRecipeSignaturesStore` (`stores/recipe-signatures.ts`) decides when the client asks Cloud and what it does with an answer. It signs, renews a signature after a key leaked, and keeps the nicknames of authors.
 - `useRecipesStore().blocked` has the recipes that the stored list covers. `usable` leaves them out, so they do not run. `loadRecipeCards()` loads no code of them, so their previews do not run either. The list also holds offline and after a sign-out.
 - `useRecipeSignatures()` (`composables/use-recipe-signatures.ts`) gives a page the result for each recipe that it shows.
 - `recipeFileOf()` writes the signature into the file only while the recipe has the content that its author signed.

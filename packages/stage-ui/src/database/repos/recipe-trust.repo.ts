@@ -30,7 +30,7 @@ export const recipeTrustRepo = {
     await navigator.locks.request('airi:recipe-trust', async () => {
       const stored = await this.read()
       const keys = stored ? joinedKeys(stored.keys, answer.keys) : answer.keys
-      const { trusted } = clientKeysOf({ keys })
+      const { trusted } = clientKeysOf(keys)
       const numberOf = (list: RecipeTrust['revocations']) => revocationListOf(list, trusted)?.sequence ?? 0
       const revocations = numberOf(answer.revocations) < numberOf(stored?.revocations) ? stored?.revocations : answer.revocations
       await storage.setItemRaw(KEY, { keys, revocations })

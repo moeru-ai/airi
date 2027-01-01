@@ -16,7 +16,6 @@ const TONES: Record<RecipeStanding, RecipeStandingTone> = {
   invalid: 'danger',
 }
 
-/** The short label and the tone of each standing of a signature, for the list, the edit page, and the signature page. */
 export function useRecipeStandings() {
   const { t } = useI18n()
   const labels = computed<Record<RecipeStanding, string>>(() => ({
@@ -28,5 +27,5 @@ export function useRecipeStandings() {
     newer: t('settings.pages.modules.memory-long-term.recipes.signature.standings.newer'),
     invalid: t('settings.pages.modules.memory-long-term.recipes.signature.standings.invalid'),
   }))
-  return { labels, toneOf: (standing: RecipeStanding) => TONES[standing] }
+  return { labels, tones: TONES }
 }

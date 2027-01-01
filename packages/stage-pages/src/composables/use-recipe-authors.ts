@@ -3,11 +3,11 @@ import type { RecipeSignatureView } from '@proj-airi/stage-ui/libs/recipe-signat
 
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useRecipeSignaturesStore } from '@proj-airi/stage-ui/stores/recipe-signatures'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 type Author = NonNullable<RecipeSignatureView['release']>['author']
 
-/** The authors of signed recipes, as each page of the recipes names them. */
 export function useRecipeAuthors() {
   const { t } = useI18n()
   const auth = useAuthStore()
@@ -26,10 +26,12 @@ export function useRecipeAuthors() {
     return signatures.authors.get(view.release.author.id)?.own ?? recipe.source !== 'imported'
   }
 
-  /** The avatar of an author, or of the owner without one. The owner has the avatar of the account before and after a signature. */
-  function avatarOf(author: Author | undefined) {
-    return author ? { seed: author.id } : { src: auth.user?.image, seed: auth.user?.id }
+  const ownAvatar = computed(() => ({ src: auth.user?.image, seed: auth.user?.id }))
+
+  /** An own signature has the avatar of the account, so the avatar of a draft stays when the owner signs it. */
+  function avatarOf(author: Author, own = signatures.authors.get(author.id)?.own) {
+    return own ? ownAvatar.value : { seed: author.id }
   }
 
-  return { nameOf, isOwn, avatarOf }
+  return { nameOf, isOwn, avatarOf, ownAvatar }
 }

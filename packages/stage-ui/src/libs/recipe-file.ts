@@ -38,7 +38,6 @@ const recipeFileSchema = v.object({
   }),
 })
 
-/** What a recipe file holds. */
 export interface RecipeFile {
   recipe: RecipeFields
   /** The `recipe` member as the file has it, also with the keys that this version does not know. The signature covers it. */
