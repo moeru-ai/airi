@@ -511,6 +511,14 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     },
 
     /**
+     * Takes the lock that every push of the account takes, inside the transaction of the caller. A server write that
+     * first reads the documents of the account takes it before the read, so no push commits between the read and the write.
+     */
+    async lockAccountInTransaction(tx: Transaction, ownerId: string) {
+      await lockAccount(tx, ownerId)
+    },
+
+    /**
      * Changes a document as the server, inside the transaction of the caller, for a write that no device made.
      *
      * `change` reads the current fields under the lock of the document and returns the fields to write. Each value

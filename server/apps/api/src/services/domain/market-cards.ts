@@ -65,7 +65,9 @@ export function createMarketCardService(db: Database, cards: CharacterCardServic
 
       const written = await db.transaction(async (tx) => {
         // Every card of the item in the account, deleted ones too. A device that started from the market default
-        // character wrote its card with the same source, and the indexed column finds it.
+        // character wrote its card with the same source, and the indexed column finds it. The account lock comes first,
+        // so an upload of that card on another replica either commits before this read or waits for this write.
+        await cards.lockAccountInTransaction(tx, acquisition.userId)
         const rows = await tx.select({ documentId: characterCards.documentId, marketEventId: characterCards.marketEventId, deletedAt: characterCards.deletedAt })
           .from(characterCards)
           .where(and(eq(characterCards.marketItemId, acquisition.itemId), eq(characterCards.ownerId, acquisition.userId)))
