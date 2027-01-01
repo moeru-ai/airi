@@ -15,8 +15,8 @@ export const WEATHER_TOOL_NAME = 'get_weather'
 
 const weatherParams = z.object({
   // NOTICE:
-  // Open-Meteo geocoding finds English names reliably. On 2026-10-13, "上海" with `language=en` found nothing,
-  // "上海市" with `language=zh` found a place in the United States, and "東京" with `language=ja` found nothing.
+  // Open-Meteo geocoding finds English names reliably. On 2026-10-13, "Shanghai" with `language=en` found nothing,
+  // "Shanghai" (Chinese) with `language=zh` found a place in the United States, and "Tokyo" (Japanese) with `language=ja` found nothing.
   // Source: https://geocoding-api.open-meteo.com/v1/search
   // Remove this rule when the tool resolves names in other languages, for example with a second search.
   city: z.string().describe('English name of the city, for example "Shanghai", "Tokyo", or "New York". Translate a city name in another language to English.'),

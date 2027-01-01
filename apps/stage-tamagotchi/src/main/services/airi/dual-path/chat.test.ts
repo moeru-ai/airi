@@ -549,7 +549,7 @@ describe('chat tool receipts', () => {
     expect(session.recordUserTurn('   ')).toEqual({ ok: true, kind: 'none' })
     expect(session.recordUserTurn('Save report to disk')).toEqual({ ok: true, kind: 'goal' })
     expect(session.recordUserTurn('Please check status')).toEqual({ ok: true, kind: 'none' })
-    expect(session.recordUserTurn('不对，改成先核验再写入')).toEqual({ ok: true, kind: 'correction' })
+    expect(session.recordUserTurn('Actually verify first, then write')).toEqual({ ok: true, kind: 'correction' })
     expect(session.recordUserTurn('Actually check logs instead')).toEqual({ ok: true, kind: 'correction' })
 
     const secret = 'sk-abcdefghijklmnopqrstuvwxyz'
@@ -655,14 +655,14 @@ describe('chat tool receipts', () => {
     invSession.beginInventory('inv-req-1', [root])
     expect(await invSession.checkCompletion('inv-req-other')).toEqual({
       status: 'blocked',
-      text: '请求已变化，无法确认当前轮完成状态。',
+      text: 'The request changed; the completion status of this turn cannot be confirmed.',
     })
   })
 
   it('captures redacted SFT trajectories from verified read-only observations without forging outcome=verified', async () => {
     const session = tools.forSession('sft-capture')
     session.activate('task-sft', 'req-sft-1')
-    session.recordUserTurn('帮我无截图看前台窗口并用终端列目录，别泄露 F:\\private\\vault 里的 api_key=sk-demo-secret123456')
+    session.recordUserTurn('Observe the foreground window without a screenshot and list the directory in the terminal; do not leak the api_key=sk-demo-secret123456 in F:\\private\\vault')
 
     // 1. Read-only computer_observe with digest -> stores redacted SFT, keeps receipt.outcome='unknown'
     await session.call('computer_observe', {
@@ -686,11 +686,11 @@ describe('chat tool receipts', () => {
 
     // 3. Follow-up recovery turn under the same goal keeps both tools under the original redacted task goal.
     session.activate('task-sft', 'req-sft-2')
-    session.recordUserTurn('补充一下，用终端直接跑 Get-ChildItem')
+    session.recordUserTurn('One more thing: run Get-ChildItem directly in the terminal')
     await session.call('terminal_exec', {
       name: 'airi-terminal::terminal_exec',
       requestId: 'req-sft-2',
-      arguments: { command: 'Get-ChildItem', call_summary: '列出当前目录', call_icon: ['terminal'] },
+      arguments: { command: 'Get-ChildItem', call_summary: 'List current directory', call_icon: ['terminal'] },
     }, async () => ({
       structuredContent: { status: 'executed', stdout: 'a.ts\nb.ts' },
       decisionEvidence: { digest: 'term-digest-2' },
@@ -737,11 +737,11 @@ describe('chat tool receipts', () => {
     expect(entries[1].record.sftSample?.completion).toContain('"call_summary"')
     expect(entries[1].record.sftSample?.completion).toContain('"call_icon"')
 
-    expect(entries[2].record.sftSample?.messages[1].content).toContain('帮我无截图看前台窗口')
+    expect(entries[2].record.sftSample?.messages[1].content).toContain('Observe the foreground window')
     expect(entries[2].record.sftSample?.messages[1].content).not.toContain('sk-demo-secret123456')
     expect(entries[2].record.sftSample?.completion).toContain('"name":"computer_observe"')
     expect(entries[2].record.sftSample?.completion).toContain('"name":"terminal_exec"')
-    expect(entries[2].record.sftSample?.completion).toContain('列出当前目录')
+    expect(entries[2].record.sftSample?.completion).toContain('List current directory')
 
     expect(entries[3].record.sftSample).toBeUndefined()
     expect(entries[4].record.sftSample).toBeUndefined()
@@ -758,7 +758,7 @@ describe('chat tool receipts', () => {
         { type: 'function', function: { name: 'terminal_exec', parameters: { type: 'object', properties: { command: { type: 'string' } } } } },
       ],
     })
-    session.recordUserTurn('检查前台窗口并列出当前目录文件')
+    session.recordUserTurn('Check the foreground window and list the current directory files')
 
     await session.call('computer_observe', {
       name: 'airi-terminal::computer_observe',
@@ -819,7 +819,7 @@ describe('chat tool receipts', () => {
     const tools = new ChatTools(root, async items => items.join('\n'), replay, () => true)
     const session = tools.forSession('tool-width-session')
     session.activate('task-w1', 'req-w1')
-    session.recordUserTurn('检查桌面窗口并用终端列目录')
+    session.recordUserTurn('Check the desktop window and list the directory with the terminal')
 
     const sixTools = [
       'terminal_exec',
@@ -853,7 +853,7 @@ describe('chat tool receipts', () => {
     // Starting a brand-new session/goal clears runtimeTools so a narrower task starts fresh.
     const freshSession = tools.forSession('tool-width-session-2')
     freshSession.activate('task-w2', 'req-w2')
-    freshSession.recordUserTurn('仅用终端查路径')
+    freshSession.recordUserTurn('Use only the terminal to check the path')
     freshSession.setRuntimePromptContext({ systemPrompt: 'Three-tool task', tools: threeSubset })
     await freshSession.call('terminal_exec', {
       name: 'airi-terminal::terminal_exec',
@@ -870,7 +870,7 @@ describe('chat tool receipts', () => {
   it('keeps wider runtimeTools across separate requestIds within the same session when recordPromptContext precedes activate()', async () => {
     const tools = new ChatTools(root, async items => items.join('\n'), replay, () => true)
     const session = tools.forSession('stage-ui-order-session')
-    session.recordUserTurn('检查桌面窗口并用终端列出目录')
+    session.recordUserTurn('Check the desktop window and list the directory with the terminal')
 
     const sixTools = [
       'terminal_exec',
@@ -919,7 +919,7 @@ describe('chat tool receipts', () => {
     const tools = new ChatTools(root, async items => items.join('\n'), replay, () => true)
     const session = tools.forSession('terminal-result-sft-session')
     session.activate('task-tr1', 'req-tr1')
-    session.recordUserTurn('检查当前目录文件，别泄露 secret')
+    session.recordUserTurn('Check the current directory files; do not leak the secret')
 
     await session.call('terminal_exec', {
       name: 'airi-terminal::terminal_exec',
@@ -965,7 +965,7 @@ describe('chat tool receipts', () => {
     )
     const session = tools.forSession('episode-telemetry-session')
     session.activate('task-ep-1', 'req-ep-1')
-    session.recordUserTurn('打开笔记并向下滚动看看')
+    session.recordUserTurn('Open Notepad and scroll down to take a look')
     session.markDelegated()
 
     await session.call('computer_observe', {
@@ -1026,7 +1026,7 @@ describe('chat tool receipts', () => {
     )
     const session = tools.forSession('readonly-autonomy')
     session.activate('task-ro-1', 'req-ro-1')
-    session.recordUserTurn('帮我看看当前目录和 git 状态')
+    session.recordUserTurn('Show me the current directory and git status')
 
     await session.call('computer_observe', {
       name: 'airi-terminal::computer_observe',
@@ -1060,7 +1060,7 @@ describe('chat tool receipts', () => {
     const tools = new ChatTools(root, async items => items.join('\n'), replay, () => true)
     const session = tools.forSession('correction-and-multistep')
     session.activate('task-ms-1', 'req-ms-1')
-    session.recordUserTurn('帮我看看这个窗口并往下滚再点按钮')
+    session.recordUserTurn('Look at this window, scroll down, and click the button')
 
     const executedAct = (id: string, text: string) => ({
       content: [{ type: 'text', text }],
@@ -1083,8 +1083,8 @@ describe('chat tool receipts', () => {
     const badAttemptId = replay.getAllEntries()[0].record.attemptId
     expect(badAttemptId).toBeTruthy()
 
-    // User corrects in colloquial Chinese -> revokes bad attempt on disk!
-    expect(session.recordUserTurn('不对，不是这个窗口，换成 RightApp.exe').kind).toBe('correction')
+    // User corrects colloquially -> revokes bad attempt on disk!
+    expect(session.recordUserTurn('No, not this window — switch to RightApp.exe').kind).toBe('correction')
     expect(replay.isAttemptRevoked(badAttemptId)).toBe(true)
     expect(replay.getAllEntries()).toHaveLength(0)
 
@@ -1128,7 +1128,7 @@ describe('chat tool receipts', () => {
     )
     const session = toolsWithLibrary.forSession('library-rescue')
     session.activate('task-lib-1', 'req-lib-1')
-    session.recordUserTurn('看看 E 盘有什么文件')
+    session.recordUserTurn('See what files are in the E drive')
 
     const oversizedError = `${'x'.repeat(4_000)}\nCommand failed with exit code 124 (15010ms). Error output: "process timeout after 15000ms"`
     const failedRes = await session.call('terminal_exec', {
@@ -1142,7 +1142,7 @@ describe('chat tool receipts', () => {
 
     const textParts = (failedRes.content ?? []).filter(part => part.type === 'text').map(part => part.text)
     expect(textParts.join('\n')).toContain('truncated for local context')
-    expect(textParts.join('\n')).toContain('[Library 参考: win-list-drive-shallow]')
+    expect(textParts.join('\n')).toContain('[Library reference: win-list-drive-shallow]')
     expect(failedRes.structuredContent?.libraryHint).toMatchObject({
       cardId: 'win-list-drive-shallow',
       lane: 'terminal',
@@ -1196,7 +1196,7 @@ describe('chat tool receipts', () => {
     const hintMeta = unknownRes.structuredContent?.libraryHint as { cardId?: string } | undefined
     expect(hintMeta?.cardId).toBe('win-unknown-write-verify-only')
     const joined = (unknownRes.content ?? []).filter(part => part.type === 'text').map(part => part.text).join('\n')
-    expect(joined).toContain('只读命令')
+    expect(joined).toContain('read-only command')
   })
 
   it('derives digest for real-shape read-only terminal_exec, records independent_local episode, and trims trailing spaces before capping', async () => {
@@ -1211,7 +1211,7 @@ describe('chat tool receipts', () => {
     )
     const session = toolsWithEpisodes.forSession('real-shape-term')
     session.activate('task-real-term', 'req-real-term')
-    session.recordUserTurn('看看 E 盘有什么文件夹')
+    session.recordUserTurn('See what folders are in the E drive')
 
     const paddedStdout = Array.from({ length: 20 }, (_, i) => `dir_${i}${' '.repeat(130)}`).join('\n')
     expect(paddedStdout.length).toBeGreaterThan(2_400)
@@ -1265,11 +1265,11 @@ describe('chat tool receipts', () => {
     session.activate('task-greet', 'req-greet-1')
 
     expect(session.recordUserTurn('hi')).toEqual({ ok: true, kind: 'none' })
-    expect(session.recordUserTurn('[2026-12-31 02:11] 你在干什么')).toEqual({ ok: true, kind: 'none' })
+    expect(session.recordUserTurn('[2026-12-31 02:11] what are you doing')).toEqual({ ok: true, kind: 'none' })
     expect(session.getTaskState().taskState.goal).toBeUndefined()
 
-    expect(session.recordUserTurn('看看 E 盘有什么文件夹')).toEqual({ ok: true, kind: 'goal' })
-    expect(session.getTaskState().taskState.goal).toBe('看看 E 盘有什么文件夹')
+    expect(session.recordUserTurn('See what folders are in the E drive')).toEqual({ ok: true, kind: 'goal' })
+    expect(session.getTaskState().taskState.goal).toBe('See what folders are in the E drive')
 
     await session.call('terminal_exec', {
       name: 'airi-terminal::terminal_exec',
@@ -1282,7 +1282,7 @@ describe('chat tool receipts', () => {
 
     const lastSft = replay.getAllEntries().at(-1)?.record.sftSample
     const userPrompt = lastSft?.messages.find(m => m.role === 'user')?.content
-    expect(userPrompt).toContain('看看 E 盘有什么文件夹')
+    expect(userPrompt).toContain('See what folders are in the E drive')
     expect(userPrompt).not.toBe('hi')
   })
 
@@ -1298,7 +1298,7 @@ describe('chat tool receipts', () => {
     )
     const session = toolsWithEpisodes.forSession('policy-refusal-not-failed')
     session.activate('task-policy-1', 'req-policy-1')
-    session.recordUserTurn('看看 E 盘有什么文件')
+    session.recordUserTurn('See what files are in the E drive')
 
     await session.call('terminal_exec', {
       name: 'airi-terminal::terminal_exec',

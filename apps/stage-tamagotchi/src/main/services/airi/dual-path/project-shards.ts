@@ -60,10 +60,9 @@ const MAX_WHEN_TO_USE_CHARS = 120
 const MAX_ROLE_CHARS = 140
 const MAX_CONTRACT_CHARS = 160
 
-const TRIVIAL_NOISE_RE = /^(?:hi|hello|hey|yo|ok|okay|yes|no|thanks|thx|你好[呀啊吗]?|哈喽|[嗨嗯行对]|好[的呀]?|谢谢|在吗|在不在|晚安|早安)[!！?？。.~～\s]*$/i
-const CORRECTION_RE = /不是|改成|换成|改为|不再用|换个方案|推翻|废弃|\b(?:instead|actually|switch to|rather than|deprecated|superseded)\b/i
-const COUPLING_HINT_RE = /耦合|联动|共用|共享|依赖|接口|契约|字段|端口|schema|contract|coupled|shared|depends on|api|endpoint|config/i
-const EXPLICIT_PROJECT_CN_RE = /项目\s*([\w\u4E00-\u9FA5-]{1,24})/g
+const TRIVIAL_NOISE_RE = /^(?:hi|hello|hey|yo|ok|okay|yes|no|thanks|thx|good\s*(?:morning|afternoon|evening|night)|good night)\b[!?.~\s]*$/i
+const CORRECTION_RE = /\b(?:instead|actually|switch to|changed to|change to|replaced? with|rather than|no longer use|rework|revise|deprecated|superseded|redo)\b/i
+const COUPLING_HINT_RE = /\b(?:coupled|coupling|shared|share|shares|depends on|dependency|dependencies|interface|contract|field|port|schema|api|endpoint|config)\b/i
 const EXPLICIT_PROJECT_EN_RE = /\bproject\s+([\w-]{1,24})\b/gi
 const PATH_SEG_RE = /(?:[a-z]:[\\/]|[\\/])(?:[\w.-]+[\\/])*([\w.-]{2,32})[\\/]/gi
 const BACKTICK_ID_RE = /`([a-z][\w.-]{2,36})`/gi
@@ -123,20 +122,15 @@ const STOP_WORDS = new Set([
 ])
 
 const GENERIC_PROJECT_STOP_TOKENS = new Set([
-  '项目',
-  '一个',
-  '这个',
-  '那个',
-  '新项目',
-  '旧项目',
-  '和',
-  '与',
-  '及',
-  '的',
-  '是',
-  '在',
-  '有',
-  '了',
+  'a',
+  'an',
+  'this',
+  'that',
+  'new project',
+  'old project',
+  'and',
+  'the',
+  'project',
 ])
 
 function truncate(text: string, maxChars: number): string {
@@ -304,8 +298,8 @@ function parseShardMarkdown(raw: string, fallbackId: string): ProjectShard | und
   const { meta, body } = parseFrontmatter(raw)
   const id = (typeof meta.id === 'string' && meta.id.trim()) ? meta.id.trim() : fallbackId
   const name = (typeof meta.name === 'string' && meta.name.trim()) ? meta.name.trim() : id
-  const whenToUse = typeof meta.whenToUse === 'string' ? meta.whenToUse.trim() : `涉及 ${name} 时激活`
-  const role = typeof meta.role === 'string' ? meta.role.trim() : `记录 ${name} 的关键事实、决策与待办`
+  const whenToUse = typeof meta.whenToUse === 'string' ? meta.whenToUse.trim() : `Activate when working on ${name}`
+  const role = typeof meta.role === 'string' ? meta.role.trim() : `Track key facts, decisions, and pending work for ${name}`
   const triggers = Array.isArray(meta.triggers) ? meta.triggers.map(t => t.trim()).filter(Boolean) : [name.toLowerCase()]
   const coupledWith = Array.isArray(meta.coupledWith) ? meta.coupledWith.map(t => t.trim()).filter(Boolean) : []
   const couplingNotes = parseCouplingNotes(Array.isArray(meta.couplingNotes) ? meta.couplingNotes : undefined)
@@ -350,7 +344,7 @@ function serializeShardMarkdown(shard: ProjectShard): string {
 
   const coreBlock = shard.coreLines.length > 0
     ? shard.coreLines.map(line => `- ${line}`).join('\n')
-    : '- (暂无核心条目)'
+    : '- (no core entries yet)'
 
   const archiveParts = ['## Archive']
   for (const section of shard.archiveSections) {
@@ -390,7 +384,7 @@ function extractCandidateLabels(text: string): string[] {
   const add = (raw: string | undefined) => {
     if (!raw)
       return
-    const trimmed = raw.trim().replace(/^['"`]+|['"`.,;:!?。，；：！？]+$/g, '')
+    const trimmed = raw.trim().replace(/^['"`]+|['"`.,;:!?]+$/g, '')
     if (trimmed.length < 1 || trimmed.length > 36)
       return
     const lower = trimmed.toLowerCase()
@@ -402,11 +396,6 @@ function extractCandidateLabels(text: string): string[] {
     candidates.push(trimmed)
   }
 
-  for (const match of text.matchAll(EXPLICIT_PROJECT_CN_RE)) {
-    const label = match[1]?.trim()
-    if (label && !GENERIC_PROJECT_STOP_TOKENS.has(label.toLowerCase()))
-      add(`项目${label}`)
-  }
   for (const match of text.matchAll(EXPLICIT_PROJECT_EN_RE)) {
     const label = match[1]?.trim()
     if (label && !STOP_WORDS.has(label.toLowerCase()))
@@ -488,7 +477,7 @@ function toIndexEntry(shard: ProjectShard): DualPathProjectShardIndexEntry {
 function toDetail(shard: ProjectShard, archiveSection?: ProjectShardArchiveSection): DualPathProjectShardDetail {
   const coreSummary = shard.coreLines.length > 0
     ? shard.coreLines.map(line => `- ${line}`).join('\n')
-    : '- (暂无核心条目)'
+    : '- (no core entries yet)'
   return {
     ...toIndexEntry(shard),
     coreSummary,
@@ -658,8 +647,8 @@ export class ProjectShardManager {
     const created: ProjectShard = {
       id,
       name: truncate(name, 48),
-      whenToUse: truncate(`涉及 ${name} 相关需求、文件或历史决策时激活`, MAX_WHEN_TO_USE_CHARS),
-      role: truncate(`保存 ${name} 的核心事实、拍板决策与未完成待办`, MAX_ROLE_CHARS),
+      whenToUse: truncate(`Activate when ${name}-related requirements, files, or historical decisions come up`, MAX_WHEN_TO_USE_CHARS),
+      role: truncate(`Keep ${name}'s core facts, settled decisions, and open to-dos`, MAX_ROLE_CHARS),
       triggers: [...new Set([name, id, ...triggers].map(normalizeToken).filter(t => t.length >= 2))].slice(0, MAX_TRIGGERS),
       coupledWith: [],
       couplingNotes: [],
@@ -877,13 +866,13 @@ export class ProjectShardManager {
     this.activeConsolidation = { controller, projectId: nextId, expectedRevision }
 
     const prompt = [
-      `请把以下项目「${shard.name}」的核心摘要整理成简洁中文要点（每行以 "- " 开头，不超过 8 条，总长度不超过 ${this.maxCoreChars - 100} 字符）。`,
-      '保留确凿事实、文件路径、关键决策与未完成待办；保留 [superseded] 冲突标记，不要编造未出现的事实，也不要抄写其他耦合项目的长细节。',
+      `Consolidate the core summary of project "${shard.name}" into concise bullet points (each line starting with "- ", at most 8 lines, total length under ${this.maxCoreChars - 100} characters).`,
+      'Keep verified facts, file paths, key decisions, and open to-dos; keep the [superseded] conflict markers; do not invent facts that never appeared, and do not copy long details from other coupled projects.',
       '',
-      '当前核心摘要：',
+      'Current core summary:',
       shard.coreLines.map(line => `- ${line}`).join('\n'),
       '',
-      '最新增量切片：',
+      'Latest incremental slices:',
       deltas.map(line => `- ${line}`).join('\n'),
     ].join('\n')
 
@@ -942,17 +931,17 @@ export class ProjectShardManager {
     const maxProjects = options?.maxProjects ?? DEFAULT_MAX_INDEX_PROJECTS
     const entries = this.listProjects().slice(0, maxProjects)
     const lines = [
-      '## 可按需激活的项目档案（Skill 索引）',
-      '以下只是轻量目录；如需某项目的核心事实或历史档案，请调用 `dual_path_project_activate`。若档案内容与实时工具回执冲突，一律以实时工具回执为准。',
+      '## Project dossiers available on demand (Skill index)',
+      'This is only a lightweight catalog; to fetch a project\'s core facts or historical archive, call `dual_path_project_activate`. If dossier content conflicts with live tool receipts, always trust the live tool receipts.',
     ]
     for (const entry of entries) {
-      let line = `- \`${entry.id}\`（${entry.name}）: 用途=${entry.role} | 何时激活=${entry.whenToUse}`
+      let line = `- \`${entry.id}\` (${entry.name}): role=${entry.role} | when to activate=${entry.whenToUse}`
       if (entry.coupledWith.length > 0) {
         const contractPreview = entry.couplingNotes
           .slice(0, 2)
           .map(note => `${note.targetId}: ${truncate(note.contract, 48)}`)
-          .join('；')
-        line += ` | 耦合=[${entry.coupledWith.join(', ')}]${contractPreview ? `（${contractPreview}）` : ''}`
+          .join('; ')
+        line += ` | coupled=[${entry.coupledWith.join(', ')}]${contractPreview ? ` (${contractPreview})` : ''}`
       }
       lines.push(line)
     }

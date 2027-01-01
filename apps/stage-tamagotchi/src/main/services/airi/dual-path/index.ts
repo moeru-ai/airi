@@ -546,7 +546,7 @@ function extractTerminalCommandLabel(terminalBlockRaw: string | undefined): stri
     if (args && typeof args === 'object' && !Array.isArray(args)) {
       const command = (args as Record<string, unknown>).command
       if (typeof command === 'string' && command.trim())
-        return `（\`${redactText(command.trim()).value}\`）`
+        return ` (\`${redactText(command.trim()).value}\`)`
     }
   }
   catch {
@@ -562,16 +562,16 @@ function buildGroundedStopSummary(
 ): string {
   if (terminalBlockRaw) {
     const cmdLabel = extractTerminalCommandLabel(terminalBlockRaw)
-    const obsPreview = extractToolResultPreview(observeToolResult, 120, '已记录当前前台窗口状态')
-    const termPreview = extractToolResultPreview(terminalToolResult, 180, '已获取终端返回结果')
-    return `已完成桌面无截图观察与终端只读查询${cmdLabel}：\n- 桌面观察：${obsPreview}\n- 终端返回：${termPreview}\n以上只读结果已获取，无需再次调用工具。`
+    const obsPreview = extractToolResultPreview(observeToolResult, 120, 'Recorded the current foreground window state')
+    const termPreview = extractToolResultPreview(terminalToolResult, 180, 'Got the terminal result')
+    return `Completed screenshot-free desktop observation and a read-only terminal query${cmdLabel}:\n- Desktop observation: ${obsPreview}\n- Terminal result: ${termPreview}\nThese read-only results are already in hand; no further tool calls are needed.`
   }
   if (observeToolResult) {
-    const obsPreview = extractToolResultPreview(observeToolResult, 160, '已记录当前前台窗口状态')
-    return `已完成桌面无截图观察：\n- 桌面观察：${obsPreview}\n结果已获取，无需再次调用工具。`
+    const obsPreview = extractToolResultPreview(observeToolResult, 160, 'Recorded the current foreground window state')
+    return `Completed screenshot-free desktop observation:\n- Desktop observation: ${obsPreview}\nThe result is already in hand; no further tool calls are needed.`
   }
-  const termPreview = extractToolResultPreview(terminalToolResult, 180, '已获取只读工具返回结果')
-  return `已完成只读工具查询：\n- 返回结果：${termPreview}\n结果已获取，无需再次调用工具。`
+  const termPreview = extractToolResultPreview(terminalToolResult, 180, 'Got the read-only tool result')
+  return `Completed read-only tool query:\n- Result: ${termPreview}\nThe result is already in hand; no further tool calls are needed.`
 }
 
 // Strictly disjoint training anchors vs promotion gate probes (zero prompt/target overlap).
@@ -1113,7 +1113,7 @@ export function setupDualPathRuntime(
           temperature: 0,
           max_tokens: 450,
           messages: [
-            { role: 'system', content: '你是一个项目档案压缩器。只输出以 "- " 开头的简洁中文要点，不要编造事实。' },
+            { role: 'system', content: 'You are a project-dossier compactor. Output only concise bullet points prefixed with "- "; do not invent facts.' },
             { role: 'user', content: prompt },
           ],
         }),
@@ -1638,7 +1638,7 @@ export function setupDualPathRuntime(
           ok: false,
           gatePassed: false,
           reasons: [`base_model_mismatch:${ggufSig.family ?? 'unknown'}-${ggufSig.size ?? 'unknown'}!=${trainSig.family ?? 'unknown'}-${trainSig.size ?? 'unknown'}`],
-          error: `推理 GGUF 底座（${basename(currentConfig.openLocal.ggufModelPath)}）与训练底座目录（${basename(currentConfig.openLocal.modelPath)}）不匹配，已阻止混训与误挂 LoRA。请先将 modelPath 切到同一底座的 HF 权重目录。`,
+          error: `The inference GGUF base (${basename(currentConfig.openLocal.ggufModelPath)}) and the training base directory (${basename(currentConfig.openLocal.modelPath)}) do not match; mixed training and wrong-LoRA attach were blocked. Point modelPath at the HF weights directory of the same base first.`,
         }
       }
     }
@@ -1739,20 +1739,20 @@ export function setupDualPathRuntime(
           maxGpuUtilPct: payload?.maxTrainingGpuUtilPct,
         })
         if (!readiness.canTrainNow) {
-          const modelNote = readiness.modelWeightsMb ? `（模型权重 ${readiness.modelWeightsMb} MiB）` : ''
+          const modelNote = readiness.modelWeightsMb ? ` (model weights ${readiness.modelWeightsMb} MiB)` : ''
           let reasons: string[]
           let error: string
           if (readiness.blockReason === 'insufficient_total_vram') {
             reasons = [`insufficient_total_training_vram:${readiness.vramTotalMb}<${readiness.requiredFreeVramMb}`]
-            error = `当前显卡总显存（${readiness.vramTotalMb} MiB）不足以在 BF16 下训练该模型${modelNote}（动态估算需 ${readiness.requiredFreeVramMb} MiB），请换用更小尺寸基座模型或离线训练。`
+            error = `The GPU's total VRAM (${readiness.vramTotalMb} MiB) is not enough to train this model in BF16${modelNote} (the dynamic estimate needs ${readiness.requiredFreeVramMb} MiB). Use a smaller base model or train offline.`
           }
           else if (readiness.blockReason === 'gpu_busy') {
             reasons = [`gpu_busy_before_training:${readiness.gpuUtilizationPct}>=${readiness.maxGpuUtilPct}`]
-            error = `当前 GPU 计算负载过高（${readiness.gpuUtilizationPct}% ≥ ${readiness.maxGpuUtilPct}%），可能有游戏或渲染任务正在运行。请等显卡空闲后再触发训练，以免影响前台体验。`
+            error = `GPU compute load is too high (${readiness.gpuUtilizationPct}% ≥ ${readiness.maxGpuUtilPct}%); a game or rendering task may be running. Wait for the GPU to be idle before triggering training so the foreground experience is not affected.`
           }
           else {
             reasons = [`insufficient_training_vram:${readiness.estimatedFreeAfterSleepMb}<${readiness.requiredFreeVramMb}`]
-            error = `当前 GPU 可用显存不足（${readiness.estimatedFreeAfterSleepMb} / ${readiness.requiredFreeVramMb} MiB${modelNote}），可能有游戏或其他高显存应用正在运行。请关闭占用显存的应用后稍后再试，避免训练换页超时。`
+            error = `GPU free VRAM is insufficient (${readiness.estimatedFreeAfterSleepMb} / ${readiness.requiredFreeVramMb} MiB${modelNote}); a game or other high-VRAM app may be running. Close VRAM-heavy apps and retry later to avoid training swap timeouts.`
           }
           return {
             ok: false,
@@ -1998,14 +1998,14 @@ export function setupDualPathRuntime(
             return {
               ok: false,
               reasons: [`insufficient_persona_compile_vram:${postSleepTier.vramFreeMb}<${requiredFreeMb}`],
-              error: `当前 GPU 可用显存不足（${postSleepTier.vramFreeMb} / ${requiredFreeMb} MiB），请关闭高显存应用后重试编译正交人格向量。`,
+              error: `GPU free VRAM is insufficient (${postSleepTier.vramFreeMb} / ${requiredFreeMb} MiB). Close high-VRAM apps and retry compiling the orthogonal persona control vector.`,
             }
           }
           if (postSleepTier.gpuUtilizationPct !== undefined && postSleepTier.gpuUtilizationPct >= maxGpuUtilPct) {
             return {
               ok: false,
               reasons: [`gpu_busy_before_persona_compile:${postSleepTier.gpuUtilizationPct}>=${maxGpuUtilPct}`],
-              error: `当前 GPU 负载过高（${postSleepTier.gpuUtilizationPct}% ≥ ${maxGpuUtilPct}%），请等待显卡空闲后再编译正交人格向量。`,
+              error: `GPU load is too high (${postSleepTier.gpuUtilizationPct}% ≥ ${maxGpuUtilPct}%). Wait for the GPU to be idle before compiling the orthogonal persona control vector.`,
             }
           }
         }

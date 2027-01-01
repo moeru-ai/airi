@@ -104,6 +104,7 @@ const BROWSER_MUTATION_FIELDS: Record<string, readonly string[]> = {
 const WINDOW_DENY = [
   /password/i,
   /passcode/i,
+  /pass\s?phrase/i,
   /keychain/i,
   /1password/i,
   /bitwarden/i,
@@ -113,11 +114,8 @@ const WINDOW_DENY = [
   /keepass/i,
   /lastpass/i,
   /dashlane/i,
-  /密码/,
-  /口令/,
-  /钱包/,
-  /剪贴板/,
-  /密钥/,
+  /clipboard/i,
+  /(?:secret|api|access)[\s_-]?key/i,
 ]
 const TERMINAL_WINDOW = [
   /\bterminal\b/i,

@@ -35,7 +35,7 @@ describe('project shard manager', () => {
       slices: [
         {
           role: 'user',
-          text: '项目Alpha 使用 port 8080，密钥 sk-1234567890abcdef12345678 不要泄露。',
+          text: 'Project Alpha uses port 8080; the secret sk-1234567890abcdef12345678 must not be leaked.',
         },
         {
           role: 'tool',
@@ -59,7 +59,7 @@ describe('project shard manager', () => {
     expect(indexPrompt).toContain('proj-project-alpha')
     expect(indexPrompt).toContain('Project Alpha')
     expect(indexPrompt).toContain('dual_path_project_activate')
-    expect(indexPrompt).toContain('实时工具回执为准')
+    expect(indexPrompt).toContain('always trust the live tool receipts')
 
     const core = reloaded.activate({ projectId: 'proj-project-alpha' })
     expect(core.ok).toBe(true)
@@ -90,7 +90,7 @@ describe('project shard manager', () => {
       explicitProjectId: 'project-a',
       slices: [{
         role: 'user',
-        text: 'Project A 和 Project B 共享 dual-path-config.json 字段契约，改动需同步核对。',
+        text: 'Project A and Project B share the dual-path-config.json field contract; changes must be verified in sync.',
       }],
     })
 
@@ -114,14 +114,14 @@ describe('project shard manager', () => {
       explicitProjectId: 'gateway',
       explicitProjectName: 'Gateway',
       slices: [
-        { role: 'user', text: 'Gateway 后端默认走 HTTP 轮询方案处理所有状态同步请求。' },
+        { role: 'user', text: 'Gateway backend uses HTTP polling by default for all state-sync requests.' },
       ],
     })
     manager.ingestCompactedSlice({
       sessionId: 's1',
       explicitProjectId: 'gateway',
       slices: [
-        { role: 'user', text: '不对，Gateway 后端状态同步方案改成 WebSocket 长连接。' },
+        { role: 'user', text: 'No, change the Gateway backend state-sync approach to WebSocket long connections.' },
       ],
     })
 
@@ -137,7 +137,7 @@ describe('project shard manager', () => {
         explicitProjectId: 'gateway',
         slices: [{
           role: 'assistant',
-          text: `Gateway 决策记录第 ${i + 1} 条：验证了连接保活超时参数与重连退避阈值配置详情 ${'X'.repeat(80)}`,
+          text: `Gateway decision record ${i + 1}: verified keepalive timeout and reconnect backoff configuration details ${'X'.repeat(80)}`,
         }],
       })
     }
@@ -212,7 +212,7 @@ describe('project shard manager', () => {
       idleConsolidateMs: 10,
       onEvent: (event, detail) => events.push({ event, detail }),
       consolidator: async () => mode === 'overflow'
-        ? Array.from({ length: 12 }, (_, idx) => `- 要点 ${idx + 1}`).join('\n')
+        ? Array.from({ length: 12 }, (_, idx) => `- point ${idx + 1}`).join('\n')
         : 'unformatted text without bullets',
     })
     manager.ingestCompactedSlice({ sessionId: 's1', explicitProjectId: 'cap-test', explicitProjectName: 'CapTest', slices: [{ role: 'user', text: 'CapTest verifies eight-line limit.' }] })

@@ -60,28 +60,28 @@ const STATS_FILENAME = '.library-stats.json'
 const DEFAULT_ERROR_HINT_MAX_CHARS = 280
 const DEFAULT_PRETURN_MAX_CHARS = 220
 
-const USER_LIBRARY_README = `# AIRI Operational Reference Library (用户避坑图书馆)
+const USER_LIBRARY_README = `# AIRI Operational Reference Library
 
-在此目录下的 \`terminal/\` 或 \`desktop/\` 放入 \`.md\` 卡片即可立即生效，无需重启 AIRI。
-如果卡片的 \`id\` 与内置卡片相同，则用户卡片会优先覆盖内置版本；设置 \`enabled: false\` 可停用某张内置卡片。
+Drop \`.md\` cards into the \`terminal/\` or \`desktop/\` directory here and they take effect immediately, no AIRI restart needed.
+If a card's \`id\` matches a built-in card, the user card overrides the built-in version; set \`enabled: false\` to disable a built-in card.
 
-## 卡片模板
+## Card template
 
 \`\`\`markdown
 ---
 id: my-custom-tip
-title: 简短中文标题
+title: A short descriptive title
 lane: terminal
 priority: 90
 preTurn: false
 safeForUnknownOutcome: false
-triggers: [关键词1, 关键词2]
-errorPatterns: [报错关键字, exit code 124]
+triggers: [keyword1, keyword2]
+errorPatterns: [error keyword, exit code 124]
 commandPatterns: [-Recurse, Get-ChildItem]
 ---
-- **建议**：推荐怎么做
-- **不建议**：不推荐哪种做法
-- **为什么**：原因说明（帮助模型举一反三）
+- **Do**: what the agent should do
+- **Avoid**: which approach to skip
+- **Why**: the reason (helps the model generalize)
 \`\`\`
 `
 
@@ -243,9 +243,9 @@ function parseBodySections(body: string): { doText: string, avoidText: string, w
   let doText = ''
   let avoidText = ''
   let whyText = ''
-  const doRe = /^[-*]\s*(?:\*\*建议\*\*|建议|\*\*Do\*\*|Do)\s*[：:]\s*(\S.*)$/i
-  const avoidRe = /^[-*]\s*(?:\*\*不建议\*\*|不建议|\*\*Avoid\*\*|Avoid)\s*[：:]\s*(\S.*)$/i
-  const whyRe = /^[-*]\s*(?:\*\*为什么\*\*|为什么|\*\*Why\*\*|Why)\s*[：:]\s*(\S.*)$/i
+  const doRe = /^[-*]\s*(?:\*\*Do\*\*|Do)\s*:\s*(\S.*)$/i
+  const avoidRe = /^[-*]\s*(?:\*\*Avoid\*\*|Avoid)\s*:\s*(\S.*)$/i
+  const whyRe = /^[-*]\s*(?:\*\*Why\*\*|Why)\s*:\s*(\S.*)$/i
 
   for (const rawLine of body.split(/\r?\n/)) {
     const line = rawLine.trim()
@@ -332,20 +332,20 @@ function truncateClean(text: string, maxChars: number): string {
 
 export function formatErrorHint(card: LibraryCard, maxChars = DEFAULT_ERROR_HINT_MAX_CHARS): string {
   const lines = [
-    `[Library 参考: ${card.id}] ${card.title}`,
-    card.doText ? `建议：${card.doText}` : '',
-    card.avoidText ? `不建议：${card.avoidText}` : '',
-    card.whyText ? `为什么：${card.whyText}` : '',
+    `[Library reference: ${card.id}] ${card.title}`,
+    card.doText ? `Do: ${card.doText}` : '',
+    card.avoidText ? `Avoid: ${card.avoidText}` : '',
+    card.whyText ? `Why: ${card.whyText}` : '',
   ].filter(Boolean)
   return truncateClean(lines.join('\n'), maxChars)
 }
 
 export function formatPreTurnHint(cards: LibraryCard[], maxChars = DEFAULT_PRETURN_MAX_CHARS): string {
   const parts = cards.map((card) => {
-    const avoid = card.avoidText ? `（避免：${card.avoidText}）` : ''
-    return `${card.title}: 建议 ${card.doText}${avoid}`
+    const avoid = card.avoidText ? ` (avoid: ${card.avoidText})` : ''
+    return `${card.title}: do ${card.doText}${avoid}`
   })
-  return truncateClean(`[参考避坑] ${parts.join('；')}`, maxChars)
+  return truncateClean(`[Pitfall reference] ${parts.join('; ')}`, maxChars)
 }
 
 function patternMatches(pattern: string, haystackLower: string): boolean {

@@ -108,7 +108,7 @@ describe('createDualPathChatBridge', () => {
     const mock = createMockDeps()
     const bridge = createDualPathChatBridge(mock.deps)
 
-    expect(await bridge.getSystemSupplement?.('session-1')).toContain('严禁编造本地文件名')
+    expect(await bridge.getSystemSupplement?.('session-1')).toContain('Never fabricate local filenames')
 
     mock.getTaskState.mockResolvedValueOnce({
       taskState: {
@@ -198,13 +198,13 @@ describe('createDualPathChatBridge', () => {
   })
 
   it('prunes tools and enables compact prompt strictly when local brain compact mode is active', async () => {
-    expect(classifyLocalTurnIntent('你好呀，今天过得怎么样')).toBe('chat')
-    expect(classifyLocalTurnIntent('帮我查看 src/main 目录下的日志文件')).toBe('terminal')
-    expect(classifyLocalTurnIntent('打开浏览器并点击保存按钮')).toBe('desktop')
-    expect(classifyLocalTurnIntent('请只调用 terminal_exec，参数为 {"command":"Get-ChildItem"}')).toBe('terminal')
-    expect(classifyLocalTurnIntent('请调用 computer_observe')).toBe('desktop')
-    expect(classifyLocalTurnIntent('你来用Computer Use Mcp')).toBe('desktop')
-    expect(classifyLocalTurnIntent('打开我的杀戮尖塔2，你来通关')).toBe('desktop')
+    expect(classifyLocalTurnIntent('Hey there, how was your day?')).toBe('chat')
+    expect(classifyLocalTurnIntent('Check the log files under src/main')).toBe('terminal')
+    expect(classifyLocalTurnIntent('Open the browser and click the save button')).toBe('desktop')
+    expect(classifyLocalTurnIntent('Call terminal_exec only, with arguments {"command":"Get-ChildItem"}')).toBe('terminal')
+    expect(classifyLocalTurnIntent('Call computer_observe')).toBe('desktop')
+    expect(classifyLocalTurnIntent('You use the Computer Use Mcp')).toBe('desktop')
+    expect(classifyLocalTurnIntent('Open my Slay the Spire 2 and beat the game')).toBe('desktop')
 
     const mock = createMockDeps()
     const recordPromptContext = vi.fn(async () => ({ ok: true }))
@@ -238,7 +238,7 @@ describe('createDualPathChatBridge', () => {
 
     // Cloud mode: zero pruning and untouched descriptions.
     expect(bridge.shouldUseCompactLocalPrompt?.('s1')).toBe(false)
-    const cloudTools = bridge.selectToolsForTurn?.({ sessionId: 's1', userText: '你好', tools: allTools }) as typeof allTools
+    const cloudTools = bridge.selectToolsForTurn?.({ sessionId: 's1', userText: 'hi', tools: allTools }) as typeof allTools
     expect(cloudTools).toHaveLength(7)
     expect(cloudTools[0].function.description?.length).toBeGreaterThan(200)
     expect(recordPromptContext).not.toHaveBeenCalled()
@@ -255,8 +255,8 @@ describe('createDualPathChatBridge', () => {
     await bridge.resolveChatOverride?.('s1')
     expect(bridge.shouldUseCompactLocalPrompt?.('s1')).toBe(true)
 
-    expect(bridge.selectToolsForTurn?.({ sessionId: 's1', userText: '你好呀', tools: allTools })).toEqual([])
-    const termTools = bridge.selectToolsForTurn?.({ sessionId: 's1', userText: '跑一下 pnpm test', tools: allTools, systemPrompt: 'AIRI runtime system prompt' }) as typeof allTools
+    expect(bridge.selectToolsForTurn?.({ sessionId: 's1', userText: 'hello there', tools: allTools })).toEqual([])
+    const termTools = bridge.selectToolsForTurn?.({ sessionId: 's1', userText: 'run pnpm test', tools: allTools, systemPrompt: 'AIRI runtime system prompt' }) as typeof allTools
     expect(termTools.map(t => t.function.name)).toEqual(['mcp::terminal_exec', 'dual_path_read_evidence'])
     expect(termTools.some(t => t.function.name === 'dual_path_decide')).toBe(false)
     expect(termTools[0].function.description!.length).toBeLessThanOrEqual(161)
@@ -280,7 +280,7 @@ describe('createDualPathChatBridge', () => {
         { type: 'function', function: { name: 'dual_path_read_evidence', parameters: {} } },
       ],
     })
-    const deskTools = bridge.selectToolsForTurn?.({ sessionId: 's1', userText: '点击桌面按钮', tools: allTools }) as typeof allTools
+    const deskTools = bridge.selectToolsForTurn?.({ sessionId: 's1', userText: 'click the desktop button', tools: allTools }) as typeof allTools
     expect(deskTools.some(t => t.function.name === 'dual_path_decide')).toBe(false)
     expect(deskTools.map(t => t.function.name)).toEqual([
       'mcp::terminal_exec',
@@ -295,7 +295,7 @@ describe('createDualPathChatBridge', () => {
       formattedSummary: '',
     })
     const supplement = await bridge.getSystemSupplement?.('s1')
-    expect(supplement).toContain('严禁编造本地文件名')
+    expect(supplement).toContain('Never fabricate local filenames')
   })
 
   it('retains desktop tools for natural Chinese navigation phrases and omits dual_path_delegate when disabled', async () => {
@@ -322,7 +322,7 @@ describe('createDualPathChatBridge', () => {
 
     const navTools = bridge.selectToolsForTurn?.({
       sessionId: 's-nav',
-      userText: '再帮我切到 AiriDemoDocs.exe 往下翻一页看看文档列表。',
+      userText: 'Switch to AiriDemoDocs.exe and page down to see the doc list.',
       tools: allTools,
     }) as typeof allTools
     expect(navTools.map(t => t.function.name)).toEqual([
@@ -332,7 +332,7 @@ describe('createDualPathChatBridge', () => {
       'mcp::computer_verify',
       'dual_path_read_evidence',
     ])
-    expect(bridge.selectToolsForTurn?.({ sessionId: 's-nav', userText: '你好呀', tools: allTools })).toEqual([])
+    expect(bridge.selectToolsForTurn?.({ sessionId: 's-nav', userText: 'hello there', tools: allTools })).toEqual([])
   })
 
   it('keeps pure casual chat free of engineering rules when no task is active, while keeping tool turns strictly grounded', async () => {
@@ -359,8 +359,8 @@ describe('createDualPathChatBridge', () => {
       },
       formattedSummary: '',
     })
-    expect(await bridge.getSystemSupplement?.('chat-only', '熬夜调了一晚上 bug 好累，陪我聊两句')).toBeUndefined()
-    expect(bridge.shouldInjectLocalToolsetPrompt?.('chat-only', '熬夜调了一晚上 bug 好累，陪我聊两句')).toBe(false)
+    expect(await bridge.getSystemSupplement?.('chat-only', 'Stayed up all night debugging, so tired — keep me company for a bit')).toBeUndefined()
+    expect(bridge.shouldInjectLocalToolsetPrompt?.('chat-only', 'Stayed up all night debugging, so tired — keep me company for a bit')).toBe(false)
 
     // With preferenceStylePrompt set, only preferenceStylePrompt survives on pure chat.
     mock.getTaskState.mockResolvedValueOnce({
@@ -372,9 +372,9 @@ describe('createDualPathChatBridge', () => {
         updatedAt: '2026-12-29T07:00:00.000Z',
       },
       formattedSummary: '',
-      preferenceStylePrompt: '说话简洁自然',
+      preferenceStylePrompt: 'Speak concisely and naturally',
     })
-    expect(await bridge.getSystemSupplement?.('chat-only', '今天好开心呀')).toBe('说话简洁自然')
+    expect(await bridge.getSystemSupplement?.('chat-only', 'I\'m so happy today')).toBe('Speak concisely and naturally')
 
     // 2. Tool intent still enforces NO_TOOL_GROUNDING_RULE and local toolset prompt!
     mock.getTaskState.mockResolvedValueOnce({
@@ -387,10 +387,10 @@ describe('createDualPathChatBridge', () => {
       },
       formattedSummary: '',
     })
-    const termSupplement = await bridge.getSystemSupplement?.('chat-only', '帮我看下当前目录有哪些 ts 文件')
-    expect(termSupplement).toContain('严禁编造本地文件名')
-    expect(termSupplement).toContain('保持你原本自然、温暖的口吻')
-    expect(bridge.shouldInjectLocalToolsetPrompt?.('chat-only', '帮我看下当前目录有哪些 ts 文件')).toBe(true)
+    const termSupplement = await bridge.getSystemSupplement?.('chat-only', 'Check which ts files are in the current directory')
+    expect(termSupplement).toContain('Never fabricate local filenames')
+    expect(termSupplement).toContain('Keep your original natural, warm tone')
+    expect(bridge.shouldInjectLocalToolsetPrompt?.('chat-only', 'Check which ts files are in the current directory')).toBe(true)
 
     // 3. Active task state prefers naturalFactSummary on follow-up chat.
     mock.getTaskState.mockResolvedValueOnce({
@@ -403,12 +403,12 @@ describe('createDualPathChatBridge', () => {
         updatedAt: '2026-12-29T07:00:00.000Z',
       },
       formattedSummary: 'Goal: Check logs',
-      naturalFactSummary: '当前任务状态（宿主整理）：任务正在推进中',
+      naturalFactSummary: 'Current task status (host-curated): Task is in progress',
     })
-    const activeSupplement = await bridge.getSystemSupplement?.('chat-only', '嗯然后呢')
-    expect(activeSupplement).toContain('当前任务状态（宿主整理）：任务正在推进中')
+    const activeSupplement = await bridge.getSystemSupplement?.('chat-only', 'um, and then what?')
+    expect(activeSupplement).toContain('Current task status (host-curated): Task is in progress')
     expect(activeSupplement).not.toContain('Goal: Check logs')
-    expect(bridge.shouldInjectLocalToolsetPrompt?.('chat-only', '嗯然后呢')).toBe(true)
+    expect(bridge.shouldInjectLocalToolsetPrompt?.('chat-only', 'um, and then what?')).toBe(true)
   })
 
   it('serializes Proxy-wrapped tool schemas into plain structuredClone-safe JSON before calling recordPromptContext', async () => {
@@ -451,7 +451,7 @@ describe('createDualPathChatBridge', () => {
 
     const selected = bridge.selectToolsForTurn?.({
       sessionId: 'proxy-session',
-      userText: '先无截图看桌面窗口再用终端列目录',
+      userText: 'Observe the desktop window without a screenshot first, then list the directory with the terminal',
       systemPrompt: 'Real 6-tool runtime prompt',
       tools: proxyTools,
     })
@@ -463,14 +463,14 @@ describe('createDualPathChatBridge', () => {
     expect(() => structuredClone(sent)).not.toThrow()
   })
 
-  it('routes everyday Chinese drive, MCP, system, and desktop queries after stripping timestamp prefixes', async () => {
-    expect(classifyLocalTurnIntent('你能看我的e盘吗')).toBe('terminal')
-    expect(classifyLocalTurnIntent('[2026-12-31 01:35] 你能看我的e盘吗')).toBe('terminal')
-    expect(classifyLocalTurnIntent('你没挂mcp？')).toBe('terminal')
-    expect(classifyLocalTurnIntent('看看显卡显存和运行进程')).toBe('terminal')
-    expect(classifyLocalTurnIntent('帮我打开记事本')).toBe('desktop')
-    expect(classifyLocalTurnIntent('你好呀')).toBe('chat')
-    expect(classifyLocalTurnIntent('你是什么模型')).toBe('chat')
+  it('routes everyday drive, MCP, system, and desktop queries after stripping timestamp prefixes', async () => {
+    expect(classifyLocalTurnIntent('Can you see my E drive?')).toBe('terminal')
+    expect(classifyLocalTurnIntent('[2026-12-31 01:35] Can you see my E drive?')).toBe('terminal')
+    expect(classifyLocalTurnIntent('Is the MCP not attached?')).toBe('terminal')
+    expect(classifyLocalTurnIntent('Check GPU VRAM and running processes')).toBe('terminal')
+    expect(classifyLocalTurnIntent('Open Notepad for me')).toBe('desktop')
+    expect(classifyLocalTurnIntent('hello there')).toBe('chat')
+    expect(classifyLocalTurnIntent('what model are you')).toBe('chat')
 
     const mock = createMockDeps()
     mock.ensureLocalChatEndpoint.mockResolvedValueOnce({
@@ -487,8 +487,8 @@ describe('createDualPathChatBridge', () => {
       { type: 'function' as const, function: { name: 'mcp__airi-terminal__terminal_exec', parameters: {} }, execute: async () => '' },
       { type: 'function' as const, function: { name: 'mcp__airi-terminal__computer_observe', parameters: {} }, execute: async () => '' },
     ]
-    const driveTools = bridge.selectToolsForTurn?.({ sessionId: 'drive-session', userText: '你能看我的e盘吗', tools }) as typeof tools
-    const mcpTools = bridge.selectToolsForTurn?.({ sessionId: 'drive-session', userText: '你没挂mcp？', tools }) as typeof tools
+    const driveTools = bridge.selectToolsForTurn?.({ sessionId: 'drive-session', userText: 'Can you see my E drive?', tools }) as typeof tools
+    const mcpTools = bridge.selectToolsForTurn?.({ sessionId: 'drive-session', userText: 'Is the MCP not attached?', tools }) as typeof tools
     expect(driveTools.map(t => t.function.name)).toEqual(['mcp__airi-terminal__terminal_exec'])
     expect(mcpTools.map(t => t.function.name)).toEqual(['mcp__airi-terminal__terminal_exec'])
   })
@@ -512,29 +512,29 @@ describe('createDualPathChatBridge', () => {
         updatedAt: '2026-12-30T17:50:00.000Z',
       },
       formattedSummary: '',
-      libraryPrompt: '[参考避坑] 列磁盘或大目录先看顶层: 建议 Get-ChildItem -LiteralPath \'E:\\\' -Force',
+      libraryPrompt: '[Pitfall reference] List the top level of drives or large directories first: Do Get-ChildItem -LiteralPath \'E:\\\' -Force',
     })
     const bridge = createDualPathChatBridge(mock.deps)
     await bridge.resolveChatOverride?.('lib-session')
 
-    const chatSupp = await bridge.getSystemSupplement?.('lib-session', '你好呀')
-    expect(mock.getTaskState).toHaveBeenLastCalledWith({ sessionId: 'lib-session', userText: '你好呀', lane: 'chat' })
+    const chatSupp = await bridge.getSystemSupplement?.('lib-session', 'hello there')
+    expect(mock.getTaskState).toHaveBeenLastCalledWith({ sessionId: 'lib-session', userText: 'hello there', lane: 'chat' })
     expect(chatSupp).toBeUndefined()
 
-    const termSupp = await bridge.getSystemSupplement?.('lib-session', '帮我看看E盘根目录')
-    expect(mock.getTaskState).toHaveBeenLastCalledWith({ sessionId: 'lib-session', userText: '帮我看看E盘根目录', lane: 'terminal' })
-    expect(termSupp).toContain('[参考避坑]')
+    const termSupp = await bridge.getSystemSupplement?.('lib-session', 'Look at the E drive root')
+    expect(mock.getTaskState).toHaveBeenLastCalledWith({ sessionId: 'lib-session', userText: 'Look at the E drive root', lane: 'terminal' })
+    expect(termSupp).toContain('[Pitfall reference]')
 
     const tools = [
       { type: 'function' as const, function: { name: 'mcp__airi-terminal__terminal_exec', parameters: {} }, execute: async () => '' },
       { type: 'function' as const, function: { name: 'dual_path_library_lookup', parameters: {} }, execute: async () => '' },
     ]
-    const defaultTermTools = bridge.selectToolsForTurn?.({ sessionId: 'lib-session', userText: '帮我看看E盘根目录', tools }) as typeof tools
+    const defaultTermTools = bridge.selectToolsForTurn?.({ sessionId: 'lib-session', userText: 'Look at the E drive root', tools }) as typeof tools
     expect(defaultTermTools.map(t => t.function.name)).toEqual(['mcp__airi-terminal__terminal_exec'])
 
-    const explicitLibTools = bridge.selectToolsForTurn?.({ sessionId: 'lib-session', userText: '查一下避坑图书馆里的 PowerShell 规则', tools }) as typeof tools
+    const explicitLibTools = bridge.selectToolsForTurn?.({ sessionId: 'lib-session', userText: 'Look up the pitfall library\'s PowerShell rule', tools }) as typeof tools
     expect(explicitLibTools.map(t => t.function.name)).toEqual(['mcp__airi-terminal__terminal_exec', 'dual_path_library_lookup'])
-    expect(bridge.shouldInjectLocalToolsetPrompt?.('lib-session', '查一下图书馆')).toBe(true)
+    expect(bridge.shouldInjectLocalToolsetPrompt?.('lib-session', 'Look up the library')).toBe(true)
   })
 
   it('isolates pure casual chat from completed read-only findings while preserving follow-ups and pending write locks', async () => {
@@ -558,28 +558,28 @@ describe('createDualPathChatBridge', () => {
     // Completed read-only finding, no open obligations, no pending write lock
     mock.getTaskState.mockResolvedValue({
       taskState: {
-        goal: '看看 E 盘',
+        goal: 'Check the E drive',
         completedFindings: [{ id: 'find-1', tool: 'terminal_exec', summary: 'listed E:\\', verified: false, recordedAt: '2026-12-30T18:00:00.000Z' }],
         failedAttempts: [],
         pendingObligations: [],
         userCorrections: [],
         updatedAt: '2026-12-30T18:00:00.000Z',
       },
-      formattedSummary: 'Goal: 看看 E 盘',
-      naturalFactSummary: '当前任务状态（宿主整理）：任务正在推进中',
+      formattedSummary: 'Goal: Check the E drive',
+      naturalFactSummary: 'Current task status (host-curated): Task is in progress',
       hasPendingWrite: false,
     })
 
     // Casual chat turn does NOT inherit tool state or tools
-    expect(await bridge.getSystemSupplement?.('casual-after-ro', '你对什么感兴趣？')).toBeUndefined()
-    expect(bridge.shouldInjectLocalToolsetPrompt?.('casual-after-ro', '你对什么感兴趣？')).toBe(false)
-    expect(bridge.selectToolsForTurn?.({ sessionId: 'casual-after-ro', userText: '你对什么感兴趣？', tools })).toEqual([])
+    expect(await bridge.getSystemSupplement?.('casual-after-ro', 'What are you interested in?')).toBeUndefined()
+    expect(bridge.shouldInjectLocalToolsetPrompt?.('casual-after-ro', 'What are you interested in?')).toBe(false)
+    expect(bridge.selectToolsForTurn?.({ sessionId: 'casual-after-ro', userText: 'What are you interested in?', tools })).toEqual([])
 
     // Explicit follow-up DOES carry naturalFactSummary and read_evidence
-    const followUp = await bridge.getSystemSupplement?.('casual-after-ro', '嗯然后呢')
-    expect(followUp).toContain('当前任务状态（宿主整理）：任务正在推进中')
-    expect(bridge.shouldInjectLocalToolsetPrompt?.('casual-after-ro', '嗯然后呢')).toBe(true)
-    expect((bridge.selectToolsForTurn?.({ sessionId: 'casual-after-ro', userText: '嗯然后呢', tools }) as typeof tools).map(t => t.function.name)).toEqual(['dual_path_read_evidence'])
+    const followUp = await bridge.getSystemSupplement?.('casual-after-ro', 'um, and then what?')
+    expect(followUp).toContain('Current task status (host-curated): Task is in progress')
+    expect(bridge.shouldInjectLocalToolsetPrompt?.('casual-after-ro', 'um, and then what?')).toBe(true)
+    expect((bridge.selectToolsForTurn?.({ sessionId: 'casual-after-ro', userText: 'um, and then what?', tools }) as typeof tools).map(t => t.function.name)).toEqual(['dual_path_read_evidence'])
 
     // Active pending write lock STILL carries onto chat turns
     mock.getTaskState.mockResolvedValueOnce({
@@ -592,12 +592,12 @@ describe('createDualPathChatBridge', () => {
         updatedAt: '2026-12-30T18:00:00.000Z',
       },
       formattedSummary: 'pending write',
-      naturalFactSummary: '目标 draft.md 仍有未决或未核验的写入记录',
+      naturalFactSummary: 'Target draft.md still has an unresolved or unverified write record',
       hasPendingWrite: true,
     })
-    const locked = await bridge.getSystemSupplement?.('casual-after-ro', '你对什么感兴趣？')
-    expect(locked).toContain('目标 draft.md 仍有未决或未核验的写入记录')
-    expect(bridge.shouldInjectLocalToolsetPrompt?.('casual-after-ro', '你对什么感兴趣？')).toBe(true)
+    const locked = await bridge.getSystemSupplement?.('casual-after-ro', 'What are you interested in?')
+    expect(locked).toContain('Target draft.md still has an unresolved or unverified write record')
+    expect(bridge.shouldInjectLocalToolsetPrompt?.('casual-after-ro', 'What are you interested in?')).toBe(true)
   })
 
   it('demands calling tools before claiming empty/unseen and retains the tool lane on action nudges', async () => {
@@ -630,27 +630,27 @@ describe('createDualPathChatBridge', () => {
     ]
 
     // Turn 1: disk capability question -> terminal lane
-    await bridge.getSystemSupplement?.('nudge-session', '你能够看我的磁盘吗')
-    expect((bridge.selectToolsForTurn?.({ sessionId: 'nudge-session', userText: '你能够看我的磁盘吗', tools }) as typeof tools).map(t => t.function.name)).toEqual(['mcp__airi-terminal__terminal_exec'])
+    await bridge.getSystemSupplement?.('nudge-session', 'Can you check my disk?')
+    expect((bridge.selectToolsForTurn?.({ sessionId: 'nudge-session', userText: 'Can you check my disk?', tools }) as typeof tools).map(t => t.function.name)).toEqual(['mcp__airi-terminal__terminal_exec'])
 
     // Turn 2: explicit E drive check -> forbids claiming empty/unseen without tool call
-    const t2Supp = await bridge.getSystemSupplement?.('nudge-session', '看看e盘，你有什么感兴趣的')
-    expect(t2Supp).toContain('禁止不调工具就口头说“没看到”或“没有文件”')
-    expect((bridge.selectToolsForTurn?.({ sessionId: 'nudge-session', userText: '看看e盘，你有什么感兴趣的', tools }) as typeof tools).map(t => t.function.name)).toEqual(['mcp__airi-terminal__terminal_exec'])
+    const t2Supp = await bridge.getSystemSupplement?.('nudge-session', 'Look at the E drive, what interests you?')
+    expect(t2Supp).toContain('without calling a tool is forbidden')
+    expect((bridge.selectToolsForTurn?.({ sessionId: 'nudge-session', userText: 'Look at the E drive, what interests you?', tools }) as typeof tools).map(t => t.function.name)).toEqual(['mcp__airi-terminal__terminal_exec'])
 
-    // Turn 3: action nudge "你可以先查" inherits terminal lane
-    await bridge.getSystemSupplement?.('nudge-session', '你可以先查')
-    expect(bridge.shouldInjectLocalToolsetPrompt?.('nudge-session', '你可以先查')).toBe(true)
-    expect((bridge.selectToolsForTurn?.({ sessionId: 'nudge-session', userText: '你可以先查', tools }) as typeof tools).map(t => t.function.name)).toEqual(['mcp__airi-terminal__terminal_exec'])
+    // Turn 3: action nudge "you can check first" inherits terminal lane
+    await bridge.getSystemSupplement?.('nudge-session', 'you can check first')
+    expect(bridge.shouldInjectLocalToolsetPrompt?.('nudge-session', 'you can check first')).toBe(true)
+    expect((bridge.selectToolsForTurn?.({ sessionId: 'nudge-session', userText: 'you can check first', tools }) as typeof tools).map(t => t.function.name)).toEqual(['mcp__airi-terminal__terminal_exec'])
 
     // Turn 4: pure casual chat resets tool lane
-    expect(await bridge.getSystemSupplement?.('nudge-session', '你对什么感兴趣？')).toBeUndefined()
-    expect(bridge.shouldInjectLocalToolsetPrompt?.('nudge-session', '你对什么感兴趣？')).toBe(false)
-    expect(bridge.selectToolsForTurn?.({ sessionId: 'nudge-session', userText: '你对什么感兴趣？', tools })).toEqual([])
+    expect(await bridge.getSystemSupplement?.('nudge-session', 'What are you interested in?')).toBeUndefined()
+    expect(bridge.shouldInjectLocalToolsetPrompt?.('nudge-session', 'What are you interested in?')).toBe(false)
+    expect(bridge.selectToolsForTurn?.({ sessionId: 'nudge-session', userText: 'What are you interested in?', tools })).toEqual([])
 
-    // Turn 5: "看看" with no prior tool lane stays pure chat
-    expect(await bridge.getSystemSupplement?.('nudge-session', '周末去看看电影吧')).toBeUndefined()
-    expect(bridge.selectToolsForTurn?.({ sessionId: 'nudge-session', userText: '周末去看看电影吧', tools })).toEqual([])
+    // Turn 5: casual look request with no prior tool lane stays pure chat
+    expect(await bridge.getSystemSupplement?.('nudge-session', 'Let\'s go watch a movie this weekend')).toBeUndefined()
+    expect(bridge.selectToolsForTurn?.({ sessionId: 'nudge-session', userText: 'Let\'s go watch a movie this weekend', tools })).toEqual([])
   })
 
   it('hydrates desktop tool lane from persisted taskState.goal after restart so delegation/open-task turns keep computer_observe', async () => {
@@ -665,14 +665,14 @@ describe('createDualPathChatBridge', () => {
     })
     mock.getTaskState.mockResolvedValue({
       taskState: {
-        goal: '打开我的杀戮尖塔2，你来通关',
+        goal: 'Open my Slay the Spire 2 and beat the game',
         completedFindings: [],
         failedAttempts: [],
         pendingObligations: [{ id: 'ob-1', kind: 'target_mutation', description: 'Verify launch', status: 'open', createdAt: '2026-12-31T07:55:00.000Z' }],
         userCorrections: [],
         updatedAt: '2026-12-31T07:55:00.000Z',
       },
-      formattedSummary: 'Goal: 打开我的杀戮尖塔2，你来通关',
+      formattedSummary: 'Goal: Open my Slay the Spire 2 and beat the game',
       hasPendingWrite: false,
     })
     const bridge = createDualPathChatBridge(mock.deps)
@@ -686,10 +686,10 @@ describe('createDualPathChatBridge', () => {
     ]
 
     // Fresh bridge (simulating app restart): user grants control without repeating "desktop"
-    await bridge.getSystemSupplement?.('restarted-desktop-session', '控制权完全交给你了，开始吧')
+    await bridge.getSystemSupplement?.('restarted-desktop-session', 'I\'m handing control entirely over to you, go ahead')
     const selected = bridge.selectToolsForTurn?.({
       sessionId: 'restarted-desktop-session',
-      userText: '控制权完全交给你了，开始吧',
+      userText: 'I\'m handing control entirely over to you, go ahead',
       tools,
     }) as typeof tools
     expect(selected.map(t => t.function.name)).toContain('mcp__airi-terminal__computer_observe')
@@ -721,7 +721,7 @@ describe('createDualPathChatBridge', () => {
         updatedAt: '2026-12-31T08:00:00.000Z',
       },
       formattedSummary: '',
-      projectIndexPrompt: '## 可按需激活的项目档案（Skill 索引）\n- `proj-alpha`（Alpha）',
+      projectIndexPrompt: '## Project dossiers available on demand (Skill index)\n- `proj-alpha` (Alpha)',
       hasPendingWrite: false,
     })
     const bridge = createDualPathChatBridge({
@@ -735,13 +735,13 @@ describe('createDualPathChatBridge', () => {
       { type: 'function' as const, function: { name: 'dual_path_project_activate', parameters: {} }, execute: async () => '' },
     ]
 
-    const supplement = await bridge.getSystemSupplement?.('project-index-session', '你好呀')
+    const supplement = await bridge.getSystemSupplement?.('project-index-session', 'hello there')
     expect(supplement).toContain('proj-alpha')
-    expect(bridge.shouldInjectLocalToolsetPrompt?.('project-index-session', '你好呀')).toBe(true)
+    expect(bridge.shouldInjectLocalToolsetPrompt?.('project-index-session', 'hello there')).toBe(true)
 
     const selected = bridge.selectToolsForTurn?.({
       sessionId: 'project-index-session',
-      userText: '你好呀',
+      userText: 'hello there',
       tools,
     }) as typeof tools
     expect(selected.map(t => t.function.name)).toEqual(['dual_path_project_activate'])

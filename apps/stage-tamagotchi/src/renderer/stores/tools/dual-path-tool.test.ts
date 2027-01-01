@@ -529,20 +529,20 @@ describe('createDualPathLibraryLookupTool', () => {
       mode: 'search',
       cards: [{
         id: 'win-list-drive-shallow',
-        title: '列磁盘或大目录先看顶层',
+        title: 'List the top level of drives or large directories first',
         lane: 'terminal',
         source: 'builtin',
         doText: 'Get-ChildItem -LiteralPath \'E:\\\' -Force',
-        avoidText: '整盘 -Recurse',
-        whyText: '避免 15s 超时',
+        avoidText: 'full-drive -Recurse',
+        whyText: 'avoid the 15s timeout',
       }],
     }))
     const tool = createDualPathLibraryLookupTool({ invokeLookup })
     expect(tool.name).toBe(DUAL_PATH_LIBRARY_LOOKUP_TOOL_NAME)
 
-    const raw = await tool.execute({ query: 'E盘超时', lane: 'terminal', limit: 2 }, makeOptions())
+    const raw = await tool.execute({ query: 'E drive timeout', lane: 'terminal', limit: 2 }, makeOptions())
     expect(invokeLookup).toHaveBeenCalledWith(
-      { query: 'E盘超时', lane: 'terminal', limit: 2 },
+      { query: 'E drive timeout', lane: 'terminal', limit: 2 },
       { signal: expect.any(AbortSignal) },
     )
     expect(JSON.parse(String(raw))).toMatchObject({
@@ -565,8 +565,8 @@ describe('createDualPathProjectActivateTool', () => {
       detail: {
         id: 'proj-alpha',
         name: 'Alpha',
-        whenToUse: '涉及 Alpha 时激活',
-        role: '记录 Alpha 决策',
+        whenToUse: 'Activate when Alpha is involved',
+        role: 'Track Alpha decisions',
         coupledWith: ['proj-beta'],
         couplingNotes: [{ targetId: 'proj-beta', contract: 'shared config schema' }],
         intentRevision: 2,

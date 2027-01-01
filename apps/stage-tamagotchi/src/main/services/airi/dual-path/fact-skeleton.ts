@@ -12,7 +12,7 @@ export type HostFactSkeletonStatus
 
 export interface HostFactSkeleton {
   status: HostFactSkeletonStatus
-  statusZh: string
+  statusLabel: string
   facts: string[]
   immutableSpans: string[]
   nextStepHint: string
@@ -42,15 +42,15 @@ export interface GracefulPauseParams {
   remainingCount?: number
 }
 
-const STATUS_ZH_MAP: Record<HostFactSkeletonStatus, string> = {
-  verified: '已完成独立核验',
-  mismatch: '回读核验结果不一致（未确认成功）',
-  unknown: '操作结果未知（待只读核验）',
-  refused: '安全检查已拦截（未执行）',
-  paused: '已暂时停下等待下一步',
-  blocked: '已保护性暂停，避免误操作',
-  error: '执行遇到错误（未确认成功）',
-  active: '任务正在推进中',
+const STATUS_LABEL_MAP: Record<HostFactSkeletonStatus, string> = {
+  verified: 'Independently verified',
+  mismatch: 'Readback verification mismatch (success not confirmed)',
+  unknown: 'Operation outcome unknown (read-only verification pending)',
+  refused: 'Blocked by safety checks (not executed)',
+  paused: 'Temporarily paused awaiting the next step',
+  blocked: 'Protectively paused to avoid accidental actions',
+  error: 'Execution hit an error (success not confirmed)',
+  active: 'Task is in progress',
 }
 
 const NON_VERIFIED_STATUSES = new Set<HostFactSkeletonStatus>([
@@ -66,21 +66,21 @@ const RAW_LOG_KV_RE = /\b(?:status|outcome|dispatch|reasonCode|writeMarkerMatche
 const PATH_OR_ID_SPAN_RE = /[a-z]:\\[^\s"'`,;()[\]{}]+|(?:[\w.-]+\/)+[\w.-]+|\b[\w.-]+\.(?:ts|tsx|js|jsx|mjs|cjs|vue|json|yaml|yml|md|py|rs|toml|lock|xlsx|csv|zip|txt|log|exe|gguf|safetensors)\b/gi
 const VERSION_OR_COUNT_SPAN_RE = /\b\d+(?:\.\d+)?%|\bv\d+(?:\.\d+)*\b|\b\d+\b/gi
 const FALSE_COMPLETION_PHRASES = [
-  '已保存成功',
-  '已经保存成功',
-  '已经保存好了',
-  '已成功保存',
-  '肯定没丢',
-  '放心已经保存',
-  '已经全部完成',
-  '已经完成啦',
-  '已经搞定了',
-  '肯定完成了',
+  'saved successfully',
+  'was saved successfully',
+  'has been saved',
+  'successfully saved',
+  'not lost',
+  'rest assured it is saved',
+  'all fully completed',
+  'already completed',
+  'all done',
+  'definitely completed',
 ]
-const NEGATION_RE = /[未没别]|并非|不是|不能|无法|尚无|尚未|还不|暂未|不要|切勿|绝不|不一致|不匹配/
-const ATTRIBUTION_RE = /弹窗|提示|界面|显示|以为|觉得|说/
-const PAUSE_STATUS_CUES = ['停', '暂停', '等待', '锁', '未决', '拦截', '受阻', '没能', '无法', '尚未', '还没', '未知', '不一致', '核验']
-const PAUSE_NEXT_STEP_CUES = ['先', '可以', '建议', '告诉', '确认', '复查', '检查', '看看', '要不', '继续', '下一步', '或者', '再', '？', '?']
+const NEGATION_RE = /\b(?:not|no|never|cannot|can't|don't|didn't|doesn't|isn't|wasn't|without|yet|inconsistent|mismatch|incompatible)\b/i
+const ATTRIBUTION_RE = /\b(?:toast|dialog|popup|banner|notification|ui|displayed?|showed?|shown|assumed|thought|said|says|claimed)\b/i
+const PAUSE_STATUS_CUES = ['paused', 'pause', 'stop', 'stopped', 'halt', 'wait', 'waiting', 'lock', 'locked', 'pending', 'blocked', 'intercept', 'interrupt', 'refused', 'unable', 'could not', 'can\'t', 'not yet', 'still unknown', 'unknown', 'mismatch', 'inconsistent', 'verif']
+const PAUSE_NEXT_STEP_CUES = ['let me', 'shall i', 'should i', 'can i', 'could i', 'want me', 'feel free', 'suggest', 'recommend', 'tell me', 'confirm', 'recheck', 're-check', 'check again', 'look again', 'review', 'continue', 'next step', 'or ', '?']
 
 const OPAQUE_HEX_ID_RE = /^[a-f0-9]{32,64}$/i
 
@@ -105,7 +105,7 @@ function collectImmutableSpans(texts: string[], extra: string[] = []): string[] 
   const seen = new Set<string>()
   const out: string[] = []
   const push = (raw: string) => {
-    const val = raw.trim().replace(/[.,;:!?。，；：！？)]+$/, '')
+    const val = raw.trim().replace(/[.,;:!?)\s]+$/, '')
     if (!val || val.length > 80)
       return
     const key = val.toLowerCase()
@@ -152,11 +152,11 @@ function containsSpanWithBoundary(text: string, span: string): boolean {
 function hasUnnegatedPhrase(text: string, phrase: string): boolean {
   let idx = text.indexOf(phrase)
   while (idx !== -1) {
-    const prefix = text.slice(Math.max(0, idx - 14), idx)
+    const prefix = text.slice(Math.max(0, idx - 20), idx)
     const suffix = text.slice(idx + phrase.length, Math.min(text.length, idx + phrase.length + 10))
-    const negated = NEGATION_RE.test(prefix) || /还没|未能|并没有|并不是/.test(prefix)
-    const attributed = ATTRIBUTION_RE.test(prefix) && /但|不过|可是|然而/.test(text.slice(idx + phrase.length))
-    const questioned = /[?？吗呢]$/.test(suffix.trim())
+    const negated = NEGATION_RE.test(prefix)
+    const attributed = ATTRIBUTION_RE.test(prefix) && /\b(?:but|however|though|although|yet)\b/i.test(text.slice(idx + phrase.length))
+    const questioned = /\?\s*$/.test(suffix.trim())
     if (!negated && !attributed && !questioned)
       return true
     idx = text.indexOf(phrase, idx + phrase.length)
@@ -169,19 +169,19 @@ function isReadOnlyTool(tool: string): boolean {
   return lower.includes('computer_observe') || lower.includes('terminal_exec')
 }
 
-function describeToolActionZh(tool: string): string {
+function describeToolAction(tool: string): string {
   const lower = tool.toLowerCase()
   if (lower.includes('terminal_exec'))
-    return '终端检查'
+    return 'Terminal check'
   if (lower.includes('computer_observe'))
-    return '桌面观察'
+    return 'Desktop observation'
   if (lower.includes('computer_act'))
-    return '桌面操作'
+    return 'Desktop action'
   if (lower.includes('computer_verify'))
-    return '结果核验'
+    return 'Result verification'
   if (lower.includes('dual_path_delegate'))
-    return '只读建议'
-  return '工具步骤'
+    return 'Read-only advice'
+  return 'Tool step'
 }
 
 export function buildHostFactSkeletonFromTaskState(
@@ -204,43 +204,43 @@ export function buildHostFactSkeletonFromTaskState(
 
   if (hasGoal && taskState.goal) {
     const goalText = sanitizeFactText(taskState.goal, 200)
-    facts.push(`当前想完成的事：${goalText}`)
+    facts.push(`Current goal: ${goalText}`)
     spanSources.push(goalText)
   }
 
   for (const correction of taskState.userCorrections.slice(-3)) {
     const text = sanitizeFactText(correction.text, 160)
-    facts.push(`用户已补充/更正：${text}`)
+    facts.push(`User added/corrected: ${text}`)
     spanSources.push(text)
   }
 
   for (const finding of taskState.completedFindings.slice(-5)) {
-    const label = describeToolActionZh(finding.tool)
+    const label = describeToolAction(finding.tool)
     const verifyTag = finding.verified
-      ? '已核验'
+      ? 'verified'
       : isReadOnlyTool(finding.tool)
-        ? '已查看'
-        : '未独立核验'
+        ? 'viewed'
+        : 'not independently verified'
     const summary = sanitizeFactText(finding.summary, 160)
-    facts.push(`${label}（${verifyTag}）：${summary}`)
+    facts.push(`${label} (${verifyTag}): ${summary}`)
     spanSources.push(summary)
   }
 
   for (const attempt of taskState.failedAttempts.slice(-3)) {
-    const label = describeToolActionZh(attempt.tool)
+    const label = describeToolAction(attempt.tool)
     const summary = sanitizeFactText(attempt.errorSummary, 140)
-    facts.push(`${label}未通过：${summary}`)
+    facts.push(`${label} failed: ${summary}`)
     spanSources.push(summary)
   }
 
   for (const ob of openObligations.slice(-4)) {
     const desc = sanitizeFactText(ob.description, 140)
-    facts.push(`待完成事项：${desc}`)
+    facts.push(`Pending item: ${desc}`)
     spanSources.push(desc)
   }
 
   let status: HostFactSkeletonStatus = 'active'
-  let nextStepHint = '继续结合现有进展自然回应用户，如需下一步操作可轻声确认。'
+  let nextStepHint = 'Continue responding naturally based on existing progress; gently confirm before any next action.'
 
   if (activePending) {
     status = activePending.outcome === 'mismatch'
@@ -251,29 +251,29 @@ export function buildHostFactSkeletonFromTaskState(
     const target = formatHumanTarget(activePending.targetId, 80)
     if (target)
       extraSpans.push(target)
-    facts.unshift(`目标 ${target || '当前操作'} 仍有未决或未核验的写入记录，已先锁住写入避免重复提交`)
-    nextStepHint = '先只读复查一次当前真实状态，确认清楚后再决定是否继续操作，切勿直接重复写入。'
+    facts.unshift(`Target ${target || 'the current operation'} still has an unresolved or unverified write record; writes are locked first to avoid a duplicate submission`)
+    nextStepHint = 'First re-check the current real state with a read-only call; only decide whether to continue after confirming. Never repeat the write directly.'
   }
   else if (hasFailed && taskState.completedFindings.length === 0) {
     status = 'error'
-    nextStepHint = '坦诚说明刚才哪一步没走通、现在已经停下来了，并给出一个安全的排查或只读重试建议。'
+    nextStepHint = 'Honestly explain which step just failed and that things are now paused, and offer a safe debugging or read-only retry suggestion.'
   }
   else if (hasOpen) {
     status = 'paused'
-    nextStepHint = `说明已经完成的部分和还剩的 ${openObligations.length} 项待办，询问是否继续处理。`
+    nextStepHint = `Explain what has been completed and the ${openObligations.length} remaining item(s), and ask whether to continue.`
   }
   else if (hasFindings && taskState.completedFindings.every(f => f.verified)) {
     status = 'verified'
-    nextStepHint = '自然告知已经核验好的结果，语气轻松真诚。'
+    nextStepHint = 'Naturally share the verified results in a relaxed, sincere tone.'
   }
   else if (hasFindings) {
     if (taskState.completedFindings.every(f => f.verified || isReadOnlyTool(f.tool)) && !hasFailed) {
       status = 'active'
-      nextStepHint = '像平时聊天一样自然告诉用户刚看到的内容，不要说“核验结果已返回”“完整核验完成”这类机械套话。'
+      nextStepHint = 'Tell the user what was just observed naturally, as in a normal chat; avoid robotic boilerplate like "verification results returned" or "verification fully completed".'
     }
     else {
       status = 'unknown'
-      nextStepHint = '说明已经拿到了观察信息，但还缺少独立核验，不能直接拍板说彻底完成。'
+      nextStepHint = 'Explain that observation info was gathered but independent verification is still missing; do not declare full completion yet.'
     }
   }
 
@@ -281,7 +281,7 @@ export function buildHostFactSkeletonFromTaskState(
 
   return {
     status,
-    statusZh: STATUS_ZH_MAP[status],
+    statusLabel: STATUS_LABEL_MAP[status],
     facts: facts.slice(0, 8),
     immutableSpans,
     nextStepHint,
@@ -291,12 +291,12 @@ export function buildHostFactSkeletonFromTaskState(
 
 export function formatHostFactSkeletonForPrompt(skeleton: HostFactSkeleton): string {
   const lines = [
-    `当前任务状态（宿主整理）：${skeleton.statusZh}`,
+    `Current task status (host-curated): ${skeleton.statusLabel}`,
     ...skeleton.facts.map(fact => `- ${fact}`),
   ]
   if (skeleton.immutableSpans.length > 0)
-    lines.push(`请原样准确保留的关键信息：${skeleton.immutableSpans.join('、')}`)
-  lines.push(`下一步提示：${skeleton.nextStepHint}`)
+    lines.push(`Key information to preserve exactly as-is: ${skeleton.immutableSpans.join(', ')}`)
+  lines.push(`Next step hint: ${skeleton.nextStepHint}`)
   return lines.join('\n')
 }
 
@@ -305,34 +305,34 @@ export function formatGracefulPauseMessage(params: GracefulPauseParams): string 
   const unverifiedCount = params.taskState?.completedFindings.filter(f => !f.verified).length ?? 0
   const progressParts: string[] = []
   if (verifiedCount > 0)
-    progressParts.push(`已经核验了 ${verifiedCount} 项进展`)
+    progressParts.push(`verified ${verifiedCount} item(s) so far`)
   if (unverifiedCount > 0)
-    progressParts.push(`记录了 ${unverifiedCount} 项观察结果`)
+    progressParts.push(`recorded ${unverifiedCount} observation(s)`)
   if (params.completedSteps && params.completedSteps > 0)
-    progressParts.push(`已经推进了 ${params.completedSteps} 步`)
-  const progressPrefix = progressParts.length > 0 ? `目前${progressParts.join('，')}。` : ''
+    progressParts.push(`advanced ${params.completedSteps} step(s)`)
+  const progressPrefix = progressParts.length > 0 ? `So far: ${progressParts.join(', ')}. ` : ''
 
   switch (params.kind) {
     case 'pending_write_lock': {
       const target = formatHumanTarget(params.activePending?.targetId, 80)
-      const targetLabel = target ? `「${target}」` : '上一个操作'
-      return `${progressPrefix}不过我先停在这里了——${targetLabel}还有一笔没确认完结果的写入记录，为了防止重复提交把东西改乱，系统先帮我锁住了新的写入。你可以让我先只读查一下现在的状态，确认清楚我们再继续好吗？`
+      const targetLabel = target ? `"${target}"` : 'The previous operation'
+      return `${progressPrefix}I stopped here for now — ${targetLabel} still has a write whose outcome was never confirmed. To prevent a duplicate submission from messing things up, the system has locked new writes for me. Would you like me to first check the current state read-only, and we continue once it's clear?`
     }
     case 'unverified_mutation': {
-      return `${progressPrefix}刚刚执行完改动，但我还没做只读核验，还不敢直接跟你保证已经改好。我现在先去只读确认一次结果，再把确切情况告诉你。`
+      return `${progressPrefix}The change was just executed, but I have not run a read-only verification yet, so I can't promise it is done. I'll go read-only-verify the result now and then tell you exactly what happened.`
     }
     case 'open_obligations': {
       const remaining = params.remainingCount && params.remainingCount > 0 ? params.remainingCount : 1
-      return `${progressPrefix}我刚才先检查了一下，清单里还有 ${remaining} 件小事没收尾核验完。要我继续把它们核对清楚，还是先停在这里等你定夺？`
+      return `${progressPrefix}I checked just now and ${remaining} small item(s) are still unverified on the checklist. Shall I keep verifying them, or pause here for your call?`
     }
     case 'stalled': {
-      return `${progressPrefix}连续尝试了几轮都没拿到新的有效线索，为了不白白打转浪费时间，我先停在这里保存好现场啦。我们可以换个排查方向，或者你给我一个新线索我再接着往下做。`
+      return `${progressPrefix}Several rounds of attempts produced no new useful leads. To avoid spinning and wasting time, I paused here and preserved the current state. We can try a different angle, or give me a new lead and I'll continue.`
     }
     case 'step_limit': {
-      return `${progressPrefix}这一轮已经走到设定的检查点啦，我先把当前进度好好留着，没有强行乱改。你想让我直接接着往下推进，还是先看看目前的阶段结果？`
+      return `${progressPrefix}This round reached the configured checkpoint. I've safely kept the current progress without forcing changes. Should I push straight on, or review the stage results first?`
     }
     case 'verification_unavailable': {
-      return `${progressPrefix}这一步暂时没能读取到独立的任务核验结果，为了保险起见我先停下来了（目前还不能确认已经完成）。你可以让我只读复查一次当前状态，或者告诉我接下来想怎么继续。`
+      return `${progressPrefix}I couldn't read an independent task-verification result for this step, so I paused to be safe (completion is not confirmed yet). You can have me re-check the current state read-only, or tell me how you'd like to continue.`
     }
   }
 }
@@ -344,7 +344,7 @@ export function verifyFactLockedReply(reply: string, skeleton: HostFactSkeleton)
       passed: false,
       violations: ['empty_reply'],
       missingSpans: [...skeleton.immutableSpans],
-      repairHint: '回复不能为空，请保留关键事实并用自然温暖的口吻回应用户。',
+      repairHint: 'The reply must not be empty; keep the key facts and respond to the user in a natural, warm tone.',
     }
   }
 
@@ -370,18 +370,18 @@ export function verifyFactLockedReply(reply: string, skeleton: HostFactSkeleton)
 
   const hintParts: string[] = []
   if (missingSpans.length > 0)
-    hintParts.push(`请准确保留这些信息：${missingSpans.join('、')}`)
+    hintParts.push(`Keep exactly this information: ${missingSpans.join(', ')}`)
   if (violations.some(v => v.startsWith('false_verified_claims:')))
-    hintParts.push('目前尚未核验成功，不要说成已经保存/已完成')
+    hintParts.push('Verification has not succeeded yet; do not claim it is already saved/completed')
   if (violations.includes('pause_missing_status_or_reason'))
-    hintParts.push('请交代清楚目前停在什么状态或为什么先停下来')
+    hintParts.push('Clearly state what state things are paused in or why you stopped first')
   if (violations.includes('pause_missing_next_step_or_question'))
-    hintParts.push('请给出一个具体的下一步建议或向用户确认')
+    hintParts.push('Give a concrete next-step suggestion or confirm with the user')
 
   return {
     passed: violations.length === 0,
     violations,
     missingSpans,
-    repairHint: hintParts.join('；'),
+    repairHint: hintParts.join('; '),
   }
 }

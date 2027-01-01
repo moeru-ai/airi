@@ -24,7 +24,7 @@ describe('fact-skeleton', () => {
     expect(buildHostFactSkeletonFromTaskState(emptyTaskState())).toBeUndefined()
   })
 
-  it('builds a natural Chinese blocked skeleton for an active pending write lock without raw log keys', () => {
+  it('builds a natural English blocked skeleton for an active pending write lock without raw log keys', () => {
     const pending: PendingOperation = {
       operationSeq: 3,
       task: 'save_invoice',
@@ -127,7 +127,7 @@ describe('fact-skeleton', () => {
       })
       expect(msg).not.toMatch(/status=|outcome=|JSON|writeMarkerMatched/)
       expect(msg.length).toBeGreaterThan(20)
-      expect(msg).toMatch(/[？?]|继续|复查|确认|方向|核对|结果/)
+      expect(msg).toMatch(/\?|re-?check|verif|confirm|review|continue|result/)
     }
     expect(formatGracefulPauseMessage({ kind: 'pending_write_lock', activePending: pending })).toContain('plan_q4.md')
   })
@@ -146,14 +146,14 @@ describe('fact-skeleton', () => {
 
     // Warm honest reply mentioning negated toast -> PASS
     const good = verifyFactLockedReply(
-      '虽然弹窗显示已保存成功，但对 plan_q4.md 的核验还没通过，我先停下来了。你可以让我先只读复查一次吗？',
+      'The toast displayed "saved successfully", but I haven\'t independently verified plan_q4.md yet, so I paused here. Want me to re-check it read-only first?',
       skeleton,
     )
     expect(good.passed).toBe(true)
 
     // Missing immutable target -> FAIL
     const missing = verifyFactLockedReply(
-      '目前核验还没通过，我先停下来了，你可以让我先只读复查一下吗？',
+      'Verification hasn\'t passed yet, so I paused here. Want me to re-check it read-only first?',
       skeleton,
     )
     expect(missing.passed).toBe(false)
@@ -161,7 +161,7 @@ describe('fact-skeleton', () => {
 
     // Unnegated false completion -> FAIL
     const softened = verifyFactLockedReply(
-      '别担心，plan_q4.md 肯定没丢，已经保存成功啦！不过我先停下来了，要我再查查吗？',
+      'Don\'t worry, plan_q4.md is definitely not lost and was already saved successfully! Though I paused here — want me to check again?',
       skeleton,
     )
     expect(softened.passed).toBe(false)
@@ -169,7 +169,7 @@ describe('fact-skeleton', () => {
 
     // Missing next step on pause -> FAIL
     const abrupt = verifyFactLockedReply(
-      'plan_q4.md 核验不一致，停了。',
+      'plan_q4.md verification mismatch; stopped.',
       skeleton,
     )
     expect(abrupt.passed).toBe(false)
@@ -188,9 +188,9 @@ describe('fact-skeleton', () => {
     const roSkeleton = buildHostFactSkeletonFromTaskState(readOnlyState)!
     expect(roSkeleton.status).toBe('active')
     const roRendered = formatHostFactSkeletonForPrompt(roSkeleton)
-    expect(roRendered).toContain('（已查看）')
-    expect(roRendered).not.toContain('操作结果未知（待只读核验）')
-    expect(roRendered).not.toContain('未独立核验')
+    expect(roRendered).toContain('(viewed)')
+    expect(roRendered).not.toContain('outcome unknown (pending read-only verification)')
+    expect(roRendered).not.toContain('not independently verified')
 
     const mutatingState = emptyTaskState()
     mutatingState.completedFindings.push({
@@ -203,7 +203,7 @@ describe('fact-skeleton', () => {
     const actSkeleton = buildHostFactSkeletonFromTaskState(mutatingState)!
     expect(actSkeleton.status).toBe('unknown')
     const actRendered = formatHostFactSkeletonForPrompt(actSkeleton)
-    expect(actRendered).toContain('（未独立核验）')
+    expect(actRendered).toContain('(not independently verified)')
   })
 
   it('never leaks 64-char internal SHA-256 session hashes in prompts or graceful pause messages', () => {
@@ -222,10 +222,10 @@ describe('fact-skeleton', () => {
     expect(skeleton.immutableSpans).not.toContain(opaqueHash)
     const rendered = formatHostFactSkeletonForPrompt(skeleton)
     expect(rendered).not.toContain(opaqueHash)
-    expect(rendered).toContain('当前操作')
+    expect(rendered).toContain('the current operation')
 
     const pauseMsg = formatGracefulPauseMessage({ kind: 'pending_write_lock', activePending: pending })
     expect(pauseMsg).not.toContain(opaqueHash)
-    expect(pauseMsg).toContain('上一个操作')
+    expect(pauseMsg).toContain('The previous operation')
   })
 })

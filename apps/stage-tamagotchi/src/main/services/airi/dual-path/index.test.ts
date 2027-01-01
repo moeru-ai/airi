@@ -1017,7 +1017,7 @@ describe('dual-path stage-tamagotchi integration', () => {
 
     // Record user turns + read evidence
     expect(await recordUserTurn({ sessionId: 's1', text: 'Inspect config' })).toEqual({ ok: true, kind: 'goal' })
-    expect(await recordUserTurn({ sessionId: 's1', text: '不要改文件，先读一下' })).toEqual({ ok: true, kind: 'correction' })
+    expect(await recordUserTurn({ sessionId: 's1', text: 'Don\'t modify the file; read it first' })).toEqual({ ok: true, kind: 'correction' })
     const evId = runtime.chat.forSession('s1').vault.append({
       tool: 'computer_observe',
       resultText: 'output with ghp_1234567890abcdefghij',
@@ -1299,7 +1299,7 @@ describe('dual-path stage-tamagotchi integration', () => {
     })
     const session = runtime.chat.forSession('sft-session')
     session.activate('task-s1', 'req-s1')
-    session.recordUserTurn('帮我无截图看桌面窗口再列目录')
+    session.recordUserTurn('Observe the desktop window without a screenshot and then list the directory')
     await session.call('computer_observe', {
       name: 'airi-terminal::computer_observe',
       requestId: 'req-s1',
@@ -1348,7 +1348,7 @@ describe('dual-path stage-tamagotchi integration', () => {
     const step3ToolMsgs = step3Msgs.filter(m => m.role === 'tool')
     expect(step3ToolMsgs).toHaveLength(2)
     expect(String(sftItems[4].completion)).not.toContain('<tool_call>')
-    expect(String(sftItems[4].completion)).toContain('无需再次调用工具')
+    expect(String(sftItems[4].completion)).toContain('no further tool calls are needed')
     expect((sftItems[0].messages as Array<{ role: string, content: string }>)[0].content).toBe('Exact AIRI 7-tool runtime system prompt')
     const firstTool = (sftItems[0].tools as Array<{ function: { parameters: { required: string[] } } }>)[0]
     expect(firstTool.function.parameters.required).toEqual(['call_summary', 'call_icon'])
@@ -1429,7 +1429,7 @@ describe('dual-path stage-tamagotchi integration', () => {
     })
     cleanups.push(runtime.disposeQuitHook)
 
-    const sharedUserMsg = '先看桌面窗口再列当前目录'
+    const sharedUserMsg = 'Observe the desktop window first, then list the current directory'
     runtime.replayBuffer.record({
       turnSeq: 1,
       inputFingerprint: 'fp-obs',
@@ -1488,7 +1488,7 @@ describe('dual-path stage-tamagotchi integration', () => {
     expect(String(sftItems[1].completion)).toContain('terminal_exec')
     expect(String(sftItems[1].completion)).not.toContain('computer_observe')
     expect(String(sftItems[4].completion)).not.toContain('<tool_call>')
-    expect(String(sftItems[4].completion)).toContain('无需再次调用工具')
+    expect(String(sftItems[4].completion)).toContain('no further tool calls are needed')
     expect(anchorItems.length / trainSamples.length).toBeGreaterThanOrEqual(0.6)
     expect(capturedBody?.rank).toBe(8)
     expect(capturedBody?.alpha).toBe(16)
@@ -1520,7 +1520,7 @@ describe('dual-path stage-tamagotchi integration', () => {
       preferenceRevision: 0,
       recordedAt: new Date().toISOString(),
       sftSample: {
-        messages: [{ role: 'user', content: '只攒了 1 条轨迹' }],
+        messages: [{ role: 'user', content: 'only 1 trajectory so far' }],
         completion: '<tool_call>\n{"name":"terminal_exec","arguments":{"call_summary":"List","call_icon":["terminal"],"command":"Get-ChildItem"}}\n</tool_call>',
       },
     }, 'win-gate')
@@ -1614,11 +1614,11 @@ describe('dual-path stage-tamagotchi integration', () => {
       .map(name => ({ type: 'function', function: { name, parameters: { type: 'object', properties: {} } } }))
 
     const prompts = [
-      '巡检 1：无截图看窗口并列出文件',
-      '巡检 2：无截图看前台应用并查工作路径',
-      '巡检 3：无截图看桌面窗口并查看 git status',
-      '巡检 4：扫一眼前台窗口并列出条目名',
-      '巡检 5：看顶层窗口并检查 package.json',
+      'Patrol 1: observe the window without a screenshot and list files',
+      'Patrol 2: observe the foreground app without a screenshot and check the working path',
+      'Patrol 3: observe the desktop window without a screenshot and check git status',
+      'Patrol 4: glance at the foreground window and list entry names',
+      'Patrol 5: look at the top-level window and check package.json',
     ]
     prompts.forEach((userMsg, idx) => {
       runtime.replayBuffer.record({
@@ -1694,7 +1694,7 @@ describe('dual-path stage-tamagotchi integration', () => {
     const stopToolMsgs = (stopItem.messages as Array<{ role: string, content: string }>).filter(m => m.role === 'tool')
     expect(stopToolMsgs).toHaveLength(2)
     expect(stopToolMsgs[1].content).toContain('notes-')
-    expect(String(stopItem.completion)).toContain('无需再次调用工具')
+    expect(String(stopItem.completion)).toContain('no further tool calls are needed')
   })
 
   it('parses markdown-fenced JSON delegation advice returned by real online LLMs', async () => {
@@ -2072,7 +2072,7 @@ describe('dual-path stage-tamagotchi integration', () => {
       preferenceRevision: 0,
       recordedAt: new Date().toISOString(),
       sftSample: {
-        messages: [{ role: 'user', content: '先看窗口再查文件（未完成终端步骤）' }],
+        messages: [{ role: 'user', content: 'Observe the window first, then check files (terminal step not completed)' }],
         observeToolResult: JSON.stringify({ content: [{ type: 'text', text: '[Desktop Observe] Explorer.exe' }] }),
         completion: '<tool_call>\n{"name":"computer_observe","arguments":{"call_summary":"Observe","call_icon":["eye"],"includeScreenshot":false}}\n</tool_call>',
       },
@@ -2095,7 +2095,7 @@ describe('dual-path stage-tamagotchi integration', () => {
     const sftItems = ((capturedBody?.trainSamples ?? []) as Array<Record<string, unknown>>).filter(s => Array.isArray(s.messages))
     expect(sftItems).toHaveLength(1)
     expect(String(sftItems[0].completion)).toContain('computer_observe')
-    expect(String(sftItems[0].completion)).not.toContain('无需再次调用工具')
+    expect(String(sftItems[0].completion)).not.toContain('no further tool calls are needed')
   })
 
   it('blocks training before spawning PyTorch when post-sleep free VRAM < 8500 MiB and restores llama-server', async () => {

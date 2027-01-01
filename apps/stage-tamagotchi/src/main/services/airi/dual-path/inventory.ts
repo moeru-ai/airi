@@ -69,7 +69,7 @@ export class DirectoryInventory {
       }
     }
     if (outstanding.length)
-      return { status: 'incomplete', outstanding, remaining: outstanding.length, text: `还有 ${outstanding.length} 个目录未通过核验，清点尚未完成。` }
-    return { status: 'verified', outstanding, text: `已核对 ${this.targets.length} 个目录，共 ${entries} 个条目，其中 ${typescript} 个以 .ts 结尾。` }
+      return { status: 'incomplete', outstanding, remaining: outstanding.length, text: `${outstanding.length} directory(ies) have not passed verification; the inventory is not complete yet.` }
+    return { status: 'verified', outstanding, text: `Checked ${this.targets.length} directories with ${entries} entries, ${typescript} of which end with .ts.` }
   }
 }

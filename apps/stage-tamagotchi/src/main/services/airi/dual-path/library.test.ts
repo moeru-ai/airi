@@ -47,7 +47,7 @@ describe('operational reference library', () => {
       reasonCode: 'process_finished_without_business_proof',
     })
     expect(driveTimeout?.card.id).toBe('win-list-drive-shallow')
-    expect(driveTimeout?.formattedHint).toContain('[Library 参考: win-list-drive-shallow]')
+    expect(driveTimeout?.formattedHint).toContain('[Library reference: win-list-drive-shallow]')
     expect(driveTimeout?.formattedHint.length).toBeLessThanOrEqual(280)
 
     const chaining = library.matchForError({
@@ -120,15 +120,15 @@ describe('operational reference library', () => {
     const library = new OperationalLibrary({ userDir })
     const match = library.matchForTurn({
       lane: 'terminal',
-      userText: '帮我看看E盘根目录有哪些文件夹',
+      userText: 'See what folders are in the E drive root',
     })
     expect(match?.cards.map(c => c.id)).toEqual(['win-list-drive-shallow'])
     expect(match?.formattedPrompt.length).toBeLessThanOrEqual(220)
-    expect(match?.formattedPrompt).toContain('[参考避坑]')
+    expect(match?.formattedPrompt).toContain('[Pitfall reference]')
 
     expect(library.matchForTurn({
       lane: 'terminal',
-      userText: '打印环境变量 PATH 的长度',
+      userText: 'Print the length of the PATH environment variable',
     })).toBeUndefined()
   })
 
@@ -138,39 +138,39 @@ describe('operational reference library', () => {
 
     expect(existsSync(join(userDir, 'terminal'))).toBe(true)
     expect(existsSync(join(userDir, 'desktop'))).toBe(true)
-    expect(readFileSync(join(userDir, 'README.md'), 'utf8')).toContain('无需重启 AIRI')
+    expect(readFileSync(join(userDir, 'README.md'), 'utf8')).toContain('no AIRI restart needed')
 
     const customPath = join(userDir, 'terminal', 'custom-tip.md')
     writeFileSync(customPath, `---
 id: custom-git-tip
-title: 查 git 历史限条数
+title: Limit git history lines
 lane: terminal
 priority: 99
 preTurn: false
 safeForUnknownOutcome: false
-triggers: [git, 历史]
+triggers: [git, history]
 errorPatterns: [git_custom_timeout]
 commandPatterns: [git log]
 ---
-- **建议**：使用 \`git log -n 10 --oneline\`
-- **不建议**：无限制执行 \`git log -p\`
-- **为什么**：全量补丁输出会撑爆上下文
+- **Do**: use \`git log -n 10 --oneline\`
+- **Avoid**: running \`git log -p\` without limits
+- **Why**: full patch output floods the context
 `, 'utf8')
 
     // Override existing built-in card
     writeFileSync(join(userDir, 'terminal', 'override-shallow.md'), `---
 id: win-list-drive-shallow
-title: 自定义列盘规则
+title: Custom drive listing rule
 lane: terminal
 priority: 100
 preTurn: true
-triggers: [盘, 根目录]
+triggers: [drive, root directory]
 errorPatterns: [exit code 124, timeout]
 commandPatterns: [-Recurse]
 ---
-- **建议**：使用 \`Get-ChildItem -Depth 1\`
-- **不建议**：整盘 \`-Recurse\`
-- **为什么**：避免 15s 超时
+- **Do**: use \`Get-ChildItem -Depth 1\`
+- **Avoid**: full-drive \`-Recurse\`
+- **Why**: avoid the 15s timeout
 `, 'utf8')
 
     // Disable a built-in card
@@ -186,7 +186,7 @@ enabled: false
 
     const cards = library.getCards()
     expect(cards.find(c => c.id === 'custom-git-tip')?.source).toBe('user')
-    expect(cards.find(c => c.id === 'win-list-drive-shallow')?.title).toBe('自定义列盘规则')
+    expect(cards.find(c => c.id === 'win-list-drive-shallow')?.title).toBe('Custom drive listing rule')
     expect(cards.find(c => c.id === 'win-list-drive-shallow')?.source).toBe('user')
     expect(cards.find(c => c.id === 'win-utf8-output-encoding')).toBeUndefined()
 
@@ -218,7 +218,7 @@ enabled: false
     const missing = library.lookup({ cardId: 'does-not-exist' })
     expect(missing.ok).toBe(false)
 
-    const zhSearch = library.lookup({ query: 'E盘递归超时', lane: 'terminal', limit: 2 })
+    const zhSearch = library.lookup({ query: 'E drive recursion timeout', lane: 'terminal', limit: 2 })
     expect(zhSearch.ok).toBe(true)
     expect(zhSearch.mode).toBe('search')
     expect(zhSearch.cards[0]?.id).toBe('win-list-drive-shallow')

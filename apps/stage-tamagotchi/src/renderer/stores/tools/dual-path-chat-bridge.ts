@@ -32,16 +32,16 @@ const LOCAL_OPEN_PROVIDER_ID = 'airi-open-local'
 const LOCAL_OPEN_API_KEY = 'local-open-model'
 const MAX_BLOCKERS_IN_ESCALATION = 8
 const MAX_BLOCKER_CHARS = 200
-export const NO_TOOL_GROUNDING_RULE = '严禁编造本地文件名、目录内容、命令输出或屏幕窗口状态；只要本轮提供了工具，用户问本地磁盘、文件、命令或桌面时必须先直接调用对应工具去查，禁止不调工具就口头说“没看到”或“没有文件”；只有未提供工具或工具真的失败/返回空时，才如实说明。'
-export const PERSONA_PRESERVING_TONE_HINT = '回复时保持你原本自然、温暖的口吻，像和朋友聊天一样直接说清楚你看到的内容；严禁使用“核验结果已返回”“完整核验完成”“一切正常”这类公文或机器人汇报套话，没确认完成的修改也不要提前说已完成，不要照搬原始 JSON 字段名。'
+export const NO_TOOL_GROUNDING_RULE = 'Never fabricate local filenames, directory contents, command output, or screen/window states. Whenever tools are provided this turn and the user asks about local disks, files, commands, or the desktop, you must directly call the matching tool to look it up first; saying "I don\'t see it" or "there are no files" without calling a tool is forbidden. Only when no tools are provided, or a tool genuinely failed or returned empty, may you honestly say so.'
+export const PERSONA_PRESERVING_TONE_HINT = 'Keep your original natural, warm tone as if chatting with a friend, and clearly explain what you observed; strictly avoid bureaucratic or robotic report boilerplate such as "verification results have returned", "full verification completed", or "everything is fine"; do not claim a change is finished before you have confirmed it, and do not copy raw JSON field names.'
 
 const LEADING_TIME_PREFIX_RE = /^\[\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\]\s*/
-const FOLLOW_UP_CONTINUATION_RE = /^(?:[嗯好行对]|继续|然后呢|接着|再试|还有呢|结果呢|搞定了吗|完成了吗|看完了吗|那下一步|continue|next|go on)/i
-const ACTION_NUDGE_RE = /先查|查一下|查查|去查|帮我查|你查|看看|去看看|帮我看|执行|跑一下|运行一下|试一下|再试|动手|用工具|调工具|查吧|看吧|控制权|交给你|你来操作|开始操作|开始吧|你来做|你来弄|接管|继续/
-const LIBRARY_EXPLICIT_INTENT_RE = /图书馆|避坑|参考卡|library/i
-const PROJECT_MEMORY_EXPLICIT_INTENT_RE = /项目档案|项目记忆|历史决策|之前的项目|之前那个项目|耦合|project\s*shard|project\s*memory/i
-const DESKTOP_INTENT_RE = /桌面|窗口|屏幕|看下屏幕|看一下屏幕|看屏幕|截图|点击|按钮|图标|浏览器|网页|标签页|打开应用|滚动|切到|切换|切回|翻页|翻一页|下一页|上一页|下拉|上滑|下滑|输入|打字|按键|快捷键|鼠标|键盘|焦点|前景|前台|程序|记事本|微信|画图|应用|软件|页面|列表|文本框|操作电脑|操控电脑|控制电脑|打开游戏|启动游戏|玩游戏|打游戏|通关|帮我打开|\.exe\b|computer[\s_-]?use|steam|window|screen|click|button|browser|tab|desktop|scroll|focus|open app|pagedown|pageup|hotkey|chrome|edge|vscode|notepad|explorer|computer_observe|computer_act|computer_verify|dual_path_delegate/i
-const TERMINAL_INTENT_RE = /文件|目录|路径|终端|命令|代码|日志|测试|编译|构建|磁盘|硬盘|分区|本地|本机|电脑|主机|系统|进程|内存|显存|显卡|端口|环境变量|工作区|仓库|工具|下载|文档|笔记|草稿|配置|[a-z]\s*盘|[a-z]:[\\/]|git|npm|pnpm|python|powershell|bash|mcp|gpu|vram|cpu|disk|drive|process|port|workspace|repo|local|src\/|apps\/|packages\/|services\/|\bread\b|\blist\b|\bgrep\b|\brun\b|\bbuild\b|\btest\b|\bfile\b|\bfolder\b|\bdir\b|terminal_exec|get-childitem|get-location|dual_path_delegate/i
+const FOLLOW_UP_CONTINUATION_RE = /^(?:um|uh|oh|ok|okay|and|so|then|what next|what's next|anything else|any results|got results|done yet|finished yet|fixed yet|keep going|go on|continue|next|and then|after that|then what|try again)\b/i
+const ACTION_NUDGE_RE = /\b(?:check|look|look at|take a look|peek|run|execute|try|retry|try again|go ahead|start|begin|use the tool|call the tool|with the tool|hand(?:ing)? (?:it )?over|take over|control|you handle|you do it|take it from here|your turn|continue|go on|keep going)\b/i
+const LIBRARY_EXPLICIT_INTENT_RE = /\b(?:library|reference card|pitfall|pitfalls)\b/i
+const PROJECT_MEMORY_EXPLICIT_INTENT_RE = /\bproject\s*(?:shards?|memory|archives?|dossiers?|profile)\b|\b(?:historical decisions|previous projects?|prior projects?|coupling|coupled)\b|\bproject\s*shard\b|\bproject\s*memory\b/i
+const DESKTOP_INTENT_RE = /\b(?:desktop|window|windows|screen|screenshot|see the screen|click|button|icon|icons|browser|webpage|tab|open (?:the )?app|launch (?:the )?app|scroll|page down|page up|scroll down|scroll up|type|keyboard|hotkey|shortcut|mouse|focus|foreground|foreground app|program|notepad|paint|wechat|application|software|page|list|text box|operate the computer|control the computer|open the game|launch the game|play the game|play (?:a )?game|beat the game|\.exe\b|computer[\s_-]?use|steam|window|screen|click|button|browser|tab|desktop|scroll|focus|open app|pagedown|pageup|hotkey|chrome|edge|vscode|notepad|explorer|computer_observe|computer_act|computer_verify|dual_path_delegate)\b/i
+const TERMINAL_INTENT_RE = /\b(?:file|files|folder|directory|path|paths|terminal|command|code|log|logs|test|tests|compile|build|disk|drive|partition|local|machine|host|system|process|processes|memory|vram|gpu|port|ports|environment variable|env var|workspace|repo|repository|tool|tools|download|documents?|notes?|drafts?|config)\b|[a-z]\s*(?:drive|[a-z]:[\\/])|[a-z]:[\\/]|git|npm|pnpm|python|powershell|bash|mcp|gpu|vram|cpu|disk|drive|process|port|workspace|repo|local|src\/|apps\/|packages\/|services\/|\bread\b|\blist\b|\bgrep\b|\brun\b|\bbuild\b|\btest\b|\bfile\b|\bfolder\b|\bdir\b|terminal_exec|get-childitem|get-location|dual_path_delegate/i
 
 export type LocalTurnIntent = 'chat' | 'terminal' | 'desktop'
 
@@ -86,7 +86,7 @@ function trimDescription(text: string, maxChars: number): string {
   if (cleaned.length <= maxChars)
     return cleaned
   const head = cleaned.slice(0, maxChars)
-  const lastPeriod = Math.max(head.lastIndexOf('. '), head.lastIndexOf('。'))
+  const lastPeriod = Math.max(head.lastIndexOf('. '), head.lastIndexOf('.\n'))
   if (lastPeriod >= Math.floor(maxChars * 0.45))
     return head.slice(0, lastPeriod + 1).trim()
   return `${head.trimEnd()}…`

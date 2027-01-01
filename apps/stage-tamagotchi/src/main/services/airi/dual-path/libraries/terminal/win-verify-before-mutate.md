@@ -1,14 +1,14 @@
 ---
 id: win-verify-before-mutate
-title: 删除或修改前先核对精确目标
+title: Verify the exact target before deleting or modifying
 lane: terminal
 priority: 85
 preTurn: false
 safeForUnknownOutcome: false
-triggers: [删除, 清空, 覆盖, 移动, 重命名, Remove-Item, Move-Item]
+triggers: [delete, clear, overwrite, move, rename, Remove-Item, Move-Item]
 errorPatterns: [Access to the path, PermissionDenied, blocked, refused, broad delete, policy]
 commandPatterns: [Remove-Item, "del ", "rm ", Move-Item, Clear-Content]
 ---
-- **建议**：修改或删除前先用 `Get-Item` / `Test-Path` 核对精确路径与条目数，只操作明确单个目标
-- **不建议**：使用宽通配符直接 `Remove-Item -Recurse -Force` 或未核对当前目录就删文件
-- **为什么**：宽范围删除既容易误伤不可逆数据，也会被安全审批策略直接拦截。
+- **Do**: before modifying or deleting, verify the exact path and entry count with `Get-Item` / `Test-Path`, and operate on a single explicit target only
+- **Avoid**: using wide wildcards with a direct `Remove-Item -Recurse -Force`, or deleting files without checking the current directory
+- **Why**: broad deletion easily destroys irreversible data and is blocked outright by the safety approval policy.

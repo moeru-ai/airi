@@ -1,14 +1,14 @@
 ---
 id: desktop-scroll-focus-and-step
-title: 滚动前确认焦点并单步观察
+title: Confirm focus and observe step-by-step before scrolling
 lane: desktop
 priority: 80
 preTurn: false
 safeForUnknownOutcome: false
-triggers: [滚动, 翻页, 下滑, 上滑, 列表, 页面]
+triggers: [scroll, page down, scroll down, scroll up, list, page]
 errorPatterns: [scroll_refused, scroll, out_of_bounds, focus]
 commandPatterns: [scroll, pagedown, pageup]
 ---
-- **建议**：先确认目标应用处于前台聚焦状态，单步滚动或按翻页键后用 `computer_observe` 确认内容变化
-- **不建议**：在焦点未确认时连续盲滚多次而不观察
-- **为什么**：系统滚动依赖焦点与光标位置，盲滚容易滚过目标区域或误滚其他窗口。
+- **Do**: confirm the target app is foreground-focused first, then after a single scroll step or page key press use `computer_observe` to confirm the content changed
+- **Avoid**: blindly scrolling multiple times in a row without observing while focus is unconfirmed
+- **Why**: system scrolling depends on focus and cursor position; blind scrolling easily overshoots the target area or scrolls another window.

@@ -1,14 +1,14 @@
 ---
 id: win-read-large-file-slice
-title: 大文件与日志分段读取
+title: Read large files and logs in slices
 lane: terminal
 priority: 85
 preTurn: false
 safeForUnknownOutcome: false
-triggers: [日志, log, 读文件, 查看文件内容, Get-Content, 大文件]
+triggers: [log, log, read file, view file content, Get-Content, large file]
 errorPatterns: [exit code 124, timeout, truncated, OutOfMemory, too large]
 commandPatterns: [Get-Content, "type ", "cat "]
 ---
-- **建议**：用 `Get-Content -LiteralPath '...' -TotalCount 80` 或 `-Tail 80` 分段读取头尾或配合 `Select-String` 定位行号
-- **不建议**：对未知大小或日志类文件直接无限制 `Get-Content` 整本输出
-- **为什么**：大文件整本吐出会耗尽时间或被上下文截断，丢失真正要看的报错尾部。
+- **Do**: read the head or tail in slices with `Get-Content -LiteralPath '...' -TotalCount 80` or `-Tail 80`, or pair with `Select-String` to locate line numbers
+- **Avoid**: dumping a whole file of unknown size or a log file with an unbounded `Get-Content`
+- **Why**: dumping a large file in full exhausts the time budget or gets truncated by the context, losing the error tail you actually need.

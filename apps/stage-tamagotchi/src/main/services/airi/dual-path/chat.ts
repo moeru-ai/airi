@@ -141,8 +141,8 @@ function redactSftText(text: string): string {
 }
 
 const LEADING_TIME_PREFIX_RE = /^\[\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\]\s*/
-const CASUAL_GREETING_RE = /^(?:hi|hello|hey|yo|morning|good\s+(?:morning|afternoon|evening|night)|你好[呀啊吗]?|哈喽|嗨|早(?:安|上好)?|晚(?:安|上好)?|下午好|在吗|在不在|你在干(?:什么|嘛)|你是谁|你是什么模型(?:驱动的)?)[!！?？。.~～\s]*$/i
-const CORRECTION_PATTERNS_RE = /不是|改成|换成|换一下|换个|别用|不要|其实|不对|改为|重新|等等|\b(?:instead|actually|change to|switch to|rather than|wait|no,)\b/i
+const CASUAL_GREETING_RE = /^(?:hi|hello|hey|yo|morning|good\s+(?:morning|afternoon|evening|night)|how are you|what are you up to|what are you doing|who are you|what model are you(?: driven by)?)\b[\s!?.~]*$/i
+const CORRECTION_PATTERNS_RE = /\b(?:instead|actually|change to|changed to|switch to|replaced? with|rather than|wait|no,|don't|do not|stop using|not this|redo|re-do)\b/i
 const READ_ONLY_TERMINAL_RE = /^\s*(?:Get-ChildItem|Get-Content|Get-Item|Get-Location|Get-Process|Get-NetTCPConnection|Test-Path|Select-String|Measure-Object|nvidia-smi|ls|dir|cat|type|pwd|echo|git\s+(?:status|diff|log|show|rev-parse|branch|tag)|node\s+-v|python\s+--version|pnpm\s+--version)\b/i
 const SHELL_MUTATION_RE = /[>|]|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item|mkdir|rmdir|rm\s|del\s|mv\s|cp\s|touch\s|chmod\s|chown\s|npm\s+install|pnpm\s+(?:add|install|remove)|git\s+(?:commit|push|reset|checkout|clean|rebase|merge)|;\s*\S/i
 
@@ -613,7 +613,7 @@ class ChatSession {
   }
 
   async checkInventory(requestId: string): Promise<InventoryCheck> {
-    const blocked: InventoryCheck = { status: 'blocked', outstanding: [], text: '请求已变化或仍有未决操作，无法确认清点完成。' }
+    const blocked: InventoryCheck = { status: 'blocked', outstanding: [], text: 'The request changed or an unresolved operation is pending; inventory completion cannot be confirmed.' }
     const task = this.inventory
     if (!task || this.request !== fingerprint(requestId) || this.store.getActivePending())
       return blocked
@@ -627,7 +627,7 @@ class ChatSession {
   async checkCompletion(requestId: string): Promise<CompletionCheck> {
     const requestHash = fingerprint(requestId)
     if (this.inventory && this.request !== requestHash)
-      return { status: 'blocked', text: '请求已变化，无法确认当前轮完成状态。' }
+      return { status: 'blocked', text: 'The request changed; the completion status of this turn cannot be confirmed.' }
     const activePending = this.store.getActivePending()
     if (!this.inventory && !activePending && this.request !== requestHash)
       this.activate(requestId)
@@ -881,10 +881,10 @@ class ChatSession {
           call_summary: typeof baseArgs.call_summary === 'string' && baseArgs.call_summary.trim()
             ? baseArgs.call_summary.trim()
             : (tool === 'terminal_exec'
-                ? '只读列出当前目录文件'
+                ? 'List files in the current directory (read-only)'
                 : tool === 'computer_observe'
-                  ? '无截图观察当前桌面窗口'
-                  : `核验 ${tool} 状态`),
+                  ? 'Observe the current desktop window without a screenshot'
+                  : `Verify ${tool} state`),
           call_icon: Array.isArray(baseArgs.call_icon) && baseArgs.call_icon.length > 0
             ? baseArgs.call_icon
             : (tool === 'terminal_exec' ? ['terminal'] : ['app-window']),
