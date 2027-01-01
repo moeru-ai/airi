@@ -3,7 +3,7 @@ import type { InferOutput } from 'valibot'
 
 import type { UploadTarget } from '../libs/file-transfer/transfer'
 
-import { DisplayModelPreviewSchema } from '@proj-airi/server-sdk-shared/v2'
+import { SyncDisplayModelSchema } from '@proj-airi/server-sdk-shared/v2'
 
 import * as v from 'valibot'
 
@@ -11,20 +11,8 @@ import { authedFetch } from '../libs/auth-fetch'
 import { TransferRequestError } from '../libs/file-transfer/request-error'
 import { SERVER_URL } from '../libs/server'
 
-const CloudDisplayModelSchema = v.object({
-  id: v.string(),
-  format: v.picklist(['live2d-zip', 'vrm']),
-  name: v.string(),
-  originalFilename: v.string(),
-  byteSize: v.number(),
-  sha256: v.string(),
-  /** The preview image in object storage, or null until a device that has the model sends one. */
-  preview: v.nullish(DisplayModelPreviewSchema),
-  revision: v.number(),
-  createdAt: v.string(),
-  updatedAt: v.string(),
-  deletedAt: v.nullable(v.string()),
-})
+/** A model of the account directory, in the same shape as the change feed gives it. */
+const CloudDisplayModelSchema = SyncDisplayModelSchema
 
 const ReserveUploadResponseSchema = v.object({
   upload: v.nullable(v.object({

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CardMarketSource } from '@proj-airi/stage-ui/libs/market-cards'
+import type { MarketItemSource } from '@proj-airi/stage-ui/libs/market-items'
 import type { CardSyncState } from '@proj-airi/stage-ui/stores/modules/airi-card'
 
 import { computed } from 'vue'
@@ -14,7 +14,7 @@ const props = defineProps<{
   isActive: boolean
   version: string
   /** Where the character came from on the market, read from the card. Absent for a character that did not come from the market. */
-  marketSource?: CardMarketSource
+  marketSource?: MarketItemSource
   modelId?: string
   /** Absent when the user is not signed in, because nothing is uploaded then. */
   syncState?: CardSyncState

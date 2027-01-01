@@ -60,6 +60,12 @@ export interface DisplayModelFile {
   cloudOwnerId?: string
   /** The name that this device last agreed on with the account. A difference on one side is a rename on that side. */
   syncedName?: string
+  /**
+   * The SHA-256 of `file`, when this device uploaded or downloaded it. A model of the account can get new bytes under
+   * the same ID, for example a new version from the market. A copy whose checksum differs from the account downloads
+   * again. Absent on a copy from before the field, which keeps its bytes.
+   */
+  sha256?: string
 }
 
 export interface DisplayModelURL {
@@ -461,6 +467,7 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
         importedAt: Date.parse(cloudModel.createdAt),
         cloudOwnerId: ownerId,
         syncedName: cloudModel.name,
+        sha256: source.sha256,
       }
       model.previewImage = await generatePreview(model.format, file).catch((err) => {
         console.error('[display-models] preview generation failed for a downloaded model:', err)

@@ -297,6 +297,14 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       }
 
       const cloud = models.value.find(model => model.id === record.id)
+      // The account holds other bytes under this ID now, for example a new version from the market. The model lists as
+      // cloud-only and downloads again when the user or a character needs it. Its settings and references stay.
+      if (cloud && record.sha256 && record.sha256 !== cloud.sha256) {
+        await transferQueue.cancel(record.id)
+        await displayModelsRepo.remove(record.id)
+        changed = true
+        continue
+      }
       if (cloud && await reconcileName(record, cloud))
         changed = true
       await reconcilePreview(record)
@@ -477,7 +485,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     const latest = await displayModelsRepo.get(modelId)
     if (!latest)
       return
-    await displayModelsRepo.save({ ...latest, cloudOwnerId: task.ownerId, syncedName })
+    await displayModelsRepo.save({ ...latest, cloudOwnerId: task.ownerId, syncedName, sha256 })
     localRevision.value++
     clearError(modelId)
     await runner.request()

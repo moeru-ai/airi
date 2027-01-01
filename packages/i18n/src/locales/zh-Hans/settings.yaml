@@ -745,6 +745,8 @@ pages:
       provider: 语音 / 提供商
       model: 声音 / 模型
       voice: 声音 / 声线
+      market_voices: 来自市场的声线
+      provider_voices: 提供商的声线
     systemprompt: 系统提示词
     title: 角色
     try_different_search: 尝试使用其他关键词搜索
@@ -3037,8 +3039,8 @@ pages:
           title: 使用市场的角色模板
           description: 新设备在线时，会用市场为它的语言提供的角色开始。离线时使用应用内置的角色。
         market_card_updates:
-          title: 市场角色更新
-          description: 来自市场的角色在作者发布新版本时显示提示，你可以选择更新。
+          title: 市场更新
+          description: 来自市场的角色、形象和背景在作者发布新版本时显示提示，你可以选择更新。
         memory_sync:
           title: 同步记忆
           description: 登录后，角色在每台设备上都记得它了解到的关于你的事。想让记忆只留在这台设备上，请在「账号 - 同步」里关闭「角色和聊天」。

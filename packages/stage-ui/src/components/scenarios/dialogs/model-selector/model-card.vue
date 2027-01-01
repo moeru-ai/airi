@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { ListedDisplayModel } from './use-listed-display-models'
 
-import { Progress } from '@proj-airi/ui'
+import { Button, Progress } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger, EditableArea, EditableEditTrigger, EditableInput, EditablePreview, EditableRoot, EditableSubmitTrigger } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 
+import { useMarketItemUpdate } from '../../../../composables/use-market-item-update'
 import { displayModelFormatNames, useDisplayModelsStore } from '../../../../stores/display-models'
 
 const props = withDefaults(defineProps<{
@@ -22,6 +23,7 @@ const props = withDefaults(defineProps<{
 const displayModelStore = useDisplayModelsStore()
 const { syncStatuses, syncErrors, uploadProgress, downloadProgress } = storeToRefs(displayModelStore)
 const { t } = useI18n()
+const marketUpdates = useMarketItemUpdate()
 
 const syncLabels = {
   'local-only': () => t('settings.model-select.select-model.sync.status.local-only'),
@@ -314,6 +316,10 @@ async function handleRemoveModel(model: { id: string }) {
         >
           <div class="i-solar:tag-horizontal-bold" />
           <div>{{ displayModelFormatNames[model.format] }}</div>
+          <!-- The label names the source, as on a character from the market. It tells a market model from a preset. -->
+          <div v-if="model.market" :class="['min-w-0 truncate']" data-market-source :data-market-item="model.market.itemId">
+            · {{ marketUpdates.canUpdate(model.market) ? t('settings.pages.card.market.has_update') : t('settings.pages.card.market.source') }}
+          </div>
         </div>
         <slot name="details" />
         <div
@@ -357,6 +363,17 @@ async function handleRemoveModel(model: { id: string }) {
         <div v-if="syncErrors[model.id]" class="line-clamp-2 text-xs text-red-500">
           {{ syncErrors[model.id] }}
         </div>
+        <!-- The author published a newer version. The model changes only when the user asks for it. -->
+        <Button
+          v-if="marketUpdates.canUpdate(model.market)"
+          size="sm"
+          icon="i-solar:refresh-linear"
+          :label="t('settings.pages.card.market.update')"
+          :disabled="marketUpdates.isUpdating(model.market)"
+          :loading="marketUpdates.isUpdating(model.market)"
+          class="mt-2"
+          @click="marketUpdates.update(model.market)"
+        />
       </div>
       <slot />
     </div>

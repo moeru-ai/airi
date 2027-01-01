@@ -244,6 +244,13 @@ export const useSettingsStageModel = defineStore('settings-stage-model', () => {
       void updateStageModel()
   })
 
+  // The account got new bytes for the shown model, for example a new version from the market, and the device dropped
+  // its old copy. The stage loads the model again, which downloads the new bytes.
+  watch(() => displayModelsStore.cloudOnlyModels.some(model => model.id === stageModelSelectedState.value), (copyDropped) => {
+    if (copyDropped && stageModelSelectedDisplayModel.value?.type === 'file')
+      void updateStageModel()
+  })
+
   async function resetState() {
     revokeStageModelUrl(stageModelSelectedUrl.value)
 

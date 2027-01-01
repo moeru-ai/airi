@@ -36,11 +36,15 @@ Character cards from the market already reach the account. Models, backgrounds, 
     - One item that does not fit its kind sends the whole event to the dead letters, and nothing is written.
     Two characters that use one model leave one row of the model in the library.
 11. A device finds a background under its local id (`bg-…`), and the id of its account file is the base64url of that local id. A new market background gets such an id, and a card names it by the local id. The encoding and the prefix live in `server-sdk-shared` (`account-ids.ts`), so the device and the server share one rule. Backgrounds from the market that got a plain random id before this change cannot reach a device. Only test accounts have them.
+12. On a device, one source label and one update action serve every kind. `libs/market-items.ts` reads the source, and `useMarketItemUpdate` shows the notice and gets the item again behind the `market-card-updates` flag. The character list, the model cards, and the scene tiles use them with the same strings.
+13. A device records the SHA-256 of each model and background copy that it downloads or uploads. When the account holds another checksum under the same id, the copy is dropped and downloads again. A copy from before the field keeps its bytes.
+14. A character picks a voice of the account in its speech settings. The voice writes its provider, model, and voice id into `modules.speech` of the card. Its pitch and rate are not written: the speech runtime reads the profile pitch and rate, not the card's. No market voice has them today.
 
 ## Scope
 
 - The stream contract, the sync contract (`market` on models and files, the `voice` kind), one migration, the write flow and its four homes, the download routes, and the quota.
-- The device store of voices. The library labels, the update notice on models and backgrounds, the device checksum of downloaded files, and the voice picker come in the interface change.
+- The device store of voices.
+- The interface change: the library labels, the update notice on models and backgrounds, the device checksum of downloaded files, and the voice picker.
 
 ## Non-goals
 

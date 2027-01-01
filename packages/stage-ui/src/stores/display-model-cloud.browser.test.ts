@@ -20,8 +20,11 @@ const modelId = 'display-model-window-test'
 const runtimes: SyncedPiniaRuntime[] = []
 const pinias: ReturnType<typeof createPinia>[] = []
 
-function directoryEntry(name: string) {
-  return { id: modelId, format: 'vrm', name, originalFilename: 'x.vrm', byteSize: 1, sha256: 'a'.repeat(64), revision: 1, createdAt: '2026-10-14T00:00:00.000Z', updatedAt: '2026-10-14T00:00:00.000Z', deletedAt: null }
+/** The SHA-256 of the bytes `m`, the file of each local copy below. A device drops a copy whose checksum differs. */
+const fileSha256 = '62c66a7a5dd70c3146618063c344e531e6d4b59e379808443ce962b3abd63c5a'
+
+function directoryEntry(name: string, sha256 = fileSha256) {
+  return { id: modelId, format: 'vrm', name, originalFilename: 'x.vrm', byteSize: 1, sha256, revision: 1, createdAt: '2026-10-14T00:00:00.000Z', updatedAt: '2026-10-14T00:00:00.000Z', deletedAt: null }
 }
 
 /** A network boundary. Each request records its route, so a test can count the uploads. */
@@ -189,6 +192,27 @@ describe('display model sync across windows', () => {
     await vi.waitFor(() => expect(leader.displayModels.some(model => model.name === 'imported.pmd')).toBe(true))
     const imported = leader.displayModels.find(model => model.name === 'imported.pmd')
     expect(imported?.type === 'file' && await imported.file.text()).toBe('pmd')
+  })
+
+  // A model from the market gets new bytes under the same id when the user updates it. The device kept the old copy,
+  // because it never compared the bytes.
+  it('drops a local copy whose checksum differs from the account, so it downloads again', async () => {
+    const server = createFakeServer()
+    server.directory = [directoryEntry('x.vrm', 'b'.repeat(64))]
+    await device.setItemRaw(modelId, { id: modelId, format: DisplayModelFormat.VRM, type: 'file', file: new File(['m'], 'x.vrm'), name: 'x.vrm', importedAt: 1, cloudOwnerId: 'owner-a', syncedName: 'x.vrm', sha256: fileSha256 })
+    const store = await openWindow(createSyncedPiniaPlugin({ namespace, leadership: 'leader-only' }))
+
+    await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('cloud-only'))
+    expect(await device.getItemRaw(modelId)).toBeNull()
+  })
+
+  it('keeps a local copy without a checksum, from before the field', async () => {
+    const server = createFakeServer()
+    server.directory = [directoryEntry('x.vrm', 'b'.repeat(64))]
+    await device.setItemRaw(modelId, { id: modelId, format: DisplayModelFormat.VRM, type: 'file', file: new File(['m'], 'x.vrm'), name: 'x.vrm', importedAt: 1, cloudOwnerId: 'owner-a', syncedName: 'x.vrm' })
+    const store = await openWindow(createSyncedPiniaPlugin({ namespace, leadership: 'leader-only' }))
+
+    await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('synced'))
   })
 
   it('sends a rename from a follower window once', async () => {

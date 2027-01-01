@@ -3,6 +3,8 @@ import { translateMetadata } from '@proj-airi/i18n'
 import { Section } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
+import { useMarketItemUpdate } from '@proj-airi/stage-ui/composables/use-market-item-update'
+import { marketSourceOf } from '@proj-airi/stage-ui/libs/market-items'
 import { useAiriCardStore, useBackgroundStore } from '@proj-airi/stage-ui/stores'
 import { Button, Callout } from '@proj-airi/ui'
 import { computed, ref } from 'vue'
@@ -21,7 +23,11 @@ const noCharacter = computed(() => cardStore.ready && !cardStore.activeCard)
 
 const fileInputRef = ref<HTMLInputElement>()
 
-const sceneEntries = computed(() => backgroundStore.availableBackgrounds.filter(isSceneBackground))
+const sceneEntries = computed(() => backgroundStore.availableBackgrounds.filter(isSceneBackground).map(background => ({
+  ...background,
+  marketSource: marketSourceOf(background.market),
+})))
+const marketUpdates = useMarketItemUpdate()
 
 const activeBackgroundId = computed({
   get: () => cardStore.activeCard?.extensions?.airi?.modules?.activeBackgroundId || 'none',
@@ -136,7 +142,22 @@ function remove(id: string) {
             <div :class="['pointer-events-none absolute inset-x-0 bottom-0', 'flex items-center gap-1.5 bg-black/60 px-2.5 py-1.5', 'text-xs text-white font-medium']">
               <span v-if="background.id === activeBackgroundId" :class="['i-solar:check-circle-bold shrink-0 text-sm']" aria-hidden="true" />
               <span :class="['min-w-0 truncate']">{{ titleOf(background) }}</span>
+              <!-- The title gets clipped first, so the source that tells a market background from an upload stays. -->
+              <span v-if="background.marketSource" :class="['shrink-0 whitespace-nowrap opacity-80']" data-market-source :data-market-item="background.marketSource.itemId">
+                · {{ marketUpdates.canUpdate(background.marketSource) ? t('settings.pages.card.market.has_update') : t('settings.pages.card.market.source') }}
+              </span>
             </div>
+            <!-- The author published a newer version. The background changes only when the user asks for it. -->
+            <Button
+              v-if="marketUpdates.canUpdate(background.marketSource)"
+              size="sm"
+              icon="i-solar:refresh-linear"
+              :label="t('settings.pages.card.market.update')"
+              :disabled="marketUpdates.isUpdating(background.marketSource)"
+              :loading="marketUpdates.isUpdating(background.marketSource)"
+              :class="['absolute left-2 top-2']"
+              @click="marketUpdates.update(background.marketSource)"
+            />
             <button
               v-if="background.type !== 'builtin'"
               type="button"
