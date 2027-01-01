@@ -163,6 +163,15 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     await displayModelsDeleted.trigger(deletedIds)
   })
 
+  // The leader dropped these copies because the account holds other bytes. Drop them from the list before the stage
+  // loads the model again, so it downloads the new bytes and does not reuse the old file.
+  const displayModelsOutdated = createEventHook<[outdatedIds: string[]]>()
+  cloud.onModelsOutdated(async (outdatedIds) => {
+    await until(displayModelsFromIndexedDBLoading).toBe(false)
+    displayModels.value = displayModels.value.filter(model => !outdatedIds.includes(model.id))
+    await displayModelsOutdated.trigger(outdatedIds)
+  })
+
   /** Tells other windows to read the files again. A failure leaves them stale until the next change. */
   async function announceLocalChange() {
     await cloud.announceLocalChange().catch(err => console.error('[display-models] failed to announce a local change:', err))
@@ -583,5 +592,6 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     removeDisplayModel,
     resetDisplayModels,
     onDisplayModelsDeleted: displayModelsDeleted.on,
+    onDisplayModelsOutdated: displayModelsOutdated.on,
   }
 })

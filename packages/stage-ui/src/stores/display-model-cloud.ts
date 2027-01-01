@@ -122,6 +122,8 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
 
   // Reports IDs that the account deleted. It fires only in the leader.
   const modelsDeleted = createEventHook<[deletedIds: string[]]>()
+  // Reports IDs whose local copy was dropped because the account holds other bytes. It fires only in the leader.
+  const modelsOutdated = createEventHook<[outdatedIds: string[]]>()
 
   const transferQueue = new TransferQueue(
     { [uploadTaskKind]: runUploadTask },
@@ -278,6 +280,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
 
   async function reconcileLocalCopies(owner: string, deletedIds: Set<string>) {
     let changed = false
+    const outdatedIds: string[] = []
     const records = await displayModelsRepo.list()
     // A model removed from this device has no preview left to send. Its retry must not keep the sync pending.
     const keptIds = new Set(records.filter(record => record.cloudOwnerId === owner && !deletedIds.has(record.id)).map(record => record.id))
@@ -302,6 +305,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       if (cloud && record.sha256 && record.sha256 !== cloud.sha256) {
         await transferQueue.cancel(record.id)
         await displayModelsRepo.remove(record.id)
+        outdatedIds.push(record.id)
         changed = true
         continue
       }
@@ -311,6 +315,8 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     }
     if (changed)
       localRevision.value++
+    if (outdatedIds.length > 0)
+      await modelsOutdated.trigger(outdatedIds)
   }
 
   /** Returns true when the local record changed. */
@@ -601,6 +607,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     announceLocalChange,
     attachAccountSync,
     onModelsDeleted: modelsDeleted.on,
+    onModelsOutdated: modelsOutdated.on,
   }
 }, {
   synced: {
