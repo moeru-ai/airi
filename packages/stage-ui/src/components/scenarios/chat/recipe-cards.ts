@@ -22,20 +22,26 @@ export interface LoadedRecipeCards {
   dispose: () => void
 }
 
-/** The recipe fields that make its cards, as one value to compare. */
+/** Whether AIRI Cloud blocks a recipe. Its cards then load nowhere, a preview in Settings included. */
+function isBlocked(recipe: RecipeCardSource) {
+  return useRecipesStore().blocked.has(recipe.id)
+}
+
+/** What makes the cards of a recipe, as one value to compare. */
 function sourceOf(recipe: RecipeCardSource) {
-  return JSON.stringify([recipe.id, recipe.module, recipe.cards])
+  return JSON.stringify([recipe.id, recipe.module, recipe.cards, isBlocked(recipe)])
 }
 
 /**
  * The cards of a recipe, ready for the card table or for a preview. The card scripts share one load of the recipe
- * module. A module that does not load leaves the cards out, so their parts fall to their text.
+ * module. A module that does not load leaves the cards out, so their parts fall to their text. A blocked recipe does the
+ * same, so none of its code runs.
  */
 export async function loadRecipeCards(recipe: RecipeCardSource): Promise<LoadedRecipeCards> {
   const cards = recipe.cards ?? []
   const owner: BubbleCardOwner = { type: 'recipe', id: recipe.id }
   let script: CardScript | undefined
-  if (recipe.module && cards.length > 0) {
+  if (recipe.module && cards.length > 0 && !isBlocked(recipe)) {
     try {
       // QuickJS loads only for a recipe with card scripts, so the chat does not carry it until one comes.
       const { CardScript } = await import('../../../libs/bubble-cards/script')
@@ -57,7 +63,7 @@ export async function loadRecipeCards(recipe: RecipeCardSource): Promise<LoadedR
  * `loaded` turns on once the first cards are ready, also when the module did not load and there are none. A recipe that
  * changes keeps its cards until the new ones are ready.
  *
- * @param recipe The recipe. Its cards load again when its module or its cards change.
+ * @param recipe The recipe. Its cards load again when its module or its cards change, or when a block starts or ends.
  * @param first The cards of `recipe` that the caller loaded, so the preview draws them in its first frame. The caller
  * disposes them.
  */

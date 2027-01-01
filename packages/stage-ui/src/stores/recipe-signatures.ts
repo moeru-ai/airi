@@ -22,7 +22,7 @@ import * as v from 'valibot'
 
 import { authedFetch } from '../libs/auth-fetch'
 import { RECIPE_SIGNATURES_FLAG } from '../libs/feature-flags'
-import { CAN_VERIFY, clientKeysOf, fileRevocationOf, fileSignatureViewOf, importedSignatureOf, needsNewSignature, recipeHashOf, signatureOf, signatureViewOf, signingKeysSchema } from '../libs/recipe-signature'
+import { CAN_VERIFY, fileRevocationOf, fileSignatureViewOf, importedFieldsOf, needsNewSignature, publishedOf, signatureViewOf, signingKeysSchema } from '../libs/recipe-signature'
 import { getCloudUrl } from '../libs/server'
 import { useAuthStore } from './auth'
 import { useFeatureFlagsStore } from './feature-flags'
@@ -71,7 +71,8 @@ export interface RecipeCase {
  * - `signed`: the recipe has its signature.
  * - `revoked`: Cloud refused, because the recipe is harmful.
  * - `taken-down`: Cloud refused, because of a copyright claim.
- * - `failed`: the network or Cloud failed, and another press can succeed.
+ * - `failed`: the network, Cloud, or the storage of the device failed, or the recipe got another signature meanwhile.
+ *   Another press can succeed.
  */
 export type RecipeSignResult = { state: 'signed' } | { state: 'failed' } | ({ state: 'revoked' | 'taken-down' } & RecipeCase)
 
@@ -90,16 +91,31 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
   const flags = useFeatureFlagsStore()
   const recipesStore = useRecipesStore()
 
-  /** Whether this client shows signatures. A build without the public keys verifies none, so it shows none. */
-  const available = computed(() => CAN_VERIFY && flags.isEnabled(RECIPE_SIGNATURES_FLAG.key))
+  /**
+   * Whether this client shows signatures.
+   *
+   * - `on`: the pages show them.
+   * - `off`: the account does not have the feature, or the build has no public keys and can verify nothing.
+   * - `loading`: the session or the feature policy of the account did not answer yet.
+   * - `failed`: the feature policy did not load. `flags.refresh` can succeed later.
+   */
+  const availability = computed(() => {
+    if (!CAN_VERIFY)
+      return 'off'
+    if (flags.isEnabled(RECIPE_SIGNATURES_FLAG.key))
+      return 'on'
+    if (flags.loading || !auth.sessionRestored)
+      return 'loading'
+    return flags.error ? 'failed' : 'off'
+  })
+  const available = computed(() => availability.value === 'on')
   const signedIn = computed(() => auth.isAuthenticated && auth.hasCredentials)
   const active = computed(() => available.value && signedIn.value)
 
   const authors = shallowRef<ReadonlyMap<string, RecipeAuthor>>(new Map())
   const refused = shallowRef<ReadonlySet<string>>(new Set())
 
-  const keyRing = computed(() => clientKeysOf(recipesStore.trust))
-  const judge = computed<RecipeJudge | undefined>(() => signedIn.value ? { ...keyRing.value, refused: refused.value } : undefined)
+  const judge = computed<RecipeJudge | undefined>(() => signedIn.value ? { ...recipesStore.keyRing, refused: refused.value } : undefined)
 
   // A session change starts a new controller. An answer to a request of the session before belongs to another account.
   let session = new AbortController()
@@ -171,14 +187,14 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
   async function renew(recipe: Recipe) {
     if (!recipe.signed)
       return
-    const token = await renewed(recipe.signed.token)
-    if (token !== recipe.signed.token)
-      await recipesStore.setSignature(recipe.id, { ...recipe.signed, token })
+    const token = await renewed(recipe.signed)
+    if (token !== recipe.signed)
+      await recipesStore.setSignature(recipe.id, token, recipe.signed)
   }
 
   /**
-   * Judges a recipe file before the import, with the newest list of harmful recipes. `signed` is the signature that the
-   * recipe keeps after the import, and `revocation` the block that refuses the import.
+   * Judges a recipe file before the import, with the newest list of harmful recipes. `kept` is what the recipe keeps of
+   * the file after the import, and `revocation` the block that refuses the import.
    */
   async function inspect(file: RecipeFile) {
     await refresh()
@@ -187,8 +203,8 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
     const view = await fileSignatureViewOf(members, token, judge.value)
     return {
       standing: view.standing,
-      signed: await importedSignatureOf(file.recipe, file.content, token, view),
-      revocation: await fileRevocationOf(recipesStore.revocations, members, token),
+      kept: await importedFieldsOf(file.recipe, file.content, token, view),
+      revocation: await fileRevocationOf(recipesStore.revocations, members, token, recipesStore.keyRing.trusted),
     }
   }
 
@@ -205,38 +221,47 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
     return { token: answer.success ? answer.output.token : undefined, failure: failure.success ? failure.output.errors[0] : undefined }
   }
 
-  /** Signs what a recipe does now, with the account that is signed in. The recipe keeps the new signature. */
+  /** Signs what a recipe is now, with the account that is signed in. The recipe keeps the new signature. */
   async function sign(recipe: Recipe, terms: RecipeTerms): Promise<RecipeSignResult> {
-    const content = await recipeHashOf(recipe)
+    const { member, hash: content } = await publishedOf(recipe)
     if (!active.value || !content)
       return { state: 'failed' }
     const { signal } = session
-    const before = await signatureViewOf(recipe, judge.value)
-    const request = { name: recipe.name, content, license: terms.license, copyrightHolder: terms.copyrightHolder ?? '' }
+    const base = recipe.signed && await renewed(recipe.signed)
+    // Only a leaked key signed the base, and Cloud did not sign it again now. A signature without the base loses the
+    // sources and the version of the recipe, so the owner tries again later.
+    if (base && judge.value && needsNewSignature(base, judge.value))
+      return { state: 'failed' }
+    const before = await signatureViewOf({ ...recipe, signed: base }, judge.value)
+    const request = { name: member.name, content, license: terms.license, copyrightHolder: terms.copyrightHolder ?? '' }
 
     // Cloud has a record only of a release that one of its keys signed.
-    let { token, failure } = await requestSignature(recipe.id, { ...request, base: before.confirmed ? recipe.signed?.token : undefined })
+    let { token, failure } = await requestSignature(recipe.id, { ...request, base: before.confirmed ? base : undefined })
     // After Cloud lost the record of a release, its author starts a new recipe with the same content.
     if (failure?.code === 'INVALID_RECIPE_BASE' && before.release && authors.value.get(before.release.author.id)?.own)
       ({ token, failure } = await requestSignature(recipe.id, request))
 
     if (failure?.code === 'RECIPE_REVOKED' || failure?.code === 'RECIPE_TAKEN_DOWN')
       return { state: failure.code === 'RECIPE_REVOKED' ? 'revoked' : 'taken-down', caseId: failure.meta?.caseId ?? '', reason: failure.meta?.reason ?? '' }
-    const signed = token && await signatureOf(recipe, token)
-    if (!signed || signal.aborted)
+    if (!token || signal.aborted)
       return { state: 'failed' }
 
+    const signed = { ...recipe, signed: token }
     // The answer can have a key that Cloud made for this signature.
-    if ((await signatureViewOf({ ...recipe, signed }, judge.value)).standing === 'foreign')
+    if ((await signatureViewOf(signed, judge.value)).standing === 'foreign')
       await refresh()
-    const after = await signatureViewOf({ ...recipe, signed }, judge.value)
-    if (after.standing !== 'valid' || !after.release || after.release.content !== content || after.release.name !== recipe.name) {
+    const after = await signatureViewOf(signed, judge.value)
+    if (after.standing !== 'valid' || !after.release) {
       console.warn('[recipe-signatures] Cloud answered with a signature that does not fit the recipe.')
       return { state: 'failed' }
     }
     authors.value = new Map([...authors.value, [after.release.author.id, { ...after.release.author, own: true }]])
-    await recipesStore.setSignature(recipe.id, signed)
-    return { state: 'signed' }
+    // Another press sends the same request id, so Cloud answers with the same release after a failed write.
+    const took = await recipesStore.setSignature(recipe.id, token, recipe.signed).catch((error) => {
+      console.warn('[recipe-signatures] The signature was not stored:', errorMessageFrom(error))
+      return false
+    })
+    return { state: took ? 'signed' : 'failed' }
   }
 
   let started = false
@@ -264,6 +289,7 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
   onScopeDispose(() => session.abort())
 
   return {
+    availability,
     available,
     signedIn,
     judge,

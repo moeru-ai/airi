@@ -7,7 +7,7 @@ import { nanoid } from 'nanoid'
 
 import * as v from 'valibot'
 
-import { recipeSignatureSchema } from '../../composables/data-maintenance-schemas'
+import { keptRecipeEntries } from '../../composables/data-maintenance-schemas'
 import { decodeAccountId, encodeAccountId } from '../account-sync/account-ids'
 
 /**
@@ -32,8 +32,10 @@ const RecipeContentSchema = v.looseObject({
   keywords: v.array(v.string()),
   source: v.picklist(['user', 'model', 'imported']),
   approved: v.boolean(),
-  // A signature that this version cannot read leaves the recipe unsigned.
-  signed: v.fallback(v.optional(recipeSignatureSchema), undefined),
+  // A value that this version cannot read goes, for example a signature. The recipe itself stays.
+  signed: v.fallback(keptRecipeEntries.signed, undefined),
+  renamed: v.fallback(keptRecipeEntries.renamed, undefined),
+  file: v.fallback(keptRecipeEntries.file, undefined),
 })
 
 /** The document id of the API takes 64 characters at most. */

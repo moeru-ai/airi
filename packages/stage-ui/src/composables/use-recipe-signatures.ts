@@ -44,14 +44,11 @@ export function useRecipeSignatures(recipes: () => readonly Recipe[]) {
   }, { immediate: true })
 
   void signatures.refresh()
-  watch([() => signatures.judge, views] as const, ([judge, shown]) => {
-    if (!judge)
-      return
-    for (const recipe of recipes()) {
-      if (shown?.get(recipe.id)?.standing === 'foreign')
-        void signatures.renew(recipe)
-    }
-  })
+  // A token needs a new signature also while its recipe is changed, because the next signature names it as the source.
+  watch([() => signatures.judge, recipes] as const, ([judge, list]) => {
+    if (judge)
+      list.forEach(recipe => void signatures.renew(recipe))
+  }, { immediate: true })
 
   const authorIds = computed(() => [...new Set([...views.value?.values() ?? []].flatMap(({ release }) => release
     ? [release.author.id, ...release.sources?.map(source => source.author.id) ?? []]

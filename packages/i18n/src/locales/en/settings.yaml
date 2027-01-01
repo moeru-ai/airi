@@ -1614,6 +1614,8 @@ pages:
           edit_nickname: Edit the nickname
           unsaved: Save or discard your edits first, then sign.
           failed: The recipe has no new signature. Try again.
+          load_failed: Could not load the signature. Try again.
+          retry: Retry
           taken_down: A copyright claim stops this signature
           recipe_id: Recipe ID
           author_id: Author ID

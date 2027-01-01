@@ -19,9 +19,10 @@ const ROOM = 8
  *
  * @param surface The element that the edge crosses.
  * @param isBack Whether the current change is a way back.
- * @param motion The timing of the edge, for a surface that changes together with a part of another timing.
+ * @param motion The timing of the edge, read at each change. A surface that changes together with another part takes the
+ * timing of that part.
  */
-export function useSweep(surface: () => HTMLElement | null | undefined, isBack: () => boolean, motion = EDGE_MOTION) {
+export function useSweep(surface: () => HTMLElement | null | undefined, isBack: () => boolean, motion = () => EDGE_MOTION) {
   const reducedMotion = usePreferredReducedMotion()
   const still = () => reducedMotion.value === 'reduce'
 
@@ -60,7 +61,7 @@ export function useSweep(surface: () => HTMLElement | null | undefined, isBack: 
     const frames = [edge.from, part.left, part.right, edge.to]
       .map(x => ({ offset: progressAt(x), clipPath: clipAt(Math.min(Math.max(edge.from, edge.to), Math.max(Math.min(edge.from, edge.to), x))) }))
       .sort((left, right) => left.offset - right.offset)
-    const animation = element.animate(frames, motion)
+    const animation = element.animate(frames, motion())
     edge.animation = animation
     animation.finished.then(done, () => {})
   }

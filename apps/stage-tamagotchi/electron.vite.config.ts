@@ -312,7 +312,7 @@ export default defineConfig({
 
       settingsSearch.plugin,
 
-      recipeSigningKeys({ cloudUrl: env.VITE_CLOUD_URL }),
+      recipeSigningKeys(),
 
       VueMacros({
         plugins: {

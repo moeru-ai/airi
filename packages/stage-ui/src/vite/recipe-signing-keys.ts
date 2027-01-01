@@ -1,7 +1,11 @@
 import type { Plugin } from 'vite'
 
+import { resolve } from 'node:path'
+import { cwd } from 'node:process'
+
 import { errorMessageFrom } from '@moeru/std'
 import { RecipeKeyEndorsementSchema, recipeSigningAlgorithm } from '@proj-airi/server-sdk-shared'
+import { loadEnv } from 'vite'
 
 import * as v from 'valibot'
 
@@ -19,21 +23,14 @@ const answerSchema = v.object({
  * Puts the public keys that verify signed recipes into the client, as `import.meta.env.RECIPE_SIGNING_KEYS`.
  *
  * The keys come from the Cloud that the client talks to, so a preview for a development server trusts only the keys of
- * that server. A key that says it leaked stays out. A client without keys hides the signatures.
+ * that server. The address is `VITE_CLOUD_URL` as the client reads it: from the environment of the process, or else from
+ * the `.env` files of the build. A key that says it leaked stays out. A client without keys hides the signatures.
  *
  * A build fails when Cloud does not answer, so no release loses its keys unnoticed. The dev server starts without them.
  */
-export function recipeSigningKeys(options: {
-  /**
-   * The origin of Cloud.
-   *
-   * @default 'https://cloud.airi.build'
-   */
-  cloudUrl?: string
-} = {}): Plugin {
-  const url = `${options.cloudUrl || 'https://cloud.airi.build'}/v1/recipe-signatures/keys`
-
-  async function load() {
+export function recipeSigningKeys(): Plugin {
+  async function load(cloudUrl: string) {
+    const url = `${cloudUrl}/v1/recipe-signatures/keys`
     const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
     // NOTICE:
     // A build goes on without keys while Cloud has no recipe signatures.
@@ -51,8 +48,9 @@ export function recipeSigningKeys(options: {
 
   return {
     name: 'airi-recipe-signing-keys',
-    async config(_config, { command }) {
-      const keys = await load().catch((error) => {
+    async config({ root = cwd(), envDir = root }, { command, mode }) {
+      const { VITE_CLOUD_URL } = loadEnv(mode, envDir && resolve(root, envDir), 'VITE_CLOUD_URL')
+      const keys = await load(VITE_CLOUD_URL || 'https://cloud.airi.build').catch((error) => {
         if (command === 'build')
           throw new Error('The public keys of signed recipes did not load.', { cause: error })
         console.warn('[recipe-signing-keys] The public keys of signed recipes did not load:', errorMessageFrom(error))

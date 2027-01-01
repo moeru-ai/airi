@@ -2279,6 +2279,7 @@ export const useChatStore = defineStore('chat', () => {
             ? await createUseRecipeTool({
                 startable: recipeScope.startable,
                 recipes: () => recipes.recipes,
+                blockOf: recipe => recipes.blocked.get(recipe.id),
                 start: (recipe, task) => startForMessage(starts, recipe, { parentSessionId: payload.sessionId, task, sentByCard: card() }, 'tool'),
                 load: recipe => manualOf(recipe, recipes.usable),
                 show: showDecision,

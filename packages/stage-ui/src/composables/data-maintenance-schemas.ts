@@ -84,12 +84,12 @@ const recipeContentEntries = {
   permissions: v.optional(v.pipe(v.array(recipePermissionSchema), v.check(list => repeatedPermissionKinds(list).length === 0, 'A recipe declares a capability twice. Each capability has one purpose.'))),
 }
 
-/** The signature of a recipe, as a device stores it. */
-export const recipeSignatureSchema = v.object({
-  token: RecipeTokenSchema,
-  stored: v.string(),
-  file: v.optional(v.looseObject({})),
-})
+/** What a recipe keeps to tell what it is outside the device. See `Recipe` in `@proj-airi/core-agent`. */
+export const keptRecipeEntries = {
+  signed: v.optional(RecipeTokenSchema),
+  renamed: v.optional(v.object({ from: v.string(), to: v.string() })),
+  file: v.optional(v.object({ member: v.looseObject({ name: v.string() }), stored: v.string() })),
+}
 
 const recipeSchema = v.strictObject({
   ...recipeContentEntries,
@@ -101,7 +101,7 @@ const recipeSchema = v.strictObject({
   approved: v.boolean(),
   replaces: v.optional(v.string()),
   base: v.optional(v.strictObject(recipeContentEntries)),
-  signed: v.optional(recipeSignatureSchema),
+  ...keptRecipeEntries,
 })
 
 export const recipesStateSchema = v.strictObject({

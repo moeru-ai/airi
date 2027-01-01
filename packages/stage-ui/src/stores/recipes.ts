@@ -1,9 +1,9 @@
-import type { Recipe, RecipeContent, RecipePermission, RecipeSignature } from '@proj-airi/core-agent'
+import type { Recipe, RecipeContent, RecipePermission, RecipeToken } from '@proj-airi/core-agent'
 import type { RecipeRevocation } from '@proj-airi/server-sdk-shared'
 
 import type { RecipeAcceptResult, RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord, RecipeRestoreResult } from '../database/repos/recipes.repo'
 import type { DocumentCollection } from '../libs/account-sync/document-collection'
-import type { RecipeTrust } from '../libs/recipe-signature'
+import type { RecipeTrust, TrustedKeys } from '../libs/recipe-signature'
 
 import { errorMessageFrom } from '@moeru/std'
 import { isStartableRecipe, usableRecipes } from '@proj-airi/core-agent'
@@ -32,8 +32,8 @@ export type { DecisionAction, Recipe, RecipeCard, RecipePermission } from '@proj
 const NO_REVOCATIONS: readonly RecipeRevocation[] = Object.freeze([])
 
 /** The recipes that `revocations` covers, by recipe id. */
-async function blockedOf(records: readonly RecipeRecord[], revocations: readonly RecipeRevocation[]) {
-  const covered = await Promise.all(records.map(async ({ id, recipe }) => [id, await revocationOf(revocations, recipe)] as const))
+async function blockedOf(records: readonly RecipeRecord[], revocations: readonly RecipeRevocation[], trusted: TrustedKeys) {
+  const covered = await Promise.all(records.map(async ({ id, recipe }) => [id, await revocationOf(revocations, recipe, trusted)] as const))
   return new Map(covered.flatMap(([id, revocation]) => revocation ? [[id, revocation] as const] : []))
 }
 
@@ -56,8 +56,10 @@ export const useRecipesStore = defineStore('recipes', () => {
 
   /** The last answers of Cloud about signatures, as this device stored them. */
   const trust = shallowRef<RecipeTrust>()
+  /** The keys that this client trusts now. */
+  const keyRing = computed(() => clientKeysOf(trust.value))
   /** The harmful recipes that the stored list names. The list holds offline and after a sign-out. */
-  const revocations = shallowRef(NO_REVOCATIONS)
+  const revocations = computed(() => revocationListOf(trust.value?.revocations, keyRing.value.trusted)?.records ?? NO_REVOCATIONS)
   /** The recipes of this device that the list covers, by recipe id. */
   const blocked = shallowRef<ReadonlyMap<string, RecipeRevocation>>(new Map())
 
@@ -82,11 +84,9 @@ export const useRecipesStore = defineStore('recipes', () => {
       // No two recipes share a name, also when the account sync or a restored backup brought one (see `renameSharedNames`).
       if (await recipesRepo.renameSharedNames(live, Date.now()))
         live = await recipesRepo.list()
-      if (!isEqual(stored, trust.value)) {
+      if (!isEqual(stored, trust.value))
         trust.value = stored
-        revocations.value = revocationListOf(stored?.revocations, clientKeysOf(stored).trusted)?.records ?? NO_REVOCATIONS
-      }
-      const covered = await blockedOf(live, revocations.value)
+      const covered = await blockedOf(live, revocations.value, keyRing.value.trusted)
       // The blocks come before the recipes, so a blocked recipe of another device never runs in between.
       if (!isEqual(covered, blocked.value))
         blocked.value = covered
@@ -153,16 +153,18 @@ export const useRecipesStore = defineStore('recipes', () => {
   /**
    * Stores a recipe that the owner did not write: a proposal of the model, or a recipe from a file. It waits
    * unapproved and disabled until the owner reviews it. A recipe from a file takes the next free name, for example
-   * `Water 2`, and keeps the signature `signed` of its file. A proposal keeps its name, and resolves to `undefined` when
+   * `Water 2`, and keeps `kept` of its file (see `importedFieldsOf`). A proposal keeps its name, and resolves to `undefined` when
    * another recipe has it.
    */
-  async function propose(recipe: RecipeFields, source: 'model' | 'imported', signed?: RecipeSignature) {
-    return insert({ ...recipe, id: `${source}:${nanoid()}`, source, approved: false, enabled: false, ...(signed ? { signed } : {}) }, { freeNames: source === 'imported' })
+  async function propose(recipe: RecipeFields, source: 'model' | 'imported', kept?: Pick<Recipe, 'signed' | 'file'>) {
+    return insert({ ...recipe, id: `${source}:${nanoid()}`, source, approved: false, enabled: false, ...kept }, { freeNames: source === 'imported' })
   }
 
-  /** Stores the signature that Cloud gave a recipe. Its content, its switch, and its approval stay. */
-  async function setSignature(id: string, signed: RecipeSignature) {
-    await change(id, { signed })
+  /** Stores the signature that Cloud gave a recipe in place of `over`. See `recipesRepo.sign`. */
+  async function setSignature(id: string, token: RecipeToken, over: RecipeToken | undefined) {
+    const took = await recipesRepo.sign(id, token, over, Date.now())
+    await publish([id])
+    return took
   }
 
   /** Stores the answers of Cloud about signatures. Every window reads its recipes again with the new blocks. */
@@ -359,6 +361,7 @@ export const useRecipesStore = defineStore('recipes', () => {
   return {
     recipes,
     trust,
+    keyRing,
     revocations,
     blocked,
     usable,

@@ -1,5 +1,4 @@
 import { join, resolve } from 'node:path'
-import { env } from 'node:process'
 
 import notifications from '@gd-kirie/notifications'
 import tray from '@gd-kirie/tray/plugin'
@@ -158,7 +157,7 @@ export default defineKirieConfig({
 
         settingsSearch.plugin,
 
-        recipeSigningKeys({ cloudUrl: env.VITE_CLOUD_URL }),
+        recipeSigningKeys(),
 
         VueMacros({
           plugins: {

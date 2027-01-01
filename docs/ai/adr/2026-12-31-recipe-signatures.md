@@ -92,10 +92,11 @@ A client gets the public keys with its build. The build reads them from the Clou
 
 The list is complete, and the client compares it on the device. So a request does not tell Cloud which recipes an owner has.
 
-- A client never replaces its list with one of a lower `sequence`.
+- A client never replaces its list with one of a lower `sequence`. Cloud never takes a key off its list, so a client joins the keys of each answer with the keys that it has.
+- A token that a trusted key refutes is forged. The recipe id and the author id in it count for nothing. The ids in a token of an unknown or leaked key still count.
 - `issuedAt` tells how old the list is when the network fails.
 - After the revocation of a key, a client drops a list that only this key signed.
-- A client stops an installed recipe that the list covers, and shows the case and the reason.
+- A client stops an installed recipe that the list covers, and shows the case and the reason. No code of the recipe runs, a preview in the settings included.
 
 | Scope | Target | Covers |
 | --- | --- | --- |
@@ -105,10 +106,12 @@ The list is complete, and the client compares it on the device. So a request doe
 
 ### 7. What a device keeps
 
-- A recipe keeps its token and the content hash that the device stored for the signed version. While the recipe has this hash, nobody changed it on the device. A name that the device gave the recipe, because another recipe has its name, is no change.
-- A recipe also keeps the `recipe` member of its file when the device cannot write the member again, for example with a key that the client does not know.
-- An unchanged recipe leaves the device with the signed name and the token. A changed one leaves without a token.
+- A recipe keeps its token. It is unchanged while its content hash and its name are the ones in the token. No other record on the device, in a backup, or in the account sync says so.
+- If another recipe has the name of a recipe, the device gives it a new name and keeps the old one. The file, the signature, and the list of revocations use the old name until the owner writes another one.
+- A recipe keeps the `recipe` member of its file when the device cannot write the member again, for example with a key that the client does not know. This also applies to a file without a token, so a later revocation still finds its content.
+- The export, a signature, and the comparison with the list of revocations read the same content. An unchanged recipe leaves the device with its token. A changed one leaves without a token.
 - A recipe that someone changed after the signature keeps the token after the import. So a signature of the new owner can name the original as the source. A forged token goes.
+- A signature replaces only the token that the client sent to Cloud. If another device stored a newer token meanwhile, the newer one stays.
 - The keys and the list of revocations stay on the device after a sign-out. The backup of the recipes and the account sync carry the token of each recipe.
 
 ## What a signature cannot stop

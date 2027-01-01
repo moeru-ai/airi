@@ -1,6 +1,7 @@
 import type { Recipe, RecipeToken } from '@proj-airi/core-agent'
 
 import type { RecipeFields } from '../stores/recipes'
+import type { KeptRecipe } from './recipe-signature'
 
 import { RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { RecipeTokenSchema } from '@proj-airi/server-sdk-shared'
@@ -8,8 +9,7 @@ import { RecipeTokenSchema } from '@proj-airi/server-sdk-shared'
 import * as v from 'valibot'
 
 import { recipeCardsSchema, recipeDecisionActionSchema, recipeDecisionQuestionSchema } from '../composables/data-maintenance-schemas'
-import { sharedContentOf } from './recipe-content'
-import { isAsSigned, releaseOf } from './recipe-signature'
+import { isAsSigned, publishedOf, recipeHashOf } from './recipe-signature'
 
 /**
  * A recipe as a file, to share it or move it to another device. The file holds what the recipe does, its code, its
@@ -55,15 +55,12 @@ export interface RecipeFile {
  * await recipeFileOf({ name: 'Morning', description: 'At the first chat of a day', instructions: 'Say good morning.', keywords: [] })
  * // => '{\n  "format": "airi-recipe",\n  "version": 1,\n  "recipe": { "name": "Morning", ... }\n}'
  */
-export async function recipeFileOf(recipe: RecipeFields & Pick<Recipe, 'signed'>): Promise<string> {
+export async function recipeFileOf(recipe: KeptRecipe): Promise<string> {
   // The grants of the owner and what the cards stored stay on this device. The device that imports the file asks again.
   // The stored data is about the owner, for example a history of results, so a shared file never carries it.
-  const content = sharedContentOf(recipe)
-  const signed = await isAsSigned(recipe) ? recipe.signed : undefined
-  const release = signed && releaseOf(signed.token)
-  // This device can give an imported recipe another name. The file takes the name that the author signed.
-  const member = signed?.file ?? (release && release !== 'newer' ? { ...content, name: release.name } : undefined)
-  return JSON.stringify({ format: 'airi-recipe', version: 1, ...(member ? { recipe: member, signature: signed?.token } : { recipe: content }) }, null, 2)
+  const { member } = await publishedOf(recipe)
+  const signature = await isAsSigned(recipe) ? recipe.signed : undefined
+  return JSON.stringify({ format: 'airi-recipe', version: 1, recipe: member, ...(signature ? { signature } : {}) }, null, 2)
 }
 
 /**
@@ -102,4 +99,17 @@ export function readRecipeFile(text: string, knownRecipeIds: ReadonlySet<string>
     return { ...file, recipe }
   const actions = Object.fromEntries(Object.entries(decision.actions).filter(([, action]) => action.kind !== 'recipe' || knownRecipeIds.has(action.recipeId)))
   return { ...file, recipe: { ...recipe, decision: { ...decision, actions } } }
+}
+
+/**
+ * A recipe of a backup, with the content hash of its file member as this device reads that member. A backup is a file
+ * from outside, so the hash that it has proves nothing. A member that this device cannot read goes.
+ */
+export async function recipeWithReadMember(recipe: Recipe, knownRecipeIds: ReadonlySet<string>): Promise<Recipe> {
+  const { file, ...rest } = recipe
+  if (!file)
+    return recipe
+  const read = readRecipeFile(JSON.stringify({ format: 'airi-recipe', version: 1, recipe: file.member }), knownRecipeIds)
+  const stored = read && await recipeHashOf(read.recipe)
+  return stored === undefined ? rest : { ...rest, file: { member: file.member, stored } }
 }

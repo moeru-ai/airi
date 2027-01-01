@@ -93,7 +93,7 @@ AIRI Cloud signs a recipe for its author. The author, the version, and the licen
 
 - `libs/recipe-signature` holds the content hash, the verification, and the trusted keys. It sends no request.
 - `useRecipeSignaturesStore` (`stores/recipe-signatures.ts`) sends the requests to Cloud: a signature, a new signature after a key leaked, the keys, the list of harmful recipes, and the nicknames of authors.
-- `useRecipesStore().blocked` has the recipes that the stored list covers. `usable` leaves them out, so they do not run. The list also holds offline and after a sign-out.
+- `useRecipesStore().blocked` has the recipes that the stored list covers. `usable` leaves them out, so they do not run. `loadRecipeCards()` loads no code of them, so their previews do not run either. The list also holds offline and after a sign-out.
 - `useRecipeSignatures()` (`composables/use-recipe-signatures.ts`) gives a page the result for each recipe that it shows.
 - `recipeFileOf()` writes the signature into the file only while the recipe has the content that its author signed.
 
@@ -101,7 +101,7 @@ The Cloud flag `recipe-signatures` shows the signatures.
 
 ### Public keys
 
-The Vite plugin `recipeSigningKeys()` (`vite/recipe-signing-keys.ts`) puts the public keys into the client. It asks the Cloud of `VITE_CLOUD_URL` at the start of each build, so a build needs access to that origin. Each app that shows the settings pages needs the plugin. A client without keys verifies nothing, so it shows no signatures.
+The Vite plugin `recipeSigningKeys()` (`vite/recipe-signing-keys.ts`) puts the public keys into the client. It asks the Cloud of `VITE_CLOUD_URL` at the start of each build, so a build needs access to that origin. The address comes from the environment of the process or from the `.env` files of the app. For a Web build with `VITE_AUTH_MODE=bff`, set it to the value of `UPSTREAM_CLOUD_URL`. Each app that shows the settings pages needs the plugin. A client without keys verifies nothing, so it shows no signatures.
 
 ## Account usage
 

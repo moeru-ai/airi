@@ -289,7 +289,7 @@ export default defineConfig({
     settingsSearch.plugin,
 
     // A test mounts no signed recipe, so it asks Cloud for no key.
-    ...(env.VITEST ? [] : [recipeSigningKeys({ cloudUrl: env.VITE_CLOUD_URL })]),
+    ...(env.VITEST ? [] : [recipeSigningKeys()]),
 
     VueMacros({
       plugins: {

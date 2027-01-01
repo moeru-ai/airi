@@ -1,4 +1,4 @@
-import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
+import type { Recipe, RecipeContent, RecipePermission, RecipeToken } from '@proj-airi/core-agent'
 
 import type { RecipeHistoryChanges, RecipeHistoryEntry } from './recipe-history.repo'
 
@@ -7,8 +7,8 @@ import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { normalizeKey, prefixStorage } from 'unstorage'
 
-import { approvedContentOf, changedKeys, declaredContentOf, recipeContentOf, recipeNameKeyOf, recipeNamesOf, recipeWithName, sharedRecipeNamesOf, uniqueRecipeName } from '../../libs/recipe-content'
-import { renamedRecipe } from '../../libs/recipe-signature'
+import { approvedContentOf, changedKeys, declaredContentOf, recipeContentOf, recipeNameKeyOf, recipeNamesOf, recipeWithName, renamedRecipe, sharedRecipeNamesOf, uniqueRecipeName } from '../../libs/recipe-content'
+import { recipeWithReadMember } from '../../libs/recipe-file'
 import { listRawItems, storage } from '../storage'
 import { recipeHistoryRepo } from './recipe-history.repo'
 
@@ -260,7 +260,7 @@ export const recipesRepo = {
       return false
     await write(async (batch) => {
       const renames = sharedNamesOf(await storedRecipes())
-      await Promise.all(renames.map(async ({ record, name }) => save(batch, { ...record, recipe: await renamedRecipe(record.recipe, name), updatedAt }, record)))
+      await Promise.all(renames.map(({ record, name }) => save(batch, { ...record, recipe: renamedRecipe(record.recipe, name), updatedAt }, record)))
     })
     return true
   },
@@ -319,7 +319,7 @@ export const recipesRepo = {
         if (taken.has(recipeNameKeyOf(name)))
           return 'name-taken'
         taken.add(recipeNameKeyOf(name))
-        named.push(await renamedRecipe(recipe, name))
+        named.push(renamedRecipe(recipe, name))
       }
       const last = stored.reduce((max, record) => 'deleted' in record ? max : Math.max(max, record.order), 0)
       await Promise.all(named.map((recipe, index) => save(batch, { id: recipe.id, recipe, order: last + 1 + index, createdAt, updatedAt: createdAt }, undefined, { source: recipe.source })))
@@ -339,6 +339,19 @@ export const recipesRepo = {
       const next: Recipe = { ...stored.recipe, ...fields }
       next.enabledId = turnOf(stored.recipe, next.enabled)
       await save(batch, { ...stored, recipe: next, updatedAt }, stored, { source: stored.recipe.source })
+      return true
+    })
+  },
+  /**
+   * Stores the signature `token` of a recipe whose signature is still `over`. While Cloud answers, another device or
+   * window can store a newer signature, and that one stays. Resolves to whether the recipe took the signature.
+   */
+  async sign(id: string, token: RecipeToken, over: RecipeToken | undefined, updatedAt: number) {
+    return write(async (batch) => {
+      const stored = await records.getItemRaw<StoredRecipe>(id)
+      if (!stored || 'deleted' in stored || stored.recipe.signed?.payload !== over?.payload)
+        return false
+      await save(batch, { ...stored, recipe: { ...stored.recipe, signed: token }, updatedAt }, stored)
       return true
     })
   },
@@ -512,7 +525,9 @@ export const recipesRepo = {
     await write(async (batch) => {
       const live = new Map((await storedRecipes()).flatMap(record => 'deleted' in record ? [] : [[record.id, record] as const]))
       let order = Math.max(0, ...[...live.values()].map(record => record.order))
-      for (const recipe of backup.filter(item => !item.replaces)) {
+      const known = new Set([...live.keys(), ...backup.map(item => item.id)])
+      for (const saved of backup.filter(item => !item.replaces)) {
+        const recipe = await recipeWithReadMember(saved, known)
         const before = live.get(recipe.id)
         // The backup is older than the first approval of this recipe, so it holds only the proposal of then.
         if (before?.recipe.approved && !recipe.approved)

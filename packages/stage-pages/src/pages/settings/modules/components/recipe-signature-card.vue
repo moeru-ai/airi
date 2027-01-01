@@ -9,6 +9,7 @@ import { useRecipeSignaturesStore } from '@proj-airi/stage-ui/stores/recipe-sign
 import { Alert, Avatar, Button, CopyableLabel, Input, SelectTab, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import { getYear, intlFormat } from 'date-fns'
+import { millisecondsInSecond } from 'date-fns/constants'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
@@ -79,12 +80,23 @@ const sources = computed<NonNullable<Release['sources']>>(() => {
 
 const license = ref('')
 const holder = ref('')
+/** The copyright name that the form starts with. While the field still has it, the owner typed no other one. */
+let suggestedHolder = ''
+function suggestHolder() {
+  suggestedHolder = (own.value ? release.value?.copyright?.holder : undefined) ?? auth.user?.name ?? ''
+  holder.value = suggestedHolder
+}
 function resetTerms() {
   // An adapted recipe starts with the license of its source.
   license.value = licenseOf(release.value?.license ?? '')?.value ?? ''
-  holder.value = (own.value ? release.value?.copyright?.holder : undefined) ?? auth.user?.name ?? ''
+  suggestHolder()
 }
 resetTerms()
+// Cloud says later than the first frame whose recipe it is.
+watch(own, () => {
+  if (holder.value === suggestedHolder)
+    suggestHolder()
+})
 const holds = computed(() => license.value !== NO_NOTICE)
 const year = computed(() => (own.value ? release.value?.copyright?.year : undefined) ?? getYear(Date.now()))
 const sameTerms = computed(() => props.view.standing === 'valid' && license.value === release.value?.license && (holds.value ? holder.value.trim() : undefined) === release.value?.copyright?.holder)
@@ -225,12 +237,18 @@ const licenseName = useTemplateRef<HTMLElement>('licenseName')
 
 const sweep = useSweep(() => card.value, () => back)
 
-// The new description replaces the old one in its place. Its edge goes the way of the thumb of `SelectTab`, in the time of
-// that thumb.
+// The new description replaces the old one in its place. Its edge goes the way of the thumb of `SelectTab`, and takes the
+// timing that the thumb has in its styles. The first pick shows the thumb at once, and the edge then has its own timing.
 const descriptionBox = useTemplateRef<HTMLElement>('descriptionBox')
 let thumbGoesBack = false
 watch(described, (now, before) => thumbGoesBack = now < before, { flush: 'sync' })
-const descriptionSweep = useSweep(() => descriptionBox.value, () => thumbGoesBack, { duration: 200, easing: 'ease' })
+function thumbMotion() {
+  const group = licenseRow.value?.querySelector('[role=radiogroup]')
+  const { transitionDuration, transitionTimingFunction } = group ? getComputedStyle(group, '::before') : { transitionDuration: '', transitionTimingFunction: '' }
+  const duration = Number.parseFloat(transitionDuration) * millisecondsInSecond
+  return duration ? { duration, easing: transitionTimingFunction } : EDGE_MOTION
+}
+const descriptionSweep = useSweep(() => descriptionBox.value, () => thumbGoesBack, thumbMotion)
 
 /** The head shows another verdict or another signer. */
 const headKey = computed(() => [verdict.value.tone, verdict.value.title, verdict.value.text, verdict.value.note, signer.value?.edition, drafting.value].join('\n'))
@@ -290,6 +308,7 @@ watch(drafting, async (now) => {
 
 async function relicense() {
   back = false
+  resetTerms()
   relicensing.value = true
   await nextTick()
   licenseRow.value?.querySelector<HTMLElement>('[role=radio][data-state=checked]')?.focus({ preventScroll: true })

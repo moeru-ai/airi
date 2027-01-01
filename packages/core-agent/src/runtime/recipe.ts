@@ -100,21 +100,6 @@ export interface RecipeToken {
   signatures: Array<{ protected: string, signature: string }>
 }
 
-/** The signature of the last signed version of a recipe, with what this device needs to pass that version on. */
-export interface RecipeSignature {
-  token: RecipeToken
-  /**
-   * The content hash of the signed version as this device stored it, with the name that the recipe took here. While the
-   * recipe has this hash, nobody changed it since the signature.
-   */
-  stored: string
-  /**
-   * The `recipe` member of the file as it came. A recipe has it only when this device cannot write the member again, for
-   * example when it holds a key that this version of the app does not know.
-   */
-  file?: object
-}
-
 /** One recipe. The user, a model proposal, or a recipe file supplies it. */
 export interface Recipe {
   id: string
@@ -176,8 +161,19 @@ export interface Recipe {
    * change changed since then, so an edit of the owner meanwhile stays.
    */
   base?: RecipeContent
-  /** Absent for a recipe that nobody signed. The recipe can differ from the signed version (see `RecipeSignature`). */
-  signed?: RecipeSignature
+  /** The token of the last signed version. Absent for a recipe that nobody signed. The recipe can differ from that version. */
+  signed?: RecipeToken
+  /**
+   * The name that this device gave the recipe because another recipe had its name. While the recipe is called `to`, it is
+   * called `from` outside this device: in its file, in its signature, and for the list of harmful recipes.
+   */
+  renamed?: { from: string, to: string }
+  /**
+   * The `recipe` member of the file that brought the recipe. A recipe has it only when this version cannot write the member
+   * again, for example with a key that it does not know, or cannot read the signature. While the recipe has the content
+   * hash `stored`, nobody changed it since the import, and `member` is what it is outside this device.
+   */
+  file?: { member: { name: string }, stored: string }
 }
 
 /** A lane of the desktop Host: terminal commands, or Computer Use. `HOST_LANES` in `@proj-airi/stage-shared/terminal-approval` holds the same names. */

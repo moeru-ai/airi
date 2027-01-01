@@ -1,6 +1,6 @@
-import type { RecipeContent } from '@proj-airi/core-agent'
+import type { Recipe, RecipeContent } from '@proj-airi/core-agent'
 
-import { sharedContentOf } from '../recipe-content'
+import { publishedNameOf, sharedContentOf } from '../recipe-content'
 
 /** The members of a recipe file that its signature covers. */
 export interface SignedFileMembers {
@@ -9,6 +9,9 @@ export interface SignedFileMembers {
   /** The member as the file has it, also with the keys that this version does not know. */
   recipe: object
 }
+
+/** What a recipe does, with what this device keeps to tell what the recipe is outside it. */
+export type KeptRecipe = RecipeContent & Pick<Recipe, 'signed' | 'renamed' | 'file'>
 
 /** The canonical JSON of RFC 8785. Throws for a value that JSON cannot hold, because it has no one form. */
 function canonicalJson(value: unknown): string {
@@ -54,7 +57,30 @@ export async function recipeContentHash({ format, version, recipe }: SignedFileM
   return `1:sha512:${Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')}`
 }
 
-/** The content hash of a recipe as this device writes it into a file, with the name `name`. */
-export function recipeHashOf(recipe: RecipeContent, name = recipe.name): Promise<string | undefined> {
-  return recipeContentHash({ format: 'airi-recipe', version: 1, recipe: { ...sharedContentOf(recipe), name } })
+function hashOfMember(recipe: object) {
+  return recipeContentHash({ format: 'airi-recipe', version: 1, recipe })
+}
+
+/** The `recipe` member that this device writes for a recipe. */
+function writtenMemberOf(recipe: KeptRecipe): { name: string } {
+  return { ...sharedContentOf(recipe), name: publishedNameOf(recipe) }
+}
+
+/** The content hash of a recipe as this device writes it into a file. */
+export function recipeHashOf(recipe: KeptRecipe): Promise<string | undefined> {
+  return hashOfMember(writtenMemberOf(recipe))
+}
+
+/**
+ * What a recipe is outside this device: the `recipe` member of its file, and the content hash of that member. The
+ * export, a signature, and the list of harmful recipes all read it here, so they mean the same content.
+ *
+ * An unchanged recipe keeps the member of the file that brought it, also with the keys that this version does not know.
+ */
+export async function publishedOf(recipe: KeptRecipe): Promise<{ member: { name: string }, hash: string | undefined }> {
+  const member = writtenMemberOf(recipe)
+  const hash = await hashOfMember(member)
+  if (!recipe.file || recipe.file.stored !== hash)
+    return { member, hash }
+  return { member: recipe.file.member, hash: await hashOfMember(recipe.file.member) }
 }

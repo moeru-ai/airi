@@ -147,6 +147,16 @@ export function uniqueRecipeName(name: string, taken: ReadonlySet<string>): stri
   return candidate
 }
 
+/** The name of a recipe outside this device. A name that only this device gave the recipe stays here. */
+export function publishedNameOf({ name, renamed }: Pick<Recipe, 'name' | 'renamed'>): string {
+  return renamed?.to === name ? renamed.from : name
+}
+
+/** A recipe under a name that this device gives it, because another recipe has its name. */
+export function renamedRecipe(recipe: Recipe, name: string): Recipe {
+  return name === recipe.name ? recipe : { ...recipe, name, renamed: { from: publishedNameOf(recipe), to: name } }
+}
+
 /**
  * The new name of each recipe of `recipes` whose name an earlier recipe of the list has, by recipe id. The first recipe
  * of a name keeps it. Every name of the list stays taken, so a recipe named `Water 2` keeps its name, and a later

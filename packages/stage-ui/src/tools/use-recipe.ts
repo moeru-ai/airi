@@ -24,6 +24,9 @@ export type UseRecipeResult
     | { status: 'started', name: string, task: string }
     | { status: 'pending' | 'disabled' | 'unknown' | 'refused', name: string, usable: string[], reason?: string }
 
+/** The block of AIRI Cloud that covers a recipe, if one does. */
+export type RecipeBlockOf = (recipe: Recipe) => { reason: string, caseId: string } | undefined
+
 /** How the host starts a background recipe. Only the host makes the run exist. */
 export type StartRecipe = (recipe: Recipe, task: string) => Promise<{ status: 'started' | 'running' } | { status: 'refused', reason: string }>
 
@@ -86,7 +89,7 @@ export function describeRecipesForRun(startable: readonly Recipe[], recipes: rea
  * Finds the recipe that a call names among the ones that the turn can start, or the reason that it cannot start. A
  * proposal or a recipe that is off gives its own reason, so the model can tell the owner.
  */
-export function resolveRecipeUse(startable: readonly Recipe[], recipes: readonly Recipe[], key: string): Recipe | Exclude<UseRecipeResult, { status: 'started' | 'loaded' }> {
+export function resolveRecipeUse(startable: readonly Recipe[], recipes: readonly Recipe[], key: string, blockOf?: RecipeBlockOf): Recipe | Exclude<UseRecipeResult, { status: 'started' | 'loaded' }> {
   const usable = startable.map(entry => entry.name)
   // An id names its recipe among all recipes, so the id of a recipe that is off never reaches another one by its name.
   // A name counts only when no recipe has that id.
@@ -94,6 +97,10 @@ export function resolveRecipeUse(startable: readonly Recipe[], recipes: readonly
   const ready = known && startable.find(entry => entry.id === known.id)
   if (ready)
     return ready
+  // A blocked recipe keeps its switch and its approval, so the block comes before them as the reason.
+  const block = known && blockOf?.(known)
+  if (block)
+    return { status: 'refused', name: known.name, usable, reason: `AIRI Cloud blocked this recipe, so it cannot run. Reason: ${block.reason} Case: ${block.caseId}.` }
   if (known && !known.approved)
     return { status: 'pending', name: known.name, usable }
   if (known && !known.enabled)
@@ -110,6 +117,8 @@ interface CreateUseRecipeToolOptions {
   startable: () => readonly Recipe[]
   /** Reads all recipes at call time, so a proposal or a recipe that is off gets its reason. */
   recipes: () => readonly Recipe[]
+  /** Reads the blocks at call time, so a blocked recipe gets its reason. */
+  blockOf?: RecipeBlockOf
   /**
    * Starts a background recipe in its own session. It gives `running` when the code word or an answer of this message
    * started the recipe already, so the task never runs twice for one message.
@@ -132,14 +141,14 @@ export async function createUseRecipeTool(options: CreateUseRecipeToolOptions): 
     tool({
       name: USE_RECIPE_TOOL_NAME,
       // The recipe list is the tool's description, so only a run that holds the tool reads it.
-      description: describeRecipesForRun(options.startable(), options.recipes()),
+      description: describeRecipesForRun(options.startable(), options.recipes().filter(recipe => !options.blockOf?.(recipe))),
       inputSchema: parameters,
       strict: true,
       execute: async (rawInput, executeOptions) => {
         const parsed = safeParse(useRecipeParameters, rawInput)
         if (!parsed.success)
           return JSON.stringify({ status: 'unknown', name: '', usable: options.startable().map(entry => entry.name) } satisfies UseRecipeResult)
-        const resolved = resolveRecipeUse(options.startable(), options.recipes(), parsed.output.recipe)
+        const resolved = resolveRecipeUse(options.startable(), options.recipes(), parsed.output.recipe, options.blockOf)
         if ('status' in resolved)
           return JSON.stringify(resolved)
         if (resolved.decision) {

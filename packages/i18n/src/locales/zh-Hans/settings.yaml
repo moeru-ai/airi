@@ -1559,6 +1559,8 @@ pages:
           edit_nickname: 修改昵称
           unsaved: 先保存或放弃修改，再签名。
           failed: 签名失败，请重试。
+          load_failed: 签名读取失败，请重试。
+          retry: 重试
           taken_down: 版权争议，无法签名
           recipe_id: 配方编号
           author_id: 作者编号

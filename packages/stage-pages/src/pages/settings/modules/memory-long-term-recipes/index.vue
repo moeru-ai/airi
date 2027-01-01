@@ -312,7 +312,7 @@ async function remove(recipe: Recipe, event: MouseEvent) {
 const recipeFiles = useFileDialog({ accept: '.json,application/json', multiple: false, reset: true })
 const importing = ref(false)
 /** A file that waits for a decision of the owner, or that a block refuses. */
-const heldFile = shallowRef<{ file: RecipeFile, name: string, signed?: Recipe['signed'] } & ({ state: 'changed' | 'invalid' } | { state: 'blocked', block: RecipeCase })>()
+const heldFile = shallowRef<{ file: RecipeFile, name: string, kept: Pick<Recipe, 'signed' | 'file'> } & ({ state: 'changed' | 'invalid' } | { state: 'blocked', block: RecipeCase })>()
 
 recipeFiles.onChange(async (files) => {
   const file = files?.[0]
@@ -325,20 +325,20 @@ recipeFiles.onChange(async (files) => {
     return
   }
   importing.value = true
-  const { standing, signed, revocation } = await signatures.inspect(read).finally(() => importing.value = false)
-  const held = { file: read, name: read.recipe.name, signed }
+  const { standing, kept, revocation } = await signatures.inspect(read).finally(() => importing.value = false)
+  const held = { file: read, name: read.recipe.name, kept }
   if (revocation)
     heldFile.value = { ...held, state: 'blocked', block: revocation }
   else if (signatures.available && (standing === 'changed' || standing === 'invalid'))
     heldFile.value = { ...held, state: standing }
   else
-    await importFile(read, signed)
+    await importFile(read, kept)
 })
 
-async function importFile(file: RecipeFile, signed: Recipe['signed']) {
+async function importFile(file: RecipeFile, kept: Pick<Recipe, 'signed' | 'file'>) {
   heldFile.value = undefined
   // No two recipes share a name, so a file whose recipe has the name of another one comes in as `name 2`.
-  const proposal = await recipesStore.propose(file.recipe, 'imported', signed)
+  const proposal = await recipesStore.propose(file.recipe, 'imported', kept)
   if (proposal)
     toast.success(t('settings.pages.modules.memory-long-term.recipes.import_done', { name: proposal.name }))
 }
@@ -414,7 +414,7 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
               {{ heldNotice.text }}
               <template #actions>
                 <Button size="sm" :label="heldFile.state === 'blocked' ? t('settings.pages.modules.memory-long-term.recipes.import_close') : t('settings.pages.modules.memory-long-term.recipes.cancel')" @click="heldFile = undefined" />
-                <Button v-if="heldFile.state !== 'blocked'" size="sm" variant="primary" :label="t('settings.pages.modules.memory-long-term.recipes.import_anyway')" @click="importFile(heldFile.file, heldFile.signed)" />
+                <Button v-if="heldFile.state !== 'blocked'" size="sm" variant="primary" :label="t('settings.pages.modules.memory-long-term.recipes.import_anyway')" @click="importFile(heldFile.file, heldFile.kept)" />
               </template>
             </Alert>
           </div>

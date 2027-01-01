@@ -1,13 +1,13 @@
-import type { Recipe, RecipeContent, RecipeSignature, RecipeToken } from '@proj-airi/core-agent'
+import type { Recipe, RecipeToken } from '@proj-airi/core-agent'
 import type { RecipeRelease, RecipeRevocation } from '@proj-airi/server-sdk-shared'
 
-import type { SignedFileMembers } from './content-hash'
+import type { KeptRecipe, SignedFileMembers } from './content-hash'
 import type { TokenProof, TrustedKeys } from './token'
 import type { KeyRing } from './trusted-keys'
 
 import { recipeTokenTypes } from '@proj-airi/server-sdk-shared'
 
-import { recipeContentHash, recipeHashOf } from './content-hash'
+import { publishedOf, recipeContentHash, recipeHashOf } from './content-hash'
 import { headersOf, proofOf, releaseOf } from './token'
 
 /**
@@ -66,14 +66,24 @@ async function viewOf(token: RecipeToken | undefined, judge: RecipeJudge | undef
   return { standing: confirmed ? 'valid' : 'foreign', release, confirmed }
 }
 
-/** Whether a recipe still does what its signed version did. */
-export async function isAsSigned(recipe: RecipeContent & Pick<Recipe, 'signed'>): Promise<boolean> {
-  return recipe.signed !== undefined && recipe.signed.stored === await recipeHashOf(recipe)
+/**
+ * Whether a recipe is still what its author signed. The release in the token decides, so nothing that a backup or another
+ * device says about the recipe can pass a changed one as signed.
+ */
+export async function isAsSigned(recipe: KeptRecipe): Promise<boolean> {
+  const release = recipe.signed && releaseOf(recipe.signed)
+  if (!release)
+    return false
+  const { member, hash } = await publishedOf(recipe)
+  // This version cannot read the release. The recipe passes on as it came, and a later version of the app verifies it.
+  if (release === 'newer')
+    return member === recipe.file?.member
+  return release.content === hash && release.name === member.name
 }
 
 /** What the owner can know about the signature of a stored recipe. */
-export function signatureViewOf(recipe: RecipeContent & Pick<Recipe, 'signed'>, judge: RecipeJudge | undefined) {
-  return viewOf(recipe.signed?.token, judge, () => isAsSigned(recipe))
+export function signatureViewOf(recipe: KeptRecipe, judge: RecipeJudge | undefined) {
+  return viewOf(recipe.signed, judge, () => isAsSigned(recipe))
 }
 
 /** What the owner can know about the signature of a file, before the import. */
@@ -88,61 +98,45 @@ export function needsNewSignature(token: RecipeToken, judge: RecipeJudge): boole
     && headersOf(token).some(({ header }) => judge.revoked.has(header.kid))
 }
 
-/** The signature that a recipe gets for the content that it has now. */
-export async function signatureOf(recipe: RecipeContent, token: RecipeToken): Promise<RecipeSignature | undefined> {
-  const stored = await recipeHashOf(recipe)
-  return stored === undefined ? undefined : { token, stored }
-}
-
 /**
- * The signature that a recipe keeps from its file. `member` is the `recipe` member as the file has it.
+ * What a recipe keeps from its file: the signature, and `member`, the `recipe` member as the file has it.
  *
  * - A forged signature goes.
  * - A changed recipe keeps the signature of its original, so a later signature of the owner can name the original.
- * - Otherwise the recipe keeps the signature. It also keeps `member` when this device cannot write that member again.
+ * - The recipe keeps `member` only when this device writes another one for it, or cannot read what the author signed.
  */
-export async function importedSignatureOf(recipe: RecipeContent, member: object, token: RecipeToken | undefined, view: RecipeSignatureView): Promise<RecipeSignature | undefined> {
-  if (!token || view.standing === 'invalid')
-    return undefined
-  if (view.standing === 'changed' && view.release)
-    return { token, stored: view.release.content }
-  const signed = await signatureOf(recipe, token)
-  // Without a readable token, the name in the file is the only record of the signed name.
-  const writes = view.release !== undefined && signed?.stored === view.release.content
-  return signed && !writes ? { ...signed, file: member } : signed
+export async function importedFieldsOf(recipe: KeptRecipe, member: { name: string }, token: RecipeToken | undefined, view: RecipeSignatureView): Promise<Pick<Recipe, 'signed' | 'file'>> {
+  const stored = await recipeHashOf(recipe)
+  const writes = view.standing !== 'newer' && stored === await recipeContentHash({ format: 'airi-recipe', version: 1, recipe: member })
+  return {
+    ...(token && view.standing !== 'invalid' ? { signed: token } : {}),
+    ...(stored === undefined || writes ? {} : { file: { member, stored } }),
+  }
 }
 
 /**
- * A recipe under another name that this device gives it, because another recipe has its name. The author signed the
- * recipe under the old name, so the new name is no change of the recipe.
+ * The revocation that covers the content `hash` or the token of a recipe. A content without a token has only its hash.
+ *
+ * A token that a trusted key refutes is forged, so the recipe and the author that it names say nothing. A token of a key
+ * that this client does not trust still counts. Otherwise a blocked recipe runs again after its key leaked.
  */
-export async function renamedRecipe(recipe: Recipe, name: string): Promise<Recipe> {
-  const renamed = { ...recipe, name }
-  const stored = await isAsSigned(recipe) ? await recipeHashOf(renamed) : undefined
-  return recipe.signed && stored !== undefined ? { ...renamed, signed: { ...recipe.signed, stored } } : renamed
-}
-
-/** The revocation that covers a content or the token that it has. A content without a token has only its hash. */
-async function coveringRevocationOf(revocations: readonly RecipeRevocation[], token: RecipeToken | undefined, contentHash: () => Promise<string | undefined>) {
+function coveringRevocationOf(revocations: readonly RecipeRevocation[], hash: string | undefined, token: RecipeToken | undefined, trusted: TrustedKeys) {
   const release = token && releaseOf(token)
-  const known = release === 'newer' ? undefined : release
-  const targets = {
-    release: revocations.some(({ scope }) => scope === 'release') ? await contentHash() : undefined,
-    recipe: known?.recipeId,
-    author: known?.author.id,
-  }
-  return revocations.find(({ scope, target }) => targets[scope] === target)
+  const named = !release || release === 'newer'
+    ? undefined
+    : revocations.find(({ scope, target }) => (scope === 'recipe' && target === release.recipeId) || (scope === 'author' && target === release.author.id))
+  if (named && releaseProofOf(token!, trusted) !== 'invalid')
+    return named
+  return revocations.find(({ scope, target }) => scope === 'release' && target === hash)
 }
 
-/** The revocation that covers a stored recipe. The name that this device gave it does not hide a blocked content. */
-export function revocationOf(revocations: readonly RecipeRevocation[], recipe: RecipeContent & Pick<Recipe, 'signed'>) {
-  return coveringRevocationOf(revocations, recipe.signed?.token, async () => {
-    const release = await isAsSigned(recipe) ? releaseOf(recipe.signed!.token) : undefined
-    return release && release !== 'newer' ? release.content : recipeHashOf(recipe)
-  })
+/** The revocation that covers a stored recipe. */
+export async function revocationOf(revocations: readonly RecipeRevocation[], recipe: KeptRecipe, trusted: TrustedKeys) {
+  // Most devices have no such list, and then no recipe needs its hash.
+  return revocations.length ? coveringRevocationOf(revocations, (await publishedOf(recipe)).hash, recipe.signed, trusted) : undefined
 }
 
 /** The revocation that covers a file, before the import. */
-export function fileRevocationOf(revocations: readonly RecipeRevocation[], members: SignedFileMembers, token: RecipeToken | undefined) {
-  return coveringRevocationOf(revocations, token, () => recipeContentHash(members))
+export async function fileRevocationOf(revocations: readonly RecipeRevocation[], members: SignedFileMembers, token: RecipeToken | undefined, trusted: TrustedKeys) {
+  return coveringRevocationOf(revocations, await recipeContentHash(members), token, trusted)
 }
