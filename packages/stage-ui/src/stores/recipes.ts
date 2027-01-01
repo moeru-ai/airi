@@ -5,7 +5,7 @@ import type { RecipeHistoryEntry } from '../database/repos/recipe-history.repo'
 import type { RecipeAcceptResult, RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord, RecipeRestoreResult, RecipeHistory as StoredRecipeHistory } from '../database/repos/recipes.repo'
 import type { DocumentCollection } from '../libs/account-sync/document-collection'
 import type { RunningRecipe } from '../libs/bubble-cards/recipe-scripts'
-import type { RecipeTrust, RecipeVersionMark } from '../libs/recipe-signature'
+import type { RecipeTrust, RecipeVersionMark, VerifiedTrust } from '../libs/recipe-signature'
 
 import { errorMessageFrom } from '@moeru/std'
 import { isStartableRecipe, usableRecipes } from '@proj-airi/core-agent'
@@ -61,7 +61,7 @@ export const useRecipesStore = defineStore('recipes', () => {
   /** The last answers of Cloud about signatures, as this device stored them. */
   const trust = shallowRef<RecipeTrust>()
   /** The keys that this client trusts now. */
-  const verified = computed(() => verifiedTrustOf(trust.value))
+  const verified = shallowRef(verifiedTrustOf(undefined))
   const keyRing = computed(() => verified.value.keyRing)
   /** The harmful recipes that the stored list names. The list holds offline and after a sign-out. */
   const revocations = computed(() => verified.value.revocations)
@@ -103,14 +103,14 @@ export const useRecipesStore = defineStore('recipes', () => {
    * The blocks of the stored recipes, by recipe id. The pages read them to show a block. An approval looks again at the
    * stored records (see `recipesRepo.accept`).
    */
-  async function blocksOf(live: readonly RecipeRecord[]) {
+  async function blocksOf(live: readonly RecipeRecord[], proven: VerifiedTrust) {
     const blocks = new Map<string, RecipeRevocation>()
-    if (!revocations.value.length)
+    if (!proven.revocations.length)
       return blocks
     const byId = new Map(live.map(({ id, recipe }) => [id, recipe]))
     await Promise.all(live.map(async ({ id, recipe }) => {
       const target = recipe.replaces ? byId.get(recipe.replaces) : undefined
-      const block = await blockOf(verified.value, versionsOfChange(target, recipe))
+      const block = await blockOf(proven, versionsOfChange(target, recipe))
       if (block)
         blocks.set(id, block)
     }))
@@ -124,10 +124,14 @@ export const useRecipesStore = defineStore('recipes', () => {
       // No two recipes share a name, also when the account sync or a restored backup brought one (see `renameSharedNames`).
       if (await recipesRepo.renameSharedNames(live, Date.now()))
         live = await recipesRepo.list()
-      if (!isEqual(stored, trust.value))
+      const proven = isEqual(stored, trust.value) ? verified.value : verifiedTrustOf(stored)
+      const covered = await blocksOf(live, proven)
+      // The list, its blocks, and the recipes change together, with no await between. So no recipe runs while the list
+      // already names it, and a blocked recipe of another device never runs in between.
+      if (proven !== verified.value) {
         trust.value = stored
-      const covered = await blocksOf(live)
-      // The blocks come before the recipes, so a blocked recipe of another device never runs in between.
+        verified.value = proven
+      }
       if (!isEqual(covered, blocked.value))
         blocked.value = covered
       // A new array starts the account sync again, so keep the array when nothing changed.
