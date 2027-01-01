@@ -428,11 +428,11 @@ describe('createLocalShellRunner', () => {
       const runner = createLocalShellRunner(createTestConfig({ terminalShell: 'powershell.exe' }))
 
       const result = await runner.execute({
-        command: 'Write-Output "中文编码测试 UTF-8 🚀"',
+        command: 'Write-Output "déjà vu — über café — UTF-8 🚀"',
       })
 
       expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain('中文编码测试 UTF-8 🚀')
+      expect(result.stdout).toContain('déjà vu — über café — UTF-8 🚀')
     })
 
     it('handles paths with spaces and quoted command arguments correctly', async () => {

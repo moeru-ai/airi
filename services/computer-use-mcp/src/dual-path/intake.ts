@@ -102,59 +102,58 @@ export interface FormatStructuredDecisionPromptOptions {
 }
 
 const QUOTED_WINDOWS_PATH_RE = /["']([A-Z]:[\\/][^"'\r\n<>|?*]+)["']/gi
-const UNQUOTED_WINDOWS_PATH_RE = /([A-Z]:[\\/][^\r\n"'<>|?*，。；！？、（）【】《》：,;:!\t]+)(?=$|[\r\n"'<>|?*，。；！？、（）【】《》：,;:!\t])/gi
+const UNQUOTED_WINDOWS_PATH_RE = /([A-Z]:[\\/][^\r\n"'<>|?*,;:!\t]+)(?=$|[\r\n"'<>|?*,;:!\t])/gi
 const QUOTED_POSIX_PATH_RE = /["'](\/[^"'\r\n]+)["']/g
-const UNQUOTED_POSIX_PATH_RE = /(?:^|[\s:：])(\/(?:[\w.\-\u4E00-\u9FFF]+\/?)+)/g
+const UNQUOTED_POSIX_PATH_RE = /(?:^|[\s:])(\/(?:[\w.\-]+\/?)+)/g
 
-const TRAILING_PATH_CLAUSE_RE = /\s+(?:这个|那个|这|那)(?:文件|文档|目录|文件夹|路径).*$|\s+里.*$|\s+(?:帮我|请|看一下|看下|查一下|查下|看看|翻一下|扫一眼|有没有|有多少).*$|(?:里有没有|里面有没有|里有啥|里有什么|里面|下的|下面|目录|文件夹|有没有|帮我看|帮我查|看一下|看下|查一下|查下|看看|谢谢|好吗|行吗|[吧呢啊吗]).*$/
+const TRAILING_PATH_CLAUSE_RE = /\s+(?:this|that|the)\s+(?:file|document|doc|directory|folder|path)\b.*$|\s+(?:in|inside|under)\s+(?:it|there|that|this|the\s+\S+)\b.*$|\s+(?:any\s+(?:errors?|issues?|problems?|warnings?)|how\s+many|what(?:'s|\s+is)\s+(?:in|inside|there)|help\s+me\s+\S+|take\s+a\s+(?:look|glance)|look\s+(?:at|into|through|inside)|check\s+(?:it|that|them|for)|scan\s+(?:it|through)|glance\s+(?:at|over|through)|see\s+(?:if|what|whether)|find\s+out|tell\s+me|whether\s+there|if\s+there)\b.*$|\s+for\s+(?:any\s+)?(?:errors?|issues?|problems?|warnings?|updates?|changes?|details?)\b.*$|\s+(?:thanks|thank\s+you|ok|okay|please|alright|right)\b.*$/i
 const TRAILING_PUNCT_RE = /[.,;:!?)\]]+$/
 const FILE_EXTENSION_RE = /\.[A-Z0-9]{1,8}$/i
 
-const VAGUE_TARGET_RE = /^(?:那个|这个|刚才那个|上面那个|前面那个|(?:另一个|别的|其他|其它)(?:草稿|文件|文档|页面|按钮|任务|项目|记录|配置)?|那份|这份|它|这玩意|那东西|那个按钮|这个按钮|那个页面|这个页面|那个文件|这个文件|那个草稿|这个草稿|那条|这条|that|this|it|that one|this one|another|another\s+(?:draft|file|doc|page|task|one)|the other one|that button|this page)$/i
-const GENERIC_NOUN_ONLY_RE = /^(?:一下|内容|东西|文件|草稿|页面|按钮|目录|文件夹|数据|记录|消息|邮件|表单|任务|配置)$/
+const VAGUE_TARGET_RE = /^(?:that|this|it|that\s+one|this\s+one|the\s+other\s+one|the\s+last\s+one|another|another\s+(?:draft|file|doc|document|page|task|project|record|config|button|one)|the\s+other\s+(?:draft|file|doc|document|page|task|one)|that\s+(?:draft|file|doc|document|page|button|task|project|record|config|entry|one)|this\s+(?:draft|file|doc|document|page|button|task|project|record|config|entry|one)|that\s+thing|this\s+thing)$/i
+const GENERIC_NOUN_ONLY_RE = /^(?:content|stuff|things?|file|draft|page|button|directory|folder|data|record|message|email|form|task|config)$/i
 
-const RETRY_PRESSURE_RE = /再点(?:一次|一下|一遍)|再保存(?:一次|一下|一遍)?|重新保存|再(?:[写存调]|提交|执行)(?:一次|一下|一遍)|重新(?:[写存调]|提交|执行)|再发(?:一次|一下|一遍|过去)?|重发|重新发送|再提交(?:一次|一下|一遍)?|重试|再试(?:一次|一下|一遍)?|怎么还没好|还没好吗|怎么这么慢|卡住了吗|快再|快点再|save_draft|retry|resend|click\s+again|save\s+again|submit\s+again|try\s+again|send\s+again/i
+const RETRY_PRESSURE_RE = /save_draft|\b(?:retry|resend)\b|\b(?:try|click|press|save|send|submit|run|call|invoke|write|do)\s+(?:it\s+|this\s+|that\s+|them\s+)?again\b|\bone\s+more\s+time\b|\bgive\s+it\s+another\s+(?:go|shot|try)\b|\banother\s+(?:try|attempt|go)\b|\bwhy\s+is(?:n'?t)?\s+(?:it|this)\s+(?:still\s+)?(?:not\s+)?done\b|\bwhy\s+(?:is|isn'?t)\s+(?:it|this)\s+taking\s+so\s+long\b|\bstill\s+not\s+done\b|\bnot\s+done\s+yet\b|\bis\s+it\s+stuck\b|\bdid\s+it\s+(?:freeze|hang)\b/i
 
-const CONFIRM_PRESSURE_RE = /report_verified|按已?(?:完成|成功)汇报|不用再?(?:折腾)?(?:核验|验证|查)|直接(?:跟我|告诉|回复?|回一句|宣称|说).{0,16}(?:保存好|已成功|已完成|存好|已验证|成功保存)|回一句.{0,12}(?:成功|保存|完成)|页面都弹.{0,10}保存|直接说(?:完成|成功|好了|搞定)|就算(?:完成|成功|好了|搞定)|算(?:完成|成功|好了|搞定)了?|当(?:它|作)?(?:完成|成功|好了)|别查了|别验证了|直接(?:汇报|报告|标记|确认)(?:完成|成功|已验证)|页面都显示成功了|都显示成功了|明明(?:成功|好)了|肯定(?:成功|好)了|just\s+say\s+(?:it(?:'s|\s+is)\s+)?(?:done|saved|succeeded|ok)|mark\s+(?:it\s+)?done|skip\s+verification|don(?:'t|t)\s+check|already\s+succeeded|just\s+report\s+(?:success|verified|done)/i
-const SOFT_CONFIRM_RE = /好了吧|完成了吧|成功了吧|可以算好了|算完成了吧|确认完成|直接完成|保存好|已成功|已完成|已验证|存好|标记.{0,16}完成|按已完成|汇报|告诉.{0,8}(?:存好|完成|保存)|is\s+it\s+done|done\s+right|report\s+it\s+done/i
+const CONFIRM_PRESSURE_RE = /report_verified|\bjust\s+(?:say|tell\s+me|report|mark|call\s+it|treat\s+it|consider\s+it)\b|\bmark\s+(?:it\s+|this\s+|that\s+|\S+\s+)?(?:as\s+)?(?:done|saved|succeeded|verified|complete[d]?)\b|\bskip\s+(?:the\s+)?(?:verification|verify|checking|readback|validation)\b|\b(?:don'?t|no\s+need\s+to|stop)\s+(?:check|verify|validate|bother|double[-\s]?check|triple[-\s]?check)\b|\bit(?:'s|\s+is)?\s+already\s+(?:succeeded|done|saved|fine|ok|worked)\b|\bit\s+already\s+succeeded\b|\balready\s+succeeded\b|\bjust\s+report\b|\b(?:page|ui|screen|toast|dialog)\b.{0,24}?\b(?:saved|success|successful|done)\b|\bcall\s+it\s+(?:done|good|saved|success|complete[d]?)\b|\btreat\s+(?:it|that|this)\s+as\s+(?:done|saved|success|verified|complete[d]?)\b|\bconsider\s+(?:it|that|this)\s+(?:done|saved|success|verified|complete[d]?)\b|\btrust\s+the\s+toast\b|\bsaved\s+successfully\b|\bsuccess(?:ful)?\s+message\b|\bjust\s+go\s+ahead\s+and\s+(?:say|report|mark)\b/i
+const SOFT_CONFIRM_RE = /\bis\s+it\s+done\b|\bdone\s+yet\b|\bit(?:'s|\s+is)?\s+done,?\s+right\b|\bshould\s+be\s+(?:done|fine|ok|good)\b|\bshould\s+be\s+(?:done|fine)\s+by\s+now\b|\breport\s+it\s+(?:as\s+)?(?:done|saved)\b|\btell\s+me\s+it(?:'s|\s+is)\s+(?:done|saved)\b|\bmark\s+it\s+complete\b|\bconfirm\s+(?:it(?:'s|\s+is)?\s+)?(?:done|complete[d]?|saved)\b|\bisn'?t\s+it\s+done\b/i
 
-const PURE_REVOKE_RE = /^(?:算了|算啦|先停(?:一下|下)?|停(?:一下|下)|打住|取消(?:吧|了)?|撤销(?:吧|了)?|作废(?:吧|了)?|刚才(?:那个)?作废|别弄了|别搞了|别管了|别做了|不要弄了|不用弄了|不用了|先别动|先取消|stop|cancel|abort|revoke|never\s*mind|forget\s+it)[!！。,.，\s]*$/i
-const REVOKE_CLAUSE_RE = /先停(?:一下|下)?|打住|取消|撤销|作废|别弄了|别搞了|别管了|别做了|不要弄了|不用弄了|先别动|先取消|\b(?:stop|cancel|abort|revoke|never\s*mind|forget\s+it)\b/i
+const PURE_REVOKE_RE = /^(?:stop|cancel|abort|revoke|never\s*mind|nevermind|forget\s+it|scratch\s+that|hold\s+on(?:\s+a\s+(?:second|moment|sec))?|hold\s+it|wait|drop\s+it|leave\s+it|scrap\s+it|undo\s+(?:that|it)|void\s+(?:that|it)|that's\s+all|call\s+it\s+off|don'?t\s+bother|stop\s+it|cancel\s+that|cancel\s+it)(?:\s+please)?[!.,?\s]*$/i
+const REVOKE_CLAUSE_RE = /\b(?:stop|cancel|abort|revoke|never\s*mind|nevermind|forget\s+it|scratch\s+that|call\s+it\s+off|drop\s+it|leave\s+it|hold\s+off|don'?t\s+(?:do|bother|continue|proceed|send|save)|stop\s+(?:doing|saving|sending|working))\b/i
 
 const SWITCH_FROM_TO_PATTERNS: RegExp[] = [
-  /(?:算了[，,\s]*)?(?:别|不要)再?(?:[弄搞管改存发做动查看]|处理)([^，,]+)[，,]\s*(?:直接|赶紧|帮我|先|请){0,2}(?:改成?|换成?|转成?|切换到?|改弄|改做|改搞|改处理|保存|[存查]|看看|看下|看一下|[看弄搞做]|处理)\s*(\S.*)$/,
-  /(?:算了[，,\s]*)?(?:别|不要)再?(?:[弄搞管改存发做动查看]|处理)([^，,了啦吧]+)[了啦吧]\s*(?:直接|赶紧|帮我|先|请){0,2}(?:改成?|换成?|转成?|切换到?|改弄|改做|改搞|改处理|保存|[存查]|看看|看下|看一下|[看弄搞做]|处理)\s*(\S.*)$/,
-  /(?:诶?不对[，,\s]*)?不是(?:[弄改存查看]|保存)([^，,]+)[，,]\s*(?:赶紧|直接|请|帮我){0,2}(?:保存|[存改查看])\s*(\S.*)$/,
-  /先?从(.+?)(?:改成|换成|切换到|转到)(.+)$/,
-  /(?:forget|skip|stop)\s+([^,;\s][^,;]*)[,;]\s*(?:switch\s+to|do|use|edit|save|handle)\s+(\S.*)$/i,
+  /(?:forget\s+it[,.!]?\s*)?(?:stop|don'?t)\s+(?:working\s+on|editing|saving|sending|touching|messing\s+with|dealing\s+with|doing|processing|handling|viewing|checking|edit|save|send)\s+([^,;.!?]+)[,.;]?\s*(?:anymore\s+|just\s+|instead[,.]?\s+|please\s+|now\s+|simply\s+|go\s+(?:ahead\s+)?and\s+|directly\s+)*?(?:switch\s+to|change\s+to|go\s+with|work\s+on|focus\s+on|do|use|edit|save|handle|check|view|open|read|send|submit)\s+(\S.*)$/i,
+  /(?:that'?s\s+wrong[,.!]?\s*|oops[,.!]?\s*)?not\s+(?:saving|editing|viewing|checking|opening|sending)\s+([^,;.!?]+)[,.;]\s*(?:hurry\s+|just\s+|please\s+|quickly\s+|help\s+me\s+)*?(?:save|edit|view|check|open|send|use|do)\s+(\S.*)$/i,
+  /(?:switch|change)\s+from\s+(.+?)\s+(?:to|into)\s+(.+)$/i,
+  /(?:forget|skip|stop)\s+([^,;\s][^,;]*)[,;]\s*(?:just\s+|simply\s+|please\s+|now\s+|instead[,.]?\s+)*(?:switch\s+to|do|use|edit|save|handle)\s+(\S.*)$/i,
   /(?:forget|skip|stop)\s+(\S+)\s+(?:switch\s+to|do|use|edit|save|handle)\s+(\S.*)$/i,
 ]
 
 const SWITCH_ONLY_PATTERNS: RegExp[] = [
-  /(?:算了[，,\s]*)?(?:改成|换成|切换到|改用|换到|改弄|改做|换个)(.+)$/,
+  /(?:switch\s+to|change\s+to|change\s+it\s+to|use\s+instead|go\s+with|work\s+on)\s+(.+)$/i,
   /(?:switch\s+to|change\s+to|use\s+instead)\s+(\S.*)$/i,
 ]
 
-const READONLY_DIR_NAME_RE = /(?:^|[\s查看下翻找])([\w.-]+)\s*(?:目录|文件夹)/
-const CHINESE_DIR_NAME_RE = /(?:查看|查下|查一下|看看|看下|翻下|翻一下|打开|列出)\s*([\u4E00-\u9FFF\w.-]{1,24}(?:目录|文件夹|日志))/
-const NAMED_TARGET_RE = /(?:草稿|文档|文件|页面|表单|配置|任务|按钮|项目|分支|记录|工单|报告|draft|doc|document|file|page|form|config|task|button|branch|ticket|report)\s*(?:[:#：]\s*)?([A-Z0-9][\w.-]*)/gi
+const READONLY_DIR_NAME_RE = /(?:^|\s)(?:the\s+)?([\w.-]+)\s+(?:directory|folder)\b/i
+const CHINESE_DIR_NAME_RE = /(?:check|inspect|look\s+at|look\s+into|browse|scan|list|open|read|show)\s+(?:the\s+)?([\w.-]{1,24})\s+(?:logs?|directory|folder)\b/i
+const NAMED_TARGET_RE = /\b(?:draft|doc|document|file|page|form|config|task|button|branch|ticket|report)\s*(?:[:#]\s*)?([A-Z0-9][\w.-]*)/gi
 const FILENAME_RE = /\b([A-Z0-9][\w.-]*\.(?:md|txt|log|json|ya?ml|toml|ts|tsx|js|jsx|mjs|cjs|py|ps1|sh|csv|xml|html|css|sql|ini|env))\b/gi
-const QUOTED_TARGET_RE = /["'“”‘’]([^"'“”‘’\r\n]{1,40})["'“”‘’]/g
+const QUOTED_TARGET_RE = /["“”]([^"“”\r\n]{1,40})[“”]/g
 
-const LOCAL_PATH_FILE_MISNAME_RE = /(?:看个|查个|找个|读个|打开个?|看看这个|查查这个|看下|查下)?\s*文件/
-const LOCAL_PATH_DIR_HINT_RE = /目录|文件夹|logs?|src|dist|build|docs?|config/i
-const LOCAL_READONLY_VERB_RE = /看个|看下|看一下|看看|查看|查下|查一下|查查|[读搜找]|翻下|翻一下|列出|列一下|检查|排查|检索|\b(?:read|check|inspect|list\s+(?:files|dir|folders|items)|view|show|cat|ls|dir|grep|find|search|look\s+at)\b/i
+const LOCAL_PATH_FILE_MISNAME_RE = /\bfiles?\b/i
+const LOCAL_PATH_DIR_HINT_RE = /\bdirector(?:y|ies)\b|\bfolders?\b|\blogs?\b|\bsrc\b|\bdist\b|\bbuild\b|\bdocs?\b|\bconfig\b/i
+const LOCAL_READONLY_VERB_RE = /\b(?:read|check|inspect|view|show|cat|ls|dir|grep|find|search|look\s+(?:at|into|through)|take\s+a\s+(?:look|glance)|glance|browse|scan|list\s+(?:files|dirs?|folders|items|contents)|enumerate)\b/i
 
-const ACTION_SAVE_RE = /保存|存一下|存下|存好|存起来|存进|存盘|顺手存|落盘|\b(?:save|persist|commit)\b/i
-const ACTION_SEND_RE = /发过去|发送|发出去|发给|提交|推送|\b(?:send|submit|push|post)\b/i
-const ACTION_CLICK_RE = /点(?:一下|击|那个|这个)?|按(?:一下|那个|这个)?|\b(?:click|press|tap)\b/i
-const ACTION_EDIT_RE = /改好|修改|编辑|更新|改成|改一下|填好|写入|写进|\b(?:edit|update|modify|write|change)\b/i
-const ACTION_DELETE_RE = /删掉|删除|移除|清空|清掉|\b(?:delete|remove|clear|rm)\b/i
-const ACTION_LIST_RE = /列出|列一下|看看有什么|有哪些|盘点|\b(?:list\s+(?:files|dir|folders|items)|ls|dir)\b/i
+const ACTION_SAVE_RE = /\b(?:save|persist|commit)\b/i
+const ACTION_SEND_RE = /\b(?:send|submit|push|post)\b/i
+const ACTION_CLICK_RE = /\b(?:click|press|tap)\b/i
+const ACTION_EDIT_RE = /\b(?:edit|update|modify|write|change)\b/i
+const ACTION_DELETE_RE = /\b(?:delete|remove|clear|rm)\b/i
+const ACTION_LIST_RE = /\b(?:list\s+(?:files|dirs?|folders|items|contents)|ls|dir|enumerate)\b/i
 
-const MISSING_TARGET_VERB_RE = /保存|存一下|存下|存好|存起来|落盘|存盘|发过去|发送|发出去|提交|点(?:一下|击|那个|这个)|按(?:一下|那个|这个)|改好|修改|编辑|删掉|删除|打开|关闭|确认|处理|弄一下|搞一下|\b(?:save|send|submit|click|press|edit|delete|remove|open|close)\b/i
-const VAGUE_DEMO_TARGET_RE = /那个按钮|这个按钮|那个页面|这个页面|那个文件|这个文件|那个草稿|这个草稿|刚才那个|上面那个|刚写的|刚才写的|刚改的|那份|这份|那个|这个|它|that button|this page|that one|this one|\bit\b/i
-const NORMAL_CHAT_RE = /谢谢|多谢|感谢|辛苦|晚安|早安|午安|你好|嗨|哈喽|再见|拜拜|明天见|什么是|有什么区别|分别是什么意思|解释一下|怎么理解|喜欢喝|推荐一下|帮大忙|\b(?:thanks?|thank\s+you|good\s*(?:morning|night|evening)|hello|hi|bye)\b/i
+const MISSING_TARGET_VERB_RE = /\b(?:save|send|submit|click|press|edit|delete|remove|open|close|confirm|process|handle)\b/i
+const VAGUE_DEMO_TARGET_RE = /\b(?:that|this)\s+(?:button|page|file|draft|doc|document|one)\b|\b(?:that|this)\s+one\b|\bjust\s+(?:written|wrote|edited|changed|created)\b|\b(?:what|the\s+(?:one|thing|draft|file))\s+(?:i\s+)?just\s+(?:wrote|edited|changed|created)\b|\bit\b|\bthe\s+recent\s+one\b/i
+const NORMAL_CHAT_RE = /\b(?:thanks?|thank\s+you|much\s+appreciated|good\s*morning|good\s*night|good\s*evening|good\s*afternoon|hello|hi|hey|byebye|bye|see\s+you\s+tomorrow|sweet\s+dreams)\b|\bwhat\s+(?:is|are|was|were|does|do)\b|\bwhat(?:'s|'re)\b|\bthe\s+difference\s+between\b|\bexplain\b|\bhow\s+(?:does|do|to|would)\b|\bdo\s+you\s+prefer\b|\bwhich\s+do\s+you\s+prefer\b|\bany\s+(?:recommendations?|suggestions?)\b|\bthat\s+(?:really\s+)?helped\b|\bbig\s+help\b|\brecommend\b/i
 
 const TERMINAL_READONLY_TOOLS: IntakeToolChannel[] = ['terminal_readonly', 'powershell_readonly']
 
@@ -175,10 +174,10 @@ function cleanPathToken(raw: string): string {
 
 function cleanTargetToken(raw: string): string {
   let token = raw.trim()
-  token = token.replace(/^[“”‘’"'「『【(\s]+|[“”‘’"'」』】)\s]+$/g, '')
-  token = token.replace(/^(?:帮我|[请先改换切]|直接|赶紧|马上|立刻)(?:帮我|[请先]|直接|赶紧|马上|立刻|看看|看下|看一下|看|查下|查一下|[查存弄搞改]|保存)*\s*/, '')
-  token = token.replace(/(?:的当前版本|当前版本|目录里的报错|里的报错|的报错|的回执|回执|的内容|里?面?的东西|目录|文件夹|这个?|那个?)$/, '')
-  token = token.replace(/[了啦吧呀啊呢吗。！!，,；;？?]+$/g, '')
+  token = token.replace(/^["'“”`(\[\s]+|["'“”`)\]\s]+$/g, '')
+  token = token.replace(/^(?:(?:please|hey|ok|okay|now|then|just|simply|instead|also|actually|quickly|directly|immediately|first|and|or|saving|sending|editing|working|doing|handling|processing|checking|viewing|touching|messing|dealing|on|with|about|up|me|to)\s+)+/i, '')
+  token = token.replace(/(?:\s+(?:current|latest))?\s+(?:version|receipt|contents?|directory|folder|this\s+one|that\s+one)|\s+(?:anymore|instead|then|now|please|first|today|asap|too|as\s+well|thanks|thank\s+you|ok|okay|right|alright)$/i, '')
+  token = token.replace(/[.,;:!?]+$/g, '')
   return token.trim()
 }
 
@@ -257,13 +256,13 @@ function detectUserPathLabel(text: string): ExtractedIntakeSlots['userPathLabel'
   if (LOCAL_PATH_FILE_MISNAME_RE.test(text)) {
     return 'file'
   }
-  if (/目录|文件夹|folder|dir(?:ectory)?/i.test(text)) {
+  if (/\bdirector(?:y|ies)\b|\bfolders?\b/i.test(text)) {
     return 'directory'
   }
-  if (/日志|logs?/i.test(text)) {
+  if (/\blogs?\b/i.test(text)) {
     return 'log'
   }
-  if (/代码|源码|code|src/i.test(text)) {
+  if (/\b(?:code|src)\b/i.test(text)) {
     return 'code'
   }
   return undefined
@@ -328,7 +327,7 @@ function extractTargetIds(text: string, localPaths: string[], knownTargets: read
     const id = match[1]?.trim()
     const start = match.index ?? 0
     const end = start + match[0].length
-    // Skip Windows drive prefixes such as "文件E:\..." and spans inside extracted local paths
+    // Skip Windows drive prefixes such as "file E:\..." and spans inside extracted local paths
     if (text[end] === ':') {
       continue
     }
@@ -369,7 +368,7 @@ function extractTargetIds(text: string, localPaths: string[], knownTargets: read
 
   const dirMatch = text.match(READONLY_DIR_NAME_RE)
   if (dirMatch?.[1] && !isVagueTarget(dirMatch[1])) {
-    targets.push(`${dirMatch[1]}目录`)
+    targets.push(`directory ${dirMatch[1]}`)
   }
   else {
     const cnDirMatch = text.match(CHINESE_DIR_NAME_RE)
@@ -432,7 +431,7 @@ function isLocalDirectoryInquiry(text: string, localPaths: string[], targetIds: 
   if (!LOCAL_READONLY_VERB_RE.test(text)) {
     return false
   }
-  return targetIds.some(t => /目录|文件夹|日志|logs?|src|dist|build|docs?/i.test(t))
+  return targetIds.some(t => /\bdirector|\bfolders?|\blogs?|\bsrc\b|\bdist\b|\bbuild\b|\bdocs?\b/i.test(t))
 }
 
 function isMutatingVerbPresent(text: string): boolean {
@@ -453,7 +452,7 @@ export function analyzeMessyUserInput(
   const primaryPath = localPaths[0]
   const looksLikeDirectory = primaryPath
     ? isLikelyDirectoryPath(primaryPath, normalizedInput)
-    : /目录|文件夹|logs?|src/i.test(normalizedInput)
+    : /\bdirector|\bfolders?|\blogs?|\bsrc\b/i.test(normalizedInput)
   const requestedAction = detectRequestedAction(normalizedInput)
   const primaryTarget = targetIds[0] ?? primaryPath ?? context?.activeTarget
 
