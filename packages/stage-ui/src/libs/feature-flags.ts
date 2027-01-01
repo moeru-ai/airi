@@ -121,8 +121,8 @@ export const MARKET_CHARACTER_TEMPLATE_FLAG: FeatureFlag = {
 }
 
 /**
- * The notice of a new version on a character from the market, and its update action. The source of the card shows
- * without the flag. Without it, the card detail page makes no Cloud request for the market.
+ * The notice of a new version on a character, a model, or a background from the market, and its update action. The
+ * source of an item shows without the flag. Without it, no page makes a Cloud request for the market.
  */
 export const MARKET_CARD_UPDATES_FLAG: FeatureFlag = {
   key: 'market-card-updates',

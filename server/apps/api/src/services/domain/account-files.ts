@@ -6,19 +6,23 @@ import type { AccountFileRow } from '../../schemas/account-files'
 import type { UploadSession } from '../../schemas/upload-sessions'
 import type { ObjectStore } from '../adapters/object-store'
 import type { RecordedChanges, Transaction } from './account-changes'
+import type { MarketItemHome } from './market-items'
 import type { UploadSessionService } from './upload-sessions'
 
 import { Buffer } from 'node:buffer'
 
 import { ApiError, createConflictError, createNotFoundError, createPayloadTooLargeError, createPaymentRequiredError, createTooManyRequestsError } from '@proj-airi/backend-shared/http'
-import { AccountFileKindSchema } from '@proj-airi/server-sdk-shared'
+import { ACCOUNT_FILE_ID_MAX_LENGTH, AccountFileKindSchema, BACKGROUND_LOCAL_ID_PREFIX, decodeAccountId, encodeAccountId } from '@proj-airi/server-sdk-shared'
 import { isAfter } from 'date-fns'
-import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 
 import * as v from 'valibot'
 
 import { accountFiles } from '../../schemas/account-files'
+import { nanoid } from '../../utils/id'
 import { recordChanges } from './account-changes'
+import { createMarketDirectoryHome, downloadUrlOf, marketSourceOfRow } from './market-directory-home'
+import { marketFileOf } from './market-items'
 
 const PURPOSE = 'account-file'
 const DOWNLOAD_EXPIRES_IN_SECONDS = 900
@@ -75,6 +79,9 @@ export interface AccountFileLimits {
   maxFileBytes: Record<AccountFileKind, number>
 }
 
+/** The content of a background version on the market. */
+const MarketBackgroundContentSchema = v.object({ url: v.string() })
+
 /** The event that a committed write sends to the devices of its account. */
 export interface AccountFilePush {
   userId: string
@@ -90,6 +97,7 @@ function toSyncFile(row: AccountFileRow): SyncFile {
     contentType: row.contentType,
     byteSize: row.byteSize,
     sha256: row.sha256,
+    market: marketSourceOfRow(row) ?? null,
     revision: row.revision,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -179,6 +187,58 @@ export function createAccountFileService(
       return () => pushListeners.delete(listener)
     },
 
+    /**
+     * Where a market background goes in the account: one ready `background` file whose bytes stay on the market. A
+     * newer version replaces the file and keeps the name that the user gave.
+     */
+    marketHome(): MarketItemHome {
+      return createMarketDirectoryHome(db, {
+        table: accountFiles,
+        category: 'file',
+        lockAccount: (tx, ownerId) => uploads.lockOwner(tx, ownerId),
+        emit: emitPush,
+        // A device finds a background under its local id, and the id of its account file encodes that local id.
+        newRowId: () => {
+          const id = encodeAccountId(`${BACKGROUND_LOCAL_ID_PREFIX}${nanoid()}`, ACCOUNT_FILE_ID_MAX_LENGTH)
+          if (!id)
+            throw new Error('A background id is longer than an account file id can be')
+          return id
+        },
+        referenceOf: id => decodeAccountId(id),
+        prepare: (acquisition) => {
+          const content = v.safeParse(MarketBackgroundContentSchema, acquisition.content)
+          if (!content.success || !acquisition.title)
+            return undefined
+          const file = marketFileOf(acquisition, content.output.url)
+          if (!file || !(KIND_FORMATS.background as readonly string[]).includes(file.contentType))
+            return undefined
+          const title = acquisition.title
+          const values = {
+            kind: 'background' as const,
+            contentType: file.contentType,
+            byteSize: file.byteSize,
+            sha256: file.sha256.toLowerCase(),
+            objectKey: null,
+            status: 'ready' as const,
+            marketFileUrl: file.url,
+          }
+          return async (tx, ownerId, id, current, source) => {
+            if (current) {
+              const [row] = await tx.update(accountFiles)
+                .set({ ...values, ...source, revision: sql`${accountFiles.revision} + 1`, updatedAt: new Date() })
+                .where(and(eq(accountFiles.ownerId, ownerId), eq(accountFiles.id, id)))
+                .returning()
+              return row
+            }
+            const [row] = await tx.insert(accountFiles)
+              .values({ id, ownerId, name: title, ...values, ...source, revision: 1 })
+              .returning()
+            return row
+          }
+        },
+      })
+    },
+
     /** Reserves quota and signs an upload. Returns `upload: null` when the same bytes are already stored. */
     async reserveUpload(ownerId: string, input: ReserveAccountFileUploadInput) {
       const { quotaBytes, maxFileBytes } = await limits()
@@ -210,7 +270,8 @@ export function createAccountFileService(
         const [{ ready }] = await tx
           .select({ ready: sql<number>`coalesce(sum(${accountFiles.byteSize}), 0)::float8` })
           .from(accountFiles)
-          .where(and(eq(accountFiles.ownerId, ownerId), eq(accountFiles.status, 'ready'), isNull(accountFiles.deletedAt), ne(accountFiles.id, input.id)))
+          // A file from the market keeps its bytes on the market, so only files in object storage count.
+          .where(and(eq(accountFiles.ownerId, ownerId), eq(accountFiles.status, 'ready'), isNull(accountFiles.deletedAt), isNotNull(accountFiles.objectKey), ne(accountFiles.id, input.id)))
         const reserved = await uploads.reservedBytes(tx, ownerId, PURPOSE, input.id)
         const required = ready + reserved.total + input.byteSize
         if (required - reserved.subject > quotaBytes)
@@ -294,7 +355,7 @@ export function createAccountFileService(
     async createDownload(ownerId: string, id: string) {
       const row = await requireLiveFile(ownerId, id)
       return {
-        url: await objectStore.createDownloadUrl(row.objectKey!),
+        url: await downloadUrlOf(objectStore, row.objectKey, row.marketFileUrl),
         expiresInSeconds: DOWNLOAD_EXPIRES_IN_SECONDS,
         byteSize: row.byteSize,
         sha256: row.sha256,

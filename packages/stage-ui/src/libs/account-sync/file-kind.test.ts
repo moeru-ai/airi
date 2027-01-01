@@ -251,6 +251,28 @@ describe('createAccountFileDownloader', () => {
     expect(adapter.storeBytes).toHaveBeenCalledWith('background-1', first, expect.objectContaining({ localId: 'background-1' }))
   })
 
+  // A market update reached the directory while the old bytes downloaded. The old bytes were stored under the new
+  // record, and the directory's revision check kept the update from applying again, so the old image stayed.
+  it('downloads again when a new version reaches the directory during the download', async () => {
+    const { kind, store, client, adapter, transport } = setup()
+    await kind.apply({ chats: [], messages: [], files: [fileOf('background-1')] }, context, 'page')
+    const newer = new Blob(['def'], { type: 'image/png' })
+    vi.mocked(client.createDownload)
+      .mockResolvedValueOnce({ url: 'https://example.com/old', byteSize: 3, sha256: 'abc' })
+      .mockResolvedValueOnce({ url: 'https://example.com/new', byteSize: 3, sha256: 'def' })
+    vi.mocked(transport.download)
+      .mockImplementationOnce(async () => {
+        await kind.apply({ chats: [], messages: [], files: [fileOf('background-1', { revision: 2, sha256: 'def' })] }, context, 'page')
+        return new Blob(['abc'], { type: 'image/png' })
+      })
+      .mockResolvedValueOnce(newer)
+    const downloader = createAccountFileDownloader({ client, store, adapters: [adapter], transport })
+
+    expect(await downloader.fetchBytes('owner', 'backdrop', 'background-1', () => true)).toBe(newer)
+    expect(adapter.storeBytes).toHaveBeenCalledOnce()
+    expect(adapter.storeBytes).toHaveBeenCalledWith('background-1', newer, expect.objectContaining({ sha256: 'def', revision: 2 }))
+  })
+
   it('downloads nothing for a file that the account does not list', async () => {
     const { store, client, adapter, transport } = setup()
     const downloader = createAccountFileDownloader({ client, store, adapters: [adapter], transport })

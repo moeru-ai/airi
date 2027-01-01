@@ -23,6 +23,8 @@ export const CHARACTER_MEMORIES_FEED = documentFeed('character-memories', 'chara
 export const SETTINGS_FEED = documentFeed('settings', 'setting')
 /** One document for each recipe. */
 export const RECIPES_FEED = documentFeed('recipes', 'recipe')
+/** One document for each voice that the user got from the market. The device reads the voices from this mirror. */
+export const VOICES_FEED = documentFeed('voices', 'voice')
 
 /**
  * What the account holds of each document of one feature, as the feed delivered it.

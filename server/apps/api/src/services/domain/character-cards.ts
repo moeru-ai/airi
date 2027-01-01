@@ -1,13 +1,15 @@
 import type { Database } from '../../libs/db'
-import type { PushedField } from './field-sync'
+import type { FieldSyncStore, PushedField } from './field-sync'
+import type { MarketReference } from './market-items'
 
 import { createBadRequestError } from '@proj-airi/backend-shared/http'
-import { MARKET_CARD_SOURCE_KEY, MarketCardSourceSchema } from '@proj-airi/server-sdk-shared/v2'
+import { MARKET_SOURCE_KEY, MarketSourceSchema, splitCardFields } from '@proj-airi/server-sdk-shared/v2'
 
 import * as v from 'valibot'
 
 import { characterCardFields, characterCards } from '../../schemas/character-cards'
 import { createFieldSyncStore } from './field-sync'
+import { createMarketDocumentHome, deriveMarketColumns } from './market-document-home'
 
 /**
  * RFC 6901 JSON Pointer with at least one segment. A `~` must start the escape
@@ -50,7 +52,7 @@ const knownFieldSchemas: Record<string, v.GenericSchema> = {
   '/extensions/airi/modules/live2d': objectSchema,
   '/extensions/airi/modules/displayModelId': textSchema,
   '/extensions/airi/modules/activeBackgroundId': textSchema,
-  [MARKET_CARD_SOURCE_KEY]: MarketCardSourceSchema,
+  [MARKET_SOURCE_KEY]: MarketSourceSchema,
 }
 
 function assertCardFields(fields: PushedField[]) {
@@ -101,10 +103,7 @@ export function createCharacterCardService(db: Database) {
   return createFieldSyncStore(db, { documents: characterCards, fields: characterCardFields }, {
     validate: assertCardFields,
     // A card from the market, written by the server or by a device, is found by its item through the indexed column.
-    deriveColumns: (fields) => {
-      const source = v.safeParse(MarketCardSourceSchema, fields[MARKET_CARD_SOURCE_KEY])
-      return { marketItemId: source.success ? source.output.itemId : null }
-    },
+    deriveColumns: deriveMarketColumns,
     sync: { category: 'character-card' },
     limits: CARD_LIMITS,
     history: {
@@ -116,3 +115,60 @@ export function createCharacterCardService(db: Database) {
 }
 
 export type CharacterCardService = ReturnType<typeof createCharacterCardService>
+
+const CardContentSchema = v.object({ card: v.record(v.string(), v.unknown()) })
+
+/** The places of a card that name a display model or a background by id. Every other member of the card stays. */
+const CardReferencesSchema = v.looseObject({
+  extensions: v.looseObject({
+    airi: v.looseObject({
+      avatarModels: v.optional(v.array(v.looseObject({ displayModelId: v.optional(v.string()) }))),
+      modules: v.optional(v.looseObject({ activeBackgroundId: v.optional(v.string()) })),
+    }),
+  }),
+})
+
+/**
+ * Moves each place of a market card that names a model or a background of the character to the row of that item in
+ * the account. Cloud checked that each such place is built in or named in the references, so a place without a
+ * reference keeps its id.
+ */
+function relinkCard(content: Record<string, unknown>, references: MarketReference[]): Record<string, unknown> {
+  const parsed = v.safeParse(v.object({ card: CardReferencesSchema }), content)
+  if (!parsed.success)
+    return content
+  const accountIdOf = (kind: MarketReference['kind'], id: string | undefined) =>
+    references.find(reference => reference.kind === kind && reference.localId === id)?.accountId ?? id
+  const { airi } = parsed.output.card.extensions
+  const { avatarModels, modules } = airi
+  return {
+    ...content,
+    card: {
+      ...parsed.output.card,
+      extensions: {
+        ...parsed.output.card.extensions,
+        airi: {
+          ...airi,
+          ...(avatarModels ? { avatarModels: avatarModels.map(model => ({ ...model, displayModelId: accountIdOf('model', model.displayModelId) })) } : {}),
+          ...(modules ? { modules: { ...modules, activeBackgroundId: accountIdOf('background', modules.activeBackgroundId) } } : {}),
+        },
+      },
+    },
+  }
+}
+
+/**
+ * Where a market character goes in the account: one card. Getting a newer version replaces the whole card, so the
+ * card holds exactly the content of the version.
+ */
+export function createCharacterCardMarketHome(db: Database, cards: FieldSyncStore) {
+  return createMarketDocumentHome(db, {
+    store: cards,
+    documents: characterCards,
+    relink: relinkCard,
+    fieldsOf: (acquisition) => {
+      const content = v.safeParse(CardContentSchema, acquisition.content)
+      return content.success ? splitCardFields(content.output.card) : undefined
+    },
+  })
+}

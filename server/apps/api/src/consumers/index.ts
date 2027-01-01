@@ -1,7 +1,7 @@
 import type { StreamConsumer, StreamConsumerOptions } from '@proj-airi/backend-shared/redis-stream'
 import type Redis from 'ioredis'
 
-import type { MarketCardService } from '../services/domain/market-cards'
+import type { MarketItemService } from '../services/domain/market-items'
 import type { ProductEventService } from '../services/domain/product-events'
 import type { UserDeletionExecutor } from '../services/domain/user-deletion'
 
@@ -26,7 +26,7 @@ export interface ApiStreamConsumersInput {
   redis: Redis
   userDeletionService: Pick<UserDeletionExecutor, 'softDeleteAll'>
   productEventService: Pick<ProductEventService, 'track'>
-  marketCardService: Pick<MarketCardService, 'receiveAcquisition' | 'receiveUpdate'>
+  marketItemService: Pick<MarketItemService, 'receiveAcquisition' | 'receiveUpdate'>
   /** Stable per-replica consumer ID inside each consumer group. */
   consumerName: string
   /** Optional timing overrides used by tests. */
@@ -141,23 +141,14 @@ export function createApiStreamConsumers(input: ApiStreamConsumersInput): ApiStr
         })
       },
       'market.item_acquired': async (entry) => {
-        // Only a character has a home in the account so far. Other kinds stay in the Cloud acquisitions.
-        if (entry.payload.kind !== 'character')
-          return
         await deadLetterRejections(async () => {
-          const written = await input.marketCardService.receiveAcquisition({
-            eventId: entry.id,
-            userId: entry.payload.userId,
-            itemId: entry.payload.itemId,
-            version: entry.payload.version,
-            content: entry.payload.content,
-          })
+          const written = await input.marketItemService.receiveAcquisition({ eventId: entry.id, ...entry.payload })
           if (!written)
-            throw new InvalidStreamEntryError('a character item without content.card')
+            throw new InvalidStreamEntryError(`a ${entry.payload.kind} item whose content the account cannot hold`)
         })
       },
       'market.item_updated': async (entry) => {
-        await input.marketCardService.receiveUpdate({ itemId: entry.payload.itemId, version: entry.payload.version })
+        await input.marketItemService.receiveUpdate(entry.payload)
       },
     },
     {

@@ -1,7 +1,9 @@
 import type { InferSelectModel } from 'drizzle-orm'
 
 import { accountFileKinds } from '@proj-airi/server-sdk-shared'
-import { bigint, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
+import { bigint, index, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
+
+import { marketDirectoryColumns } from './market-source'
 
 /**
  * The file directory of an account: backgrounds, stage backdrops, stickers, and MMD motions. The bytes live in object
@@ -21,6 +23,8 @@ export const accountFiles = pgTable(
     // Null until an upload completes and passes verification.
     objectKey: text('object_key'),
     status: text('status', { enum: ['pending', 'ready'] }).notNull().default('pending'),
+    // A file that the user got from the market keeps its bytes on the market.
+    ...marketDirectoryColumns(),
     revision: integer('revision').notNull().default(0),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -28,6 +32,7 @@ export const accountFiles = pgTable(
   },
   table => [
     primaryKey({ name: 'account_files_pk', columns: [table.ownerId, table.id] }),
+    index('account_files_market_item_idx').on(table.marketItemId, table.ownerId, table.id),
   ],
 )
 
