@@ -1,6 +1,8 @@
 # Market characters reach the account as synced cards
 
-Status: accepted. The owner decided on 2027-01-01 that an item a user gets on the market belongs to the user, and that account sync delivers it. The owner set three rules the same day: an item that its author delists stays usable, an item that an operator removes is not taken back, and a new version only shows a notice.
+Status: accepted. Points 3 and 4 are replaced by `2027-01-01-market-resources-in-the-library.md`: cards, models, backgrounds, and voices share one write flow, and a new row gets a random id, not `market-<itemId>`.
+
+The owner decided on 2027-01-01 that an item a user gets on the market belongs to the user, and that account sync delivers it. The owner set three rules the same day: an item that its author delists stays usable, an item that an operator removes is not taken back, and a new version only shows a notice.
 
 ## Context
 
@@ -38,7 +40,7 @@ The Resource API already syncs character cards to every device of an account. On
 
 ## Non-goals
 
-- Models, backgrounds, and voices. Their events reach the consumer and change nothing yet.
+- Models, backgrounds, and voices. `2027-01-01-market-resources-in-the-library.md` adds them.
 - Removing cards when an operator removes an item. The owner decided against it.
 - Updating a card by itself. Every update starts from the user.
 

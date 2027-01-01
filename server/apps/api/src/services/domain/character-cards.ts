@@ -1,13 +1,14 @@
 import type { Database } from '../../libs/db'
-import type { PushedField } from './field-sync'
+import type { FieldSyncStore, PushedField } from './field-sync'
 
 import { createBadRequestError } from '@proj-airi/backend-shared/http'
-import { MARKET_CARD_SOURCE_KEY, MarketCardSourceSchema } from '@proj-airi/server-sdk-shared/v2'
+import { MARKET_SOURCE_KEY, MarketSourceSchema, splitCardFields } from '@proj-airi/server-sdk-shared/v2'
 
 import * as v from 'valibot'
 
 import { characterCardFields, characterCards } from '../../schemas/character-cards'
 import { createFieldSyncStore } from './field-sync'
+import { createMarketDocumentHome, deriveMarketColumns } from './market-document-home'
 
 /**
  * RFC 6901 JSON Pointer with at least one segment. A `~` must start the escape
@@ -50,7 +51,7 @@ const knownFieldSchemas: Record<string, v.GenericSchema> = {
   '/extensions/airi/modules/live2d': objectSchema,
   '/extensions/airi/modules/displayModelId': textSchema,
   '/extensions/airi/modules/activeBackgroundId': textSchema,
-  [MARKET_CARD_SOURCE_KEY]: MarketCardSourceSchema,
+  [MARKET_SOURCE_KEY]: MarketSourceSchema,
 }
 
 function assertCardFields(fields: PushedField[]) {
@@ -101,10 +102,7 @@ export function createCharacterCardService(db: Database) {
   return createFieldSyncStore(db, { documents: characterCards, fields: characterCardFields }, {
     validate: assertCardFields,
     // A card from the market, written by the server or by a device, is found by its item through the indexed column.
-    deriveColumns: (fields) => {
-      const source = v.safeParse(MarketCardSourceSchema, fields[MARKET_CARD_SOURCE_KEY])
-      return { marketItemId: source.success ? source.output.itemId : null }
-    },
+    deriveColumns: deriveMarketColumns,
     sync: { category: 'character-card' },
     limits: CARD_LIMITS,
     history: {
@@ -116,3 +114,20 @@ export function createCharacterCardService(db: Database) {
 }
 
 export type CharacterCardService = ReturnType<typeof createCharacterCardService>
+
+const CardContentSchema = v.object({ card: v.record(v.string(), v.unknown()) })
+
+/**
+ * Where a market character goes in the account: one card. Getting a newer version replaces the whole card, so the
+ * card holds exactly the content of the version.
+ */
+export function createCharacterCardMarketHome(db: Database, cards: FieldSyncStore) {
+  return createMarketDocumentHome(db, {
+    store: cards,
+    documents: characterCards,
+    fieldsOf: (acquisition) => {
+      const content = v.safeParse(CardContentSchema, acquisition.content)
+      return content.success ? splitCardFields(content.output.card) : undefined
+    },
+  })
+}

@@ -14,7 +14,7 @@ import { computed, effectScope, onScopeDispose, ref, watch } from 'vue'
 
 import { accountSyncRepo, documentMirrorRepo, itemMirrorRepo } from '../database/repos/account-sync.repo'
 import { documentSyncRepo } from '../database/repos/document-sync.repo'
-import { CHARACTER_CARDS_FEED, CHARACTER_MEMORIES_FEED, createAccountSyncClient, createDocumentCollectionKind, createDocumentSyncKind, createSettingsCollection, SyncEngine } from '../libs/account-sync'
+import { CHARACTER_CARDS_FEED, CHARACTER_MEMORIES_FEED, createAccountSyncClient, createDocumentCollectionKind, createDocumentSyncKind, createSettingsCollection, SyncEngine, VOICES_FEED } from '../libs/account-sync'
 import { createItemMirrorKind, DISPLAY_MODELS_FEED } from '../libs/account-sync/item-mirror'
 import { authedFetch } from '../libs/auth-fetch'
 import { createChatWsClient } from '../libs/chat-sync'
@@ -23,6 +23,7 @@ import { ACCOUNT_SYNC_FLAG } from '../libs/feature-flags'
 import { SERVER_URL } from '../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
 import { createAccountFilesSyncKind } from './account-files'
+import { useAccountVoicesStore } from './account-voices'
 import { useAuthStore } from './auth'
 import { useChatSessionStore } from './chat/session-store'
 import { useDisplayModelCloudStore } from './display-model-cloud'
@@ -172,6 +173,12 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
           feed: CHARACTER_MEMORIES_FEED,
           store: documentMirrorRepo,
           onChanged: () => void useMemoryStore(pinia).synchronizeMemories().catch(error => console.warn('[account-sync] The memory sync did not start:', errorMessageFrom(error))),
+        })),
+        // Voices come only from the market, so the account is their only copy. The store reads the mirror.
+        followingCharacters(createDocumentSyncKind({
+          feed: VOICES_FEED,
+          store: documentMirrorRepo,
+          onChanged: () => void useAccountVoicesStore(pinia).load(charactersEnabled.value ? ownerId.value : undefined).catch(error => console.warn('[account-sync] The voices did not load:', errorMessageFrom(error))),
         })),
         // Display models keep their own runs and merge rules, as cards do.
         createItemMirrorKind({
@@ -332,6 +339,10 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
       watch(available, (attached) => {
         useDisplayModelCloudStore(pinia).attachAccountSync(attached)
         useProviderConfigStore(pinia).attachAccountSync(attached)
+      }, { immediate: true })
+      // The voices of the account, and none while the character sync is off, as for cards.
+      watch([ownerId, charactersEnabled], ([userId, enabled]) => {
+        void useAccountVoicesStore(pinia).load(enabled ? userId : undefined).catch(error => console.warn('[account-sync] The voices did not load:', errorMessageFrom(error)))
       }, { immediate: true })
       const chatSession = useChatSessionStore(pinia)
       const recipes = useRecipesStore(pinia)
