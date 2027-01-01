@@ -17,7 +17,7 @@ const TONES: Record<RecipeStanding, RecipeStandingTone> = {
   invalid: 'danger',
 }
 
-/** Whether the owner can sign the recipe as it is now, once the owner is signed in. */
+/** It leaves out the sign-in, because the page offers a signed-out owner the way to sign in for such a recipe. */
 export function isSignable(recipe: Recipe, standing: RecipeStanding, blocked: boolean) {
   return recipe.approved && !blocked && ['unsigned', 'changed', 'invalid'].includes(standing)
 }

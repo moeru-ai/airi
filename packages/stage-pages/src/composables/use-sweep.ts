@@ -1,6 +1,6 @@
 import { TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING } from '@proj-airi/ui'
 import { usePreferredReducedMotion } from '@vueuse/core'
-import { nextTick } from 'vue'
+import { computed, nextTick } from 'vue'
 
 /** Every part of one change starts and ends together, with the timing of an edge of `TransitionVertical`. */
 export const EDGE_MOTION = { duration: TRANSITION_VERTICAL_DURATION, easing: TRANSITION_VERTICAL_EASING }
@@ -21,7 +21,7 @@ const ROOM = 8
  */
 export function useSweep(surface: () => HTMLElement | null | undefined, isBack: () => boolean, motion = () => EDGE_MOTION) {
   const reducedMotion = usePreferredReducedMotion()
-  const still = () => reducedMotion.value === 'reduce'
+  const still = computed(() => reducedMotion.value === 'reduce')
 
   let way: { from: number, to: number, animation?: Animation, fresh: boolean } | undefined
 
@@ -41,7 +41,7 @@ export function useSweep(surface: () => HTMLElement | null | undefined, isBack: 
 
   /** Runs the edge over one part. `shows` is the side of the edge that the part is on. */
   function run(element: Element, shows: 'left' | 'right', done: () => void) {
-    if (still())
+    if (still.value)
       return done()
     const part = element.getBoundingClientRect()
     const edge = wayOf(part)

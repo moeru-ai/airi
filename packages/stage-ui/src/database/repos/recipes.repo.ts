@@ -42,6 +42,13 @@ export interface SyncedRecipeChanges {
   copies: Array<{ of: string, record: RecipeRecord }>
 }
 
+/** The signature `token` for the recipe `id`, in place of the signature `over` that it had before the request. */
+export interface RecipeSigning {
+  id: string
+  token: RecipeToken
+  over?: RecipeToken
+}
+
 /** What an add of the owner did: it stored the recipe, or another recipe has its name and nothing changed. */
 export type RecipeAddResult = 'added' | 'name-taken'
 
@@ -351,22 +358,26 @@ export const recipesRepo = {
     })
   },
   /**
-   * Stores the signature `token` of a recipe whose signature is still `over`. While Cloud answers, another device or
-   * window can store a newer signature, and that one stays. Resolves to whether the recipe took the signature.
+   * Stores signatures of Cloud in one write. A recipe takes its signature only while it still has `over`. While Cloud
+   * answers, another device or window can store a newer one, and that one stays. Resolves to the recipes that took theirs.
    *
    * The signature of a new release replaces each signature of the release before it. A new signature of the same release
    * replaces only the one that it came from.
    */
-  async sign(id: string, token: RecipeToken, over: RecipeToken | undefined, updatedAt: number) {
+  async sign(signatures: readonly RecipeSigning[], updatedAt: number): Promise<string[]> {
     return write(async (batch) => {
-      const stored = await records.getItemRaw<StoredRecipe>(id)
-      if (!stored || 'deleted' in stored)
-        return false
-      const held = stored.recipe.signed
-      if (token.payload === over?.payload ? !isEqual(held, over) : held?.payload !== over?.payload)
-        return false
-      await save(batch, { ...stored, recipe: { ...stored.recipe, signed: token }, updatedAt }, stored)
-      return true
+      const took: string[] = []
+      for (const { id, token, over } of signatures) {
+        const stored = await records.getItemRaw<StoredRecipe>(id)
+        if (!stored || 'deleted' in stored)
+          continue
+        const held = stored.recipe.signed
+        if (token.payload === over?.payload ? !isEqual(held, over) : held?.payload !== over?.payload)
+          continue
+        await save(batch, { ...stored, recipe: { ...stored.recipe, signed: token }, updatedAt }, stored)
+        took.push(id)
+      }
+      return took
     })
   },
   /**

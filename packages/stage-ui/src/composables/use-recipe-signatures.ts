@@ -18,10 +18,7 @@ async function lookAt(recipe: Recipe, judge: RecipeJudge | undefined) {
   return view
 }
 
-/**
- * A page that calls it asks Cloud for the newest keys and nicknames. It also gives the recipes that only a leaked key
- * signed a new signature.
- */
+/** It sends requests to Cloud from its first run, so only a page that shows signatures calls it. */
 export function useRecipeSignatures(recipes: () => readonly Recipe[]) {
   const signatures = useRecipeSignaturesStore()
   const views = shallowRef<ReadonlyMap<string, RecipeSignatureView>>()
@@ -45,10 +42,7 @@ export function useRecipeSignatures(recipes: () => readonly Recipe[]) {
 
   void signatures.refresh()
   // A token needs a new signature also while its recipe is changed, because the next signature names it as the source.
-  watch([() => signatures.judge, recipes] as const, ([judge, list]) => {
-    if (judge)
-      list.forEach(recipe => void signatures.renew(recipe))
-  }, { immediate: true })
+  watch([recipes, () => signatures.judge] as const, ([list]) => signatures.renew(list), { immediate: true })
 
   const authorIds = computed(() => {
     const ids = new Set<string>()

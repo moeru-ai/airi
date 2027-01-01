@@ -1564,6 +1564,7 @@ pages:
           author_failed: 作者信息读取失败，请重试。
           retry: 重试
           taken_down: 版权争议，无法签名
+          version_blocked: 版本 {version} 已封禁
           recipe_id: 配方编号
           author_id: 作者编号
           content_hash: 内容哈希

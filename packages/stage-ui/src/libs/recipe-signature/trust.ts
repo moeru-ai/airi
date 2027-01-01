@@ -14,7 +14,6 @@ const NO_REVOCATIONS: readonly RecipeRevocation[] = Object.freeze([])
 /** The last answers of Cloud that this device keeps. They also hold offline and after a sign-out. */
 export interface RecipeTrust {
   keys: RecipeSigningKey[]
-  /** The signed list of harmful recipes. */
   revocations?: RecipeToken
 }
 

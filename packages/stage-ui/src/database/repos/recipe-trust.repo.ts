@@ -33,8 +33,8 @@ export const recipeTrustRepo = {
       const stored = await this.read()
       const keys = stored ? joinedKeys(stored.keys, answer.keys) : answer.keys
       const { trusted } = clientKeysOf(keys)
-      const numberOf = (list: RecipeTrust['revocations']) => revocationListOf(list, trusted)?.sequence ?? 0
-      const revocations = numberOf(answer.revocations) < numberOf(stored?.revocations) ? stored?.revocations : answer.revocations
+      const [known = 0, answered = 0] = [stored?.revocations, answer.revocations].map(list => revocationListOf(list, trusted)?.sequence)
+      const revocations = answered < known ? stored?.revocations : answer.revocations
       await storage.setItemRaw(KEY, { keys, revocations })
     })
   },

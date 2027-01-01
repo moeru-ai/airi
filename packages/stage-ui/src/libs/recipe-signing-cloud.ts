@@ -75,7 +75,7 @@ type RecipeRenewalAnswer = { state: 'signed', token: RecipeToken } | { state: 'n
 
 const REFUSALS: Readonly<Record<string, RecipeRefusal['state']>> = { RECIPE_REVOKED: 'revoked', RECIPE_TAKEN_DOWN: 'taken-down' }
 
-/** The first error of an answer: its code, and the block when the code names one. */
+/** An answer in another form gives an empty result, and the caller then counts it as a failure. */
 function failureOf(error: unknown): { code?: string, refusal?: RecipeRefusal } {
   const answer = v.safeParse(errorSchema, error)
   if (!answer.success)

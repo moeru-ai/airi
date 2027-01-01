@@ -53,7 +53,7 @@ export interface KeyRing {
 const BUILD_KEYS: readonly RecipeSigningKey[] = Object.freeze(import.meta.env.RECIPE_SIGNING_KEYS ?? [])
 const NO_KEYS: readonly RecipeSigningKey[] = Object.freeze([])
 
-/** Whether this client can verify a signature at all. */
+/** A client without the keys of Cloud hides the signatures. */
 export const CAN_VERIFY = BUILD_KEYS.length > 0
 
 /** The public keys of `roots`, and each key of `listed` that one of them or a key before it endorses. An id names one key. */

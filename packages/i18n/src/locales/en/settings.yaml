@@ -1619,6 +1619,7 @@ pages:
           author_failed: Could not load the author. Try again.
           retry: Retry
           taken_down: A copyright claim stops this signature
+          version_blocked: Version {version} is blocked
           recipe_id: Recipe ID
           author_id: Author ID
           content_hash: Content hash

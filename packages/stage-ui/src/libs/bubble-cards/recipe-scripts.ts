@@ -40,7 +40,6 @@ export class RecipeScripts {
     return script
   }
 
-  /** Frees the module of each recipe that `ids` leaves out. */
   keep(ids: ReadonlySet<string>) {
     for (const id of [...this.loaded.keys()].filter(id => !ids.has(id)))
       this.free(id)

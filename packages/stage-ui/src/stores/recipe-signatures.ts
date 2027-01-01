@@ -59,14 +59,7 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
   const flags = useFeatureFlagsStore()
   const recipesStore = useRecipesStore()
 
-  /**
-   * Whether this client shows signatures.
-   *
-   * - `on`: the pages show them.
-   * - `off`: the account does not have the feature, or the build has no public keys and can verify nothing.
-   * - `loading`: the session or the feature policy of the account did not answer yet.
-   * - `failed`: the feature policy did not load. `flags.refresh` can succeed later.
-   */
+  /** On `off`, the signature page closes. After `failed`, `flags.refresh` can succeed. */
   const availability = computed(() => {
     if (!CAN_VERIFY)
       return 'off'
@@ -134,12 +127,17 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
    */
   const renewals = new Map<string, Promise<RenewedToken>>()
 
-  async function requestRenewal(token: RecipeToken): Promise<RenewedToken> {
+  async function requestRenewal(token: RecipeToken, now: RecipeJudge): Promise<RenewedToken> {
+    // Each recipe takes the answer only in place of the signature that it has now. Another device can send a newer one.
+    const holders = recipesStore.recipes.flatMap(({ id, signed }) => signed?.payload === token.payload && needsNewSignature(signed, now) ? [{ id, over: signed }] : [])
     const answer = await cloud.renew(token)
     if (answer.state === 'failed')
       return { token }
     if (answer.state === 'signed') {
       refusals.value = new Map([...refusals.value].filter(([payload]) => payload !== token.payload))
+      // The request ends after this write, so a page that reads the new recipes finds none that still needs one.
+      await recipesStore.setSignatures(holders.map(holder => ({ ...holder, token: answer.token })))
+        .catch(error => console.warn('[recipe-signatures] The new signature was not stored:', errorMessageFrom(error)))
       return { token: answer.token }
     }
     if (answer.state === 'never-signed') {
@@ -159,13 +157,14 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
    * as it is, and `refusal` has the block. After a refusal, only a press of the owner asks again in this session.
    */
   async function renewed(token: RecipeToken, pressed = false): Promise<RenewedToken> {
-    if (!active.value || !judge.value || !needsNewSignature(token, judge.value))
+    const now = judge.value
+    if (!active.value || !now || !needsNewSignature(token, now))
       return { token }
     const { payload } = token
     const refusal = refusals.value.get(payload)
     if (refusal && !pressed)
       return { token, refusal }
-    const request = renewals.get(payload) ?? requestRenewal(token).finally(() => {
+    const request = renewals.get(payload) ?? requestRenewal(token, now).finally(() => {
       if (renewals.get(payload) === request)
         renewals.delete(payload)
     })
@@ -174,20 +173,13 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
   }
 
   /**
-   * Gives the stored recipes with the release of `recipe` a new signature, when only a leaked key signed it. The pages call
-   * it after each change of a recipe or of the keys. A request on its way serves all of them.
+   * Gives each recipe a new signature when only a leaked key signed it. The pages call it after each change of their recipes
+   * or of the keys.
    */
-  async function renew({ signed }: Recipe) {
+  function renew(recipes: readonly Recipe[]) {
     const now = judge.value
-    if (!signed || !now || renewals.has(signed.payload))
-      return
-    // Each recipe takes the answer only in place of the signature that it has now. Another device can send a newer one.
-    const holders = recipesStore.recipes.flatMap(recipe => recipe.signed?.payload === signed.payload && needsNewSignature(recipe.signed, now) ? [{ id: recipe.id, over: recipe.signed }] : [])
-    const { token } = await renewed(signed)
-    if (token === signed)
-      return
-    for (const { id, over } of holders)
-      await recipesStore.setSignature(id, token, over)
+    if (now)
+      new Map(recipes.flatMap(({ signed }) => signed && needsNewSignature(signed, now) ? [[signed.payload, signed] as const] : [])).forEach(token => void renewed(token))
   }
 
   /** The block that covers a file now. The list can change while a file waits for the owner. */
@@ -195,18 +187,14 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
     return recipesStore.blockOfVersion({ content: await recipeContentHash(content), signed: token })
   }
 
-  /**
-   * Judges a recipe file before the import, with the newest list of harmful recipes. `kept` is what the recipe keeps of
-   * the file after the import, and `block` the block that refuses the import.
-   */
+  /** A page calls it before the import. A `block` refuses the import, and `kept` goes to `recipesStore.propose`. */
   async function inspect(file: RecipeFile) {
     await refresh()
     const renewal = file.token && await renewed(file.token)
-    const token = renewal?.token
-    const view = await fileSignatureViewOf(file.content, token, judge.value)
+    const view = await fileSignatureViewOf(file.content, renewal?.token, judge.value)
     return {
       standing: view.standing,
-      kept: await importedFieldsOf(file.recipe, file.content, token, view),
+      kept: await importedFieldsOf(file.recipe, file.content, renewal?.token, view),
       // Cloud can know a block that the list of this device does not have yet. It answered about the signed content, so the
       // answer says nothing about a file that someone changed after the signature.
       block: await blockOf(file) ?? (view.standing === 'changed' ? undefined : renewal?.refusal),
@@ -254,11 +242,10 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
     authors.value = new Map([...authors.value, [after.release.author.id, { ...after.release.author, own: true }]])
     lookUps.value = new Map([...lookUps.value, [after.release.author.id, 'answered']])
     // Another press sends the same request id, so Cloud answers with the same release after a failed write.
-    const took = await recipesStore.setSignature(recipe.id, answer.token, recipe.signed).catch((error) => {
+    const took = await recipesStore.setSignatures([{ id: recipe.id, token: answer.token, over: recipe.signed }]).catch((error) => {
       console.warn('[recipe-signatures] The signature was not stored:', errorMessageFrom(error))
-      return false
     })
-    return { state: took ? 'signed' : 'failed' }
+    return { state: took?.length ? 'signed' : 'failed' }
   }
 
   let started = false

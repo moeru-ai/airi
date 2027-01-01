@@ -10,7 +10,7 @@ import { RecipeReleaseSchema, recipeTokenTypes } from '@proj-airi/server-sdk-sha
 
 import * as v from 'valibot'
 
-import { publishedOf, recipeContentHash, recipeHashOf } from './content-hash'
+import { publishedOf, recipeContentHash, writtenMemberOf } from './content-hash'
 import { headersOf, payloadOf, proofOf, releaseOf } from './token'
 
 /**
@@ -74,12 +74,11 @@ function covers(release: RecipeRelease, { member, hash }: { member: { name: stri
   return release.content === hash && release.name === member.name
 }
 
-/** What the owner can know about the signature of a stored recipe. */
 export function signatureViewOf(recipe: KeptRecipe, judge: RecipeJudge | undefined) {
   return viewOf(recipe.signed, judge, async release => covers(release, await publishedOf(recipe)))
 }
 
-/** What the owner can know about the signature of a file, before the import. */
+/** The file keeps its own name here. An import can give the recipe another one. */
 export function fileSignatureViewOf(member: { name: string }, token: RecipeToken | undefined, judge: RecipeJudge | undefined) {
   return viewOf(token, judge, async release => covers(release, { member, hash: await recipeContentHash(member) }))
 }
@@ -113,7 +112,7 @@ export function needsNewSignature(token: RecipeToken, judge: RecipeJudge): boole
  * - The recipe keeps `member` only when this device writes another one for it, or cannot read what the author signed.
  */
 export async function importedFieldsOf(recipe: KeptRecipe, member: { name: string }, token: RecipeToken | undefined, view: RecipeSignatureView): Promise<Pick<Recipe, 'signed' | 'file'>> {
-  const stored = await recipeHashOf(recipe)
+  const stored = await recipeContentHash(writtenMemberOf(recipe))
   const writes = view.standing !== 'newer' && stored === await recipeContentHash(member)
   return {
     ...(token && view.standing !== 'invalid' ? { signed: token } : {}),

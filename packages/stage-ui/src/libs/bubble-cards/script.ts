@@ -382,10 +382,6 @@ function evaluateModule(runtime: QuickJSRuntime, context: QuickJSContext, source
   return state.value
 }
 
-function stoppedMessage(name: string) {
-  return `The recipe of the module ${name} stopped, so its code does not run.`
-}
-
 /** Walks the keys of a path from `exports` and reads the value there with `use`. A step on no object reads undefined. */
 function at<T>(context: QuickJSContext, exports: QuickJSHandle, path: readonly string[], use: (handle: QuickJSHandle) => T): T {
   // `context.undefined` is static, so disposing it does nothing.
@@ -447,7 +443,7 @@ export class CardScript {
   static async load(source: string, name: string, mayRun: () => boolean): Promise<CardScript> {
     const quickjs = await getQuickJS()
     if (!mayRun())
-      throw new Error(stoppedMessage(name))
+      throw new Error(`The recipe of the module ${name} stopped before its code ran.`)
     const runtime = quickjs.newRuntime()
     runtime.setMemoryLimit(MEMORY_LIMIT_BYTES)
     runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
@@ -663,7 +659,7 @@ export class CardScript {
    */
   private invoke(path: readonly string[], args: unknown[]): CallOutcome {
     if (!this.mayRun())
-      return { error: stoppedMessage(this.name) }
+      return { error: `The recipe of the module ${this.name} stopped, so its code does not run.` }
     this.runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
     const context = this.runtime.newContext()
     let exports: QuickJSHandle | undefined

@@ -2,8 +2,7 @@ import type { MaybeRefOrGetter } from 'vue'
 
 import type { BubbleCardEntry, BubbleCardOwner } from '../../../libs/bubble-cards'
 import type { CardScript } from '../../../libs/bubble-cards/script'
-import type { Recipe } from '../../../stores/recipes'
-import type { ApprovalRow } from '../../../tools/approval'
+import type { PreviewedCards, Recipe } from '../../../stores/recipes'
 
 import { errorMessageFrom } from '@moeru/std'
 import { effectScope, nextTick, onScopeDispose, readonly, shallowRef, toValue, watch } from 'vue'
@@ -12,13 +11,8 @@ import { recipeCardKind } from '../../../libs/bubble-cards'
 import { useRecipesStore } from '../../../stores/recipes'
 import { chatBubbleCards, defineScriptCard } from './bubble-cards'
 
-/**
- * What makes the cards of a preview. Without `shown`, the cards belong to the stored recipe `id`, and follow its block.
- *
- * A card of the chat outlives the change that it shows, so it brings the version that it showed in `shown`. A card from
- * before the app kept versions has `unknown`.
- */
-export type RecipeCardSource = Pick<Recipe, 'id' | 'module' | 'cards'> & { shown?: NonNullable<ApprovalRow['cards']>['version'] | 'unknown' }
+/** What makes the cards of a preview. */
+export type RecipeCardSource = Pick<Recipe, 'module' | 'cards'> & PreviewedCards
 
 /** The cards of a recipe with the script that draws them. `dispose` frees the script. */
 export interface LoadedRecipeCards {
@@ -28,17 +22,9 @@ export interface LoadedRecipeCards {
   dispose: () => void
 }
 
-function isBlocked({ id, shown }: RecipeCardSource): boolean {
-  const { blocked, blockOfVersion, revocations } = useRecipesStore()
-  if (!shown)
-    return blocked.has(id)
-  // Nothing tells whether a list covers an unknown version, so its cards show their text as soon as there is a list.
-  return shown === 'unknown' ? revocations.length > 0 : blockOfVersion(shown) !== undefined
-}
-
 /** What makes the cards of a recipe, as one value to compare. */
 function sourceOf(recipe: RecipeCardSource) {
-  return JSON.stringify([recipe.id, recipe.module, recipe.cards, isBlocked(recipe)])
+  return JSON.stringify([recipe.id, recipe.module, recipe.cards, useRecipesStore().isPreviewBlocked(recipe)])
 }
 
 /**
@@ -50,7 +36,7 @@ function sourceOf(recipe: RecipeCardSource) {
  * @param mayRun Whether the code can run now. It answers before each run.
  * @default mayRun refuses a blocked recipe, as a preview needs it
  */
-export async function loadRecipeCards(recipe: RecipeCardSource, mayRun = () => !isBlocked(recipe)): Promise<LoadedRecipeCards> {
+export async function loadRecipeCards(recipe: RecipeCardSource, mayRun = () => !useRecipesStore().isPreviewBlocked(recipe)): Promise<LoadedRecipeCards> {
   const cards = recipe.cards ?? []
   const owner: BubbleCardOwner = { type: 'recipe', id: recipe.id }
   // A block can start or end while the module loads. A preview compares `source` with the recipe of then, and loads again.

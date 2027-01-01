@@ -1,4 +1,4 @@
-export { publishedOf, recipeContentHash, recipeHashOf } from './content-hash'
+export { publishedOf, recipeContentHash } from './content-hash'
 export type { KeptRecipe } from './content-hash'
 export { blockOf, fileSignatureViewOf, importedFieldsOf, needsNewSignature, passedOnOf, revocationOf, signatureViewOf, versionMarkOf } from './standing'
 export type { RecipeJudge, RecipeSignatureView, RecipeStanding, RecipeVersionMark } from './standing'

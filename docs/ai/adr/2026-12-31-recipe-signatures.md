@@ -100,7 +100,7 @@ The list is complete, and the client compares it on the device. So a request doe
 - A change that waits for the approval of the owner has the block of its recipe. It also has a block of the version that it shows, and of the version that the approval saves. These two differ after the owner edited the recipe meanwhile.
 - An approval, a restore, or a backup never puts a blocked version in the place of the current one. The write compares the content that it saves with the list that the device has at that moment. Another window can change both of them after a page showed them. The owner can still read and reject the version.
 - A client compares a recipe with the list before each run of its code, because the list can change while the code loads or waits.
-- An approval card stays in the chat after the change and the recipe are gone. It keeps the content hash and the token of the version that it shows, so a block still finds that version. If a card has neither and the client has a list, the card shows the text of its example.
+- An approval card stays in the chat after the change and the recipe are gone. It keeps the content hash and the token of the version that it shows, so a block still finds that version. While the change waits for the owner, the card also has the blocks of the change. If a card has neither and the client has a list, the card shows the text of its example.
 
 | Scope | Target | Covers |
 | --- | --- | --- |

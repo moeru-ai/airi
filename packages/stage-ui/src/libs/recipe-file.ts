@@ -25,7 +25,7 @@ export interface RecipeFile {
   recipe: RecipeFields
   /** The `recipe` member as the file has it, also with the keys that this version does not know. The signature covers it. */
   content: { name: string }
-  /** The token of the signature. A file without a token, or with one that is no token, has none. */
+  /** A file whose `signature` is no token reads as unsigned. */
   token?: RecipeToken
 }
 

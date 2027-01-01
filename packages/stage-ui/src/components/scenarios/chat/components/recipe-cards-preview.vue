@@ -23,6 +23,7 @@ const props = withDefaults(defineProps<{
     module?: string
     cards: RecipeCard[]
     shown?: RecipeCardSource['shown']
+    waits?: boolean
   }
   /**
    * Whether the cards take presses.

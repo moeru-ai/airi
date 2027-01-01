@@ -1,8 +1,8 @@
-import type { Recipe, RecipeContent, RecipePermission, RecipeToken } from '@proj-airi/core-agent'
+import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 import type { RecipeRevocation } from '@proj-airi/server-sdk-shared'
 
 import type { RecipeHistoryEntry } from '../database/repos/recipe-history.repo'
-import type { RecipeAcceptResult, RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord, RecipeRestoreResult, RecipeHistory as StoredRecipeHistory } from '../database/repos/recipes.repo'
+import type { RecipeAcceptResult, RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord, RecipeRestoreResult, RecipeSigning, RecipeHistory as StoredRecipeHistory } from '../database/repos/recipes.repo'
 import type { DocumentCollection } from '../libs/account-sync/document-collection'
 import type { RunningRecipe } from '../libs/bubble-cards/recipe-scripts'
 import type { RecipeTrust, RecipeVersionMark, VerifiedTrust } from '../libs/recipe-signature'
@@ -35,6 +35,18 @@ export type { DecisionAction, Recipe, RecipeCard, RecipePermission } from '@proj
 
 /** An entry of the history of a recipe, with the block that the recipe has after a restore of it. */
 export type RecipeVersion = RecipeHistoryEntry & { block?: RecipeRevocation }
+
+/**
+ * The recipe whose cards a preview draws. Without `shown`, the cards belong to the stored recipe `id` and follow its block.
+ *
+ * An approval card outlives the change that it shows, so it brings the version that it showed in `shown`. A card from before
+ * the app kept versions has `unknown`. While the change `id` waits for the owner, `waits` adds the blocks of the change.
+ */
+export interface PreviewedCards {
+  id: string
+  shown?: RecipeVersionMark & { recipeId: string } | 'unknown'
+  waits?: boolean
+}
 
 /** See `recipesRepo.history`. */
 export interface RecipeHistory extends Pick<StoredRecipeHistory, 'waiting'> {
@@ -97,6 +109,13 @@ export const useRecipesStore = defineStore('recipes', () => {
   function blockOfVersion({ recipeId, ...mark }: RecipeVersionMark & { recipeId?: string }): RecipeRevocation | undefined {
     const block = blocked.value.get(recipeId ?? '')
     return block && block.scope !== 'release' ? block : revocationOf(verified.value, mark)
+  }
+
+  function isPreviewBlocked({ id, shown, waits }: PreviewedCards): boolean {
+    if ((!shown || waits) && blocked.value.has(id))
+      return true
+    // Nothing tells whether a list covers an unknown version, so its cards show their text as soon as there is a list.
+    return shown === 'unknown' ? revocations.value.length > 0 : shown !== undefined && blockOfVersion(shown) !== undefined
   }
 
   /**
@@ -204,10 +223,10 @@ export const useRecipesStore = defineStore('recipes', () => {
     return insert({ ...recipe, id: `${source}:${nanoid()}`, source, approved: false, enabled: false, ...kept }, { freeNames: source === 'imported' })
   }
 
-  /** Stores the signature that Cloud gave a recipe in place of `over`. See `recipesRepo.sign`. */
-  async function setSignature(id: string, token: RecipeToken, over: RecipeToken | undefined) {
-    const took = await recipesRepo.sign(id, token, over, Date.now())
-    await publish([id])
+  /** Stores signatures of Cloud. Resolves to the ids of the recipes that took theirs. See `recipesRepo.sign`. */
+  async function setSignatures(signatures: readonly RecipeSigning[]) {
+    const took = await recipesRepo.sign(signatures, Date.now())
+    await publish(took)
     return took
   }
 
@@ -411,6 +430,7 @@ export const useRecipesStore = defineStore('recipes', () => {
     revocations,
     blocked,
     blockOfVersion,
+    isPreviewBlocked,
     runs,
     scriptOf: (recipe: RunningRecipe) => scripts.of(recipe),
     usable,
@@ -422,7 +442,7 @@ export const useRecipesStore = defineStore('recipes', () => {
     approve,
     add,
     propose,
-    setSignature,
+    setSignatures,
     setTrust,
     proposeChange,
     accept,

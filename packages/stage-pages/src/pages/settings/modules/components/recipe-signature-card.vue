@@ -11,7 +11,7 @@ import { Alert, Avatar, Button, CopyableLabel, Input, SelectTab, TRANSITION_VERT
 import { usePreferredReducedMotion } from '@vueuse/core'
 import { getYear, intlFormat } from 'date-fns'
 import { millisecondsInSecond } from 'date-fns/constants'
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
@@ -118,9 +118,14 @@ const ready = computed(() => license.value !== '' && (!holds.value || holder.val
 /** The owner takes the change of the license back, so the edge goes back too. */
 let back = false
 const signing = ref(false)
-const failure = ref<SignFailure>()
-/** Cloud can refuse a new signature without a press too, after the key of the signature leaked. */
-const shownFailure = computed(() => failure.value ?? signatures.refusals.get(props.recipe.signed?.payload ?? ''))
+const failure = shallowRef<SignFailure>()
+/** Cloud can refuse to renew the signature of the recipe without a press too, after its key leaked. */
+const refusedRenewal = computed(() => signatures.refusals.get(props.recipe.signed?.payload ?? ''))
+const shownFailure = computed(() => failure.value ?? refusedRenewal.value)
+/** A changed recipe keeps the signature of an earlier version, so a refused renewal is about that version. */
+const blockedTitle = computed(() => props.view.standing === 'changed' && release.value && shownFailure.value === refusedRenewal.value
+  ? t('settings.pages.modules.memory-long-term.recipes.signature.version_blocked', { version: release.value.version })
+  : t('settings.pages.modules.memory-long-term.recipes.signature.standings.blocked'))
 watch([license, holder], () => failure.value = undefined)
 async function submit() {
   back = false
@@ -274,11 +279,11 @@ const footKey = computed(() => drafting.value ? 'actions' : details.value.length
 const layerOf = (box: HTMLElement | null) => box?.querySelector<HTMLElement>(':scope > [data-layer]:not([data-leaving])')
 
 watch(headKey, () => {
-  if (!sweep.still())
+  if (!sweep.still.value)
     void moveBottomEdge(head.value, () => layerOf(head.value))
 }, { flush: 'pre' })
 watch(footKey, () => {
-  if (!sweep.still())
+  if (!sweep.still.value)
     void moveBottomEdge(foot.value, () => layerOf(foot.value))
 }, { flush: 'pre' })
 
@@ -293,7 +298,7 @@ const sliding = ref(false)
 watch(drafting, async (now) => {
   const row = licenseRow.value
   const index = licenses.value.findIndex(option => option.value === (release.value?.license ?? license.value))
-  if (sweep.still() || !row || index < 0)
+  if (sweep.still.value || !row || index < 0)
     return
   const optionText = () => row.querySelectorAll('[role=radio]')[index]?.querySelector<HTMLElement>('span:last-child')
   const lookOf = (text: HTMLElement) => {
@@ -518,7 +523,7 @@ const LABEL = 'm-0 text-xs font-normal text-neutral-500 dark:text-neutral-400'
             <Alert
               v-else
               :tone="shownFailure.state === 'revoked' ? 'danger' : 'warning'"
-              :title="shownFailure.state === 'revoked' ? t('settings.pages.modules.memory-long-term.recipes.signature.standings.blocked') : t('settings.pages.modules.memory-long-term.recipes.signature.taken_down')"
+              :title="shownFailure.state === 'revoked' ? blockedTitle : t('settings.pages.modules.memory-long-term.recipes.signature.taken_down')"
               live="polite"
             >
               {{ t('settings.pages.modules.memory-long-term.recipes.signature.reason', { reason: shownFailure.reason, id: shownFailure.caseId }) }}
