@@ -52,6 +52,12 @@ export const useAccountVoicesStore = defineStore('account-voices', () => {
     })
   }
 
+  /** Reads the mirror again after a write, unless another account signed in meanwhile. */
+  async function reloadIf(userId: string) {
+    if (accountId === userId)
+      await load(userId)
+  }
+
   function requireAccount() {
     if (!accountId)
       throw new Error('Voices need a signed-in account')
@@ -66,8 +72,10 @@ export const useAccountVoicesStore = defineStore('account-voices', () => {
       return
     const document = (await documentMirrorRepo.get(VOICES_FEED, userId)).documents[id]
     const field = document?.fields.find(candidate => candidate.key === voiceDocumentFields.name)
+    if (accountId !== userId)
+      return
     await clientOf(userId).push(id, [{ key: voiceDocumentFields.name, baseRevision: field?.revision ?? 0, value: name }])
-    await load(userId)
+    await reloadIf(userId)
   }
 
   /** Removes a voice from the account. Getting it on the market again adds it back. */
@@ -77,7 +85,7 @@ export const useAccountVoicesStore = defineStore('account-voices', () => {
     if (!voice)
       return
     await clientOf(userId).remove(id, voice.revision)
-    await load(userId)
+    await reloadIf(userId)
   }
 
   return { voices, load, rename, remove }
