@@ -24,6 +24,20 @@ const marketFileSchema = strictObject({
   format: optional(pipe(string(), nonEmpty())),
 })
 
+/** One item that an acquired character uses, with the latest version of the item. */
+const marketRequirementSchema = strictObject({
+  itemId: marketItemIdSchema,
+  kind: picklist(['model', 'background', 'voice']),
+  version: marketVersionSchema,
+  /** The title of the listing, the name of a new row. */
+  title: optional(pipe(string(), nonEmpty())),
+  coverUrl: optional(marketUrlSchema),
+  content: record(string(), unknown()),
+  files: optional(array(marketFileSchema)),
+  /** The id that the card of the character uses for the item. A voice has none, because the card holds its values. */
+  localId: optional(pipe(string(), nonEmpty(), maxLength(256))),
+})
+
 /**
  * Cloud facts published by AIRI Cloud (`proj-airi/backend`) for the Resource API: analytics anchors and market
  * acquisitions that the API writes into the account.
@@ -54,8 +68,9 @@ export const cloudEventsStream = defineStream({
     /**
      * A user got the latest version of a market item. `content` is the content of that version.
      *
-     * `title`, `coverUrl`, and `files` came after the first release of the event, so they are optional. The consumer
-     * deploys first and takes both shapes. A model, a background, or a voice without them goes to the dead letters.
+     * `title`, `coverUrl`, `files`, and `requires` came after the first release of the event, so they are optional.
+     * The consumer deploys first and takes both shapes. A model, a background, or a voice without them goes to the
+     * dead letters.
      */
     'market.item_acquired': {
       version: 1,
@@ -71,6 +86,8 @@ export const cloudEventsStream = defineStream({
         coverUrl: optional(marketUrlSchema),
         /** Each Cloud file that the content or the cover names. Empty for a character or a voice. */
         files: optional(array(marketFileSchema)),
+        /** The items that a character uses. The user gets each of them with the character. Only a character has them. */
+        requires: optional(array(marketRequirementSchema)),
       }),
     },
     /** The author of a market item published a new version. An event without `kind` comes from an older Cloud. */

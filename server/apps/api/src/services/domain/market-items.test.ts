@@ -1,8 +1,9 @@
 import type { Database } from '../../libs/db'
 import type { ObjectStore } from '../adapters/object-store'
-import type { MarketAcquisition, MarketFile } from './market-items'
+import type { MarketAcquisition, MarketFile, MarketRequirement } from './market-items'
 
 import { ApiError } from '@proj-airi/backend-shared/http'
+import { decodeAccountId } from '@proj-airi/server-sdk-shared/v2'
 import { and, eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 
@@ -450,6 +451,108 @@ describe('marketItemService', () => {
     it('returns false for a file type that a background does not take', async () => {
       expect(await acquireBackground('event-1', 1, marketFile('motion', { contentType: 'application/x-vmd' }))).toBe(false)
       expect(await db.select().from(schema.accountFiles)).toEqual([])
+    })
+
+    it('gives a new background an id that encodes a local background id', async () => {
+      await acquireBackground('event-1', 1)
+
+      const [row] = await db.select().from(schema.accountFiles)
+      expect(decodeAccountId(row.id)).toMatch(/^bg-/)
+    })
+  })
+
+  describe('characters with the items that they use', () => {
+    const modelFile = marketFile('model', { contentType: 'model/gltf-binary', format: 'vrm' })
+    const image = marketFile('room', { contentType: 'image/webp' })
+
+    const modelRequirement: MarketRequirement = { itemId: 'mio', kind: 'model', version: 3, title: 'Mio', content: { format: 'vrm', url: modelFile.url }, files: [modelFile], localId: 'author-model' }
+    const backgroundRequirement: MarketRequirement = { itemId: 'room', kind: 'background', version: 1, title: 'Room', content: { url: image.url }, files: [image], localId: 'bg-author-room' }
+    const voiceRequirement: MarketRequirement = { itemId: 'calm', kind: 'voice', version: 1, title: 'Calm Voice', content: { provider: 'azure', voiceId: 'calm-1' } }
+
+    function cardUsing(name: string) {
+      return {
+        name,
+        extensions: { airi: {
+          avatarModels: [{ id: 'default', displayModelId: 'author-model', name: 'Default' }, { id: 'preset', displayModelId: 'preset-vrm-1' }],
+          modules: { activeBackgroundId: 'bg-author-room', speech: { provider: 'azure', voice_id: 'calm-1' } },
+        } },
+      }
+    }
+
+    function acquireCharacter(eventId: string, itemId: string, requires: MarketRequirement[]) {
+      return market.receiveAcquisition({ eventId, userId: 'user-1', itemId, kind: 'character', version: 1, content: { card: cardUsing(itemId) }, requires })
+    }
+
+    it('writes each used item into the library and moves the card to their rows', async () => {
+      expect(await acquireCharacter('event-1', 'iru', [modelRequirement, backgroundRequirement, voiceRequirement])).toBe(true)
+
+      const [model] = await models.list('user-1')
+      expect(model).toMatchObject({ name: 'Mio', market: { itemId: 'mio', version: 3 } })
+      const [background] = await db.select().from(schema.accountFiles)
+      expect(background).toMatchObject({ marketItemId: 'room', marketEventId: 'event-1' })
+      const { documents } = await voices.list('user-1')
+      expect(documents.map(fieldsOf)).toMatchObject([{ '/name': 'Calm Voice', [SOURCE]: { itemId: 'calm', version: 1 } }])
+
+      const card = await liveCardOf('user-1')
+      expect(card?.fields['/extensions/airi/avatarModels']).toEqual([{ id: 'default', displayModelId: model.id, name: 'Default' }, { id: 'preset', displayModelId: 'preset-vrm-1' }])
+      expect(card?.fields['/extensions/airi/modules/activeBackgroundId']).toBe(decodeAccountId(background.id))
+      expect(card?.fields['/extensions/airi/modules/speech']).toEqual({ provider: 'azure', voice_id: 'calm-1' })
+    })
+
+    it('keeps one row of an item that two characters use, at the version that the account has', async () => {
+      await acquireCharacter('event-1', 'iru', [modelRequirement])
+      const [model] = await models.list('user-1')
+
+      await acquireCharacter('event-2', 'nova', [{ ...modelRequirement, version: 4 }])
+
+      const listed = await models.list('user-1')
+      expect(listed).toHaveLength(1)
+      expect(listed[0]).toMatchObject({ id: model.id, revision: model.revision, market: { itemId: 'mio', version: 3 } })
+      expect((await liveCardOf('user-1', 'nova'))?.fields['/extensions/airi/avatarModels']).toMatchObject([{ displayModelId: model.id }, {}])
+    })
+
+    it('uses a model that the user got before the character', async () => {
+      await market.receiveAcquisition({ eventId: 'event-0', userId: 'user-1', ...modelRequirement, localId: undefined })
+      const [model] = await models.list('user-1')
+
+      await acquireCharacter('event-1', 'iru', [modelRequirement])
+
+      expect(await models.list('user-1')).toHaveLength(1)
+      expect((await liveCardOf('user-1'))?.fields['/extensions/airi/avatarModels']).toMatchObject([{ displayModelId: model.id }, {}])
+    })
+
+    it('adds a new row for an item that the user deleted', async () => {
+      await acquireCharacter('event-1', 'iru', [modelRequirement])
+      const [deleted] = await models.list('user-1')
+      await models.remove('user-1', deleted.id, deleted.revision)
+
+      await acquireCharacter('event-2', 'iru', [modelRequirement])
+
+      const live = (await models.list('user-1')).filter(row => !row.deletedAt)
+      expect(live).toHaveLength(1)
+      expect(live[0].id).not.toBe(deleted.id)
+      expect((await liveCardOf('user-1'))?.fields['/extensions/airi/avatarModels']).toMatchObject([{ displayModelId: live[0].id }, {}])
+    })
+
+    it('changes nothing on a second delivery of the same event', async () => {
+      await acquireCharacter('event-1', 'iru', [modelRequirement, backgroundRequirement])
+      await acquireCharacter('event-1', 'iru', [modelRequirement, backgroundRequirement])
+
+      expect(await models.list('user-1')).toHaveLength(1)
+      expect(await db.select().from(schema.accountFiles)).toHaveLength(1)
+      expect(await cardsOf('user-1')).toHaveLength(1)
+    })
+
+    it('writes nothing when a used item does not fit its kind', async () => {
+      expect(await acquireCharacter('event-1', 'iru', [modelRequirement, { ...backgroundRequirement, files: undefined }])).toBe(false)
+
+      expect(await models.list('user-1')).toEqual([])
+      expect(await cardsOf('user-1')).toEqual([])
+    })
+
+    it('returns false for requires on a kind that names no other item', async () => {
+      expect(await market.receiveAcquisition({ eventId: 'event-1', userId: 'user-1', ...modelRequirement, requires: [voiceRequirement] })).toBe(false)
+      expect(await models.list('user-1')).toEqual([])
     })
   })
 })

@@ -236,6 +236,11 @@ describe('createApiStreamConsumers', () => {
       id: 'market-acquire-2',
       payload: { userId: 'user-6', itemId: 'item-2', kind: 'background', version: 1, title: 'Room', content: { url: file.url }, files: [file] },
     })
+    const requirement = { itemId: 'item-2', kind: 'background' as const, version: 1, title: 'Room', content: { url: file.url }, files: [file], localId: 'bg-room' }
+    await cloudEvents.publish('market.item_acquired', {
+      id: 'market-acquire-3',
+      payload: { userId: 'user-6', itemId: 'item-3', kind: 'character', version: 1, content: { card: { name: 'Nova' } }, requires: [requirement] },
+    })
     await cloudEvents.publish('market.item_updated', {
       id: 'market-item-updated:item-1:3',
       payload: { itemId: 'item-1', version: 3 },
@@ -246,7 +251,7 @@ describe('createApiStreamConsumers', () => {
     })
 
     await vi.waitFor(() => expect(marketItemService.receiveUpdate).toHaveBeenCalledTimes(2))
-    expect(marketItemService.receiveAcquisition).toHaveBeenCalledTimes(2)
+    expect(marketItemService.receiveAcquisition).toHaveBeenCalledTimes(3)
     expect(marketItemService.receiveAcquisition).toHaveBeenNthCalledWith(1, {
       eventId: 'market-acquire-1',
       userId: 'user-6',
@@ -264,6 +269,15 @@ describe('createApiStreamConsumers', () => {
       title: 'Room',
       content: { url: file.url },
       files: [file],
+    })
+    expect(marketItemService.receiveAcquisition).toHaveBeenNthCalledWith(3, {
+      eventId: 'market-acquire-3',
+      userId: 'user-6',
+      itemId: 'item-3',
+      kind: 'character',
+      version: 1,
+      content: { card: { name: 'Nova' } },
+      requires: [requirement],
     })
     expect(marketItemService.receiveUpdate).toHaveBeenNthCalledWith(1, { itemId: 'item-1', version: 3 })
     expect(marketItemService.receiveUpdate).toHaveBeenNthCalledWith(2, { itemId: 'item-2', kind: 'background', version: 2 })

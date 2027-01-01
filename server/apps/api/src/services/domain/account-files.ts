@@ -12,7 +12,7 @@ import type { UploadSessionService } from './upload-sessions'
 import { Buffer } from 'node:buffer'
 
 import { ApiError, createConflictError, createNotFoundError, createPayloadTooLargeError, createPaymentRequiredError, createTooManyRequestsError } from '@proj-airi/backend-shared/http'
-import { AccountFileKindSchema } from '@proj-airi/server-sdk-shared'
+import { ACCOUNT_FILE_ID_MAX_LENGTH, AccountFileKindSchema, BACKGROUND_LOCAL_ID_PREFIX, decodeAccountId, encodeAccountId } from '@proj-airi/server-sdk-shared'
 import { isAfter } from 'date-fns'
 import { and, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 
@@ -21,6 +21,7 @@ import * as v from 'valibot'
 import { accountFiles } from '../../schemas/account-files'
 import { recordChanges } from './account-changes'
 import { createMarketDirectoryHome, downloadUrlOf, marketSourceOfRow } from './market-directory-home'
+import { nanoid } from '../../utils/id'
 import { marketFileOf } from './market-items'
 
 const PURPOSE = 'account-file'
@@ -196,6 +197,14 @@ export function createAccountFileService(
         category: 'file',
         lockAccount: (tx, ownerId) => uploads.lockOwner(tx, ownerId),
         emit: emitPush,
+        // A device finds a background under its local id, and the id of its account file encodes that local id.
+        newRowId: () => {
+          const id = encodeAccountId(`${BACKGROUND_LOCAL_ID_PREFIX}${nanoid()}`, ACCOUNT_FILE_ID_MAX_LENGTH)
+          if (!id)
+            throw new Error('A background id is longer than an account file id can be')
+          return id
+        },
+        referenceOf: id => decodeAccountId(id),
         prepare: (acquisition) => {
           const content = v.safeParse(MarketBackgroundContentSchema, acquisition.content)
           if (!content.success || !acquisition.title)

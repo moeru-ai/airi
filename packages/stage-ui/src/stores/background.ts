@@ -1,5 +1,6 @@
 import type { AccountFilesChange } from './account-files'
 
+import { BACKGROUND_LOCAL_ID_PREFIX } from '@proj-airi/server-sdk-shared/v2'
 import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
@@ -11,7 +12,6 @@ import cuteStreamingRoomWithPastelDecorUrl from '../assets/backgrounds/cute-stre
 
 import { listRawItems, storage } from '../database/storage'
 import { ACCOUNT_FILES_CHANNEL, useAccountFilesStore } from './account-files'
-import { BACKGROUND_ID_PREFIX } from './account-files/backgrounds'
 import { useAiriCardStore } from './modules/airi-card'
 
 /** A journal image that an earlier release stored under the `image-journal-` prefix. */
@@ -59,7 +59,7 @@ const BUILTIN_BACKGROUNDS = [
 // Removal condition: when this store is merged with stage-layouts' store, or
 // the string id collision is enforced at the type level.
 export const useBackgroundStore = defineStore('background-entries', () => {
-  const STORAGE_PREFIX = BACKGROUND_ID_PREFIX
+  const STORAGE_PREFIX = BACKGROUND_LOCAL_ID_PREFIX
   const accountFiles = useAccountFilesStore()
 
   const entries = ref<Map<string, BackgroundEntry>>(new Map())

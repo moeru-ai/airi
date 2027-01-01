@@ -15,6 +15,15 @@ export const MARKET_UPDATE_PAGE_SIZE = 100
 
 export type MarketItemKind = 'character' | 'model' | 'background' | 'voice'
 
+/** The kinds that a character can use. Cloud lists them in the `requires` of the character. */
+export type MarketDependencyKind = Exclude<MarketItemKind, 'character'>
+
+/**
+ * The order in which one acquisition takes the account locks of its kinds. Every acquisition takes them in this
+ * order, so two acquisitions of one account never wait on each other.
+ */
+const LOCK_ORDER: readonly MarketItemKind[] = ['model', 'background', 'voice', 'character']
+
 /** A Cloud file that the content of a version names, with the facts that Cloud checked when the author published it. */
 export interface MarketFile {
   /** The same text as the link in the content. */
@@ -41,6 +50,30 @@ export interface MarketAcquisition {
   content: Record<string, unknown>
   /** Each Cloud file that the content or the cover names. Without it, a model or a background cannot be written. */
   files?: MarketFile[]
+  /** The items that a character uses. The user gets each of them together with the character. */
+  requires?: MarketRequirement[]
+}
+
+/** One item that an acquired character uses, with the latest version of the item. */
+export interface MarketRequirement {
+  itemId: string
+  kind: MarketDependencyKind
+  version: number
+  title?: string
+  coverUrl?: string
+  content: Record<string, unknown>
+  files?: MarketFile[]
+  /** The id that the card of the character uses for the item. A voice has none: the card holds its values. */
+  localId?: string
+}
+
+/** One id of a card that names an item of the character, and the id that the card uses for the row of the item in the account. */
+export interface MarketReference {
+  kind: MarketDependencyKind
+  /** The id in the card as the author published it. */
+  localId: string
+  /** The id that a card of this account uses for the row. */
+  accountId: string
 }
 
 /** What one row of the item holds now, read under the lock of the row. */
@@ -86,11 +119,58 @@ export interface MarketItemHome {
   pageOfItem: (itemId: string, after: MarketRowRef | undefined, limit: number) => Promise<MarketRowRef[]>
   /** Changes only the source of one row, inside the transaction of the caller. */
   note: (tx: Transaction, ownerId: string, id: string, change: MarketSourceChange) => Promise<MarketWritten | undefined>
+  /** The id of a new row. Without it, a new row gets a random id. */
+  newRowId?: () => string
+  /**
+   * The id that a card uses for a row, for example the local id of a background. Without it, a card uses the row id.
+   *
+   * @returns `undefined` for a row that no device can find under a local id.
+   */
+  referenceOf?: (id: string) => string | undefined
+  /**
+   * The content of an acquisition with each reference of its card moved to the row in the account. Only a kind whose
+   * content names other items has it, that is a character.
+   */
+  relink?: (content: Record<string, unknown>, references: MarketReference[]) => Record<string, unknown>
 }
 
 export interface MarketRowRef {
   ownerId: string
   id: string
+}
+
+/**
+ * Writes one version of an item into its row in the account, inside the transaction of the caller, under the account
+ * lock of its kind. It writes over the row of the item, or adds a row.
+ *
+ * @returns The id of the row, and the write to publish, or no write when the row holds a newer version.
+ */
+async function writeRow(tx: Transaction, home: MarketItemHome, write: MarketItemWriter, userId: string, item: { itemId: string, version: number }, eventId: string): Promise<{ id: string, written: MarketWritten | undefined }> {
+  const { itemId, version } = item
+  let moved = false
+  const change = (existing: boolean): MarketSourceChange => (state) => {
+    // A deletion takes no account lock, so the row can go or lose its source between the read and its row lock.
+    if (existing && (!state.live || state.source?.itemId !== itemId)) {
+      moved = true
+      return undefined
+    }
+    const known = state.live && state.source?.itemId === itemId ? state.source : undefined
+    // `acquire` always takes the latest version, so an entry with an older version than the row is a late
+    // redelivery. It must not write the old content over the newer one.
+    if (known && known.version > version)
+      return undefined
+    const latestVersion = known?.latestVersion !== undefined && known.latestVersion > version ? known.latestVersion : undefined
+    return { itemId, version, ...(latestVersion === undefined ? {} : { latestVersion }) }
+  }
+
+  const [target] = await home.liveRowsOf(tx, userId, itemId)
+  if (target) {
+    const written = await write(tx, userId, target, change(true), eventId)
+    if (!moved)
+      return { id: target, written }
+  }
+  const id = home.newRowId ? home.newRowId() : nanoid()
+  return { id, written: await write(tx, userId, id, change(false), eventId) }
 }
 
 /**
@@ -103,52 +183,64 @@ export interface MarketRowRef {
 export function createMarketItemService(db: Database, homes: Record<MarketItemKind, MarketItemHome>) {
   return {
     /**
-     * Writes the acquired version over the row of the item, or adds a row with a new random id. The row gets the
-     * content of the version and its source. A newer version that the user was told about stays in `latestVersion`.
+     * Writes the acquired version over the row of the item, or adds a row with a new id. The row gets the content of
+     * the version and its source. A newer version that the user was told about stays in `latestVersion`.
      *
      * The row of the item is the first live row of the item in id order. A deleted row stays deleted: getting the
      * item again adds a new row.
      *
-     * @returns `false` when the content does not fit the kind.
+     * A character comes with the items that it uses, in one transaction. An item that the account already has keeps
+     * its row and its version, and its own update notice offers a newer one. Another item gets a new row. The card
+     * then names each of these rows instead of the ids of the author.
+     *
+     * @returns `false` when the content does not fit the kind, or when an item of the character does not fit its kind.
      */
     async receiveAcquisition(acquisition: MarketAcquisition) {
+      const { requires = [], userId, eventId } = acquisition
       const home = homes[acquisition.kind]
-      const write = home.prepare(acquisition)
-      if (!write)
+      const { relink } = home
+      if (!home.prepare(acquisition) || (requires.length > 0 && !relink))
         return false
+      const dependencies: { requirement: MarketRequirement, home: MarketItemHome, write: MarketItemWriter }[] = []
+      for (const requirement of requires) {
+        const write = homes[requirement.kind].prepare({ ...requirement, eventId, userId })
+        if (!write)
+          return false
+        dependencies.push({ requirement, home: homes[requirement.kind], write })
+      }
 
-      const { itemId, version, userId, eventId } = acquisition
       const written = await db.transaction(async (tx) => {
-        await home.lockAccount(tx, userId)
+        const kinds = new Set<MarketItemKind>([acquisition.kind, ...requires.map(requirement => requirement.kind)])
+        for (const kind of LOCK_ORDER.filter(kind => kinds.has(kind)))
+          await homes[kind].lockAccount(tx, userId)
         // A second delivery changes nothing. The event id stays on the row that it wrote, whatever its source is now.
         if (await home.wroteEvent(tx, userId, eventId))
-          return undefined
+          return []
 
-        let moved = false
-        const change = (existing: boolean): MarketSourceChange => (state) => {
-          // A deletion takes no account lock, so the row can go or lose its source between the read and its row lock.
-          if (existing && (!state.live || state.source?.itemId !== itemId)) {
-            moved = true
-            return undefined
+        const results: MarketWritten[] = []
+        const references: MarketReference[] = []
+        for (const { requirement, home: dependencyHome, write } of dependencies) {
+          let [id] = await dependencyHome.liveRowsOf(tx, userId, requirement.itemId)
+          if (!id) {
+            const added = await writeRow(tx, dependencyHome, write, userId, requirement, eventId)
+            id = added.id
+            if (added.written)
+              results.push(added.written)
           }
-          const known = state.live && state.source?.itemId === itemId ? state.source : undefined
-          // `acquire` always takes the latest version, so an entry with an older version than the row is a late
-          // redelivery. It must not write the old content over the newer one.
-          if (known && known.version > version)
-            return undefined
-          const latestVersion = known?.latestVersion !== undefined && known.latestVersion > version ? known.latestVersion : undefined
-          return { itemId, version, ...(latestVersion === undefined ? {} : { latestVersion }) }
+          const accountId = dependencyHome.referenceOf ? dependencyHome.referenceOf(id) : id
+          if (requirement.localId !== undefined && accountId !== undefined)
+            references.push({ kind: requirement.kind, localId: requirement.localId, accountId })
         }
 
-        const [target] = await home.liveRowsOf(tx, userId, itemId)
-        if (target) {
-          const result = await write(tx, userId, target, change(true), eventId)
-          if (!moved)
-            return result
-        }
-        return write(tx, userId, nanoid(), change(false), eventId)
+        const content = relink && references.length > 0 ? relink(acquisition.content, references) : acquisition.content
+        const write = home.prepare({ ...acquisition, content })
+        if (!write)
+          throw new Error(`The ${acquisition.kind} content stopped fitting its kind after its references moved`)
+        const { written } = await writeRow(tx, home, write, userId, acquisition, eventId)
+        return written ? [...results, written] : results
       })
-      written?.publish()
+      for (const result of written)
+        result.publish()
       return true
     },
 

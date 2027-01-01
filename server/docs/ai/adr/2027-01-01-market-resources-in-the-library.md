@@ -29,6 +29,13 @@ Character cards from the market already reach the account. Models, backgrounds, 
 7. The consumer sends an event that the account cannot hold to the dead letters: a model or a background without its file, a file of another type, a voice without a provider. An unknown kind fails the stream schema and goes there too.
 8. The event contract grows without a new version. `market.item_acquired` adds optional `title`, `coverUrl`, and `files`. `market.item_updated` adds an optional `kind`. The consumer deploys first and takes both shapes. A new version number would make an older consumer drop the events, because the stream consumer acknowledges an unknown version.
 9. On a device, voices are read from the account mirror that the change feed fills. The account is the only copy, because the market is the only source of a voice. A rename or a deletion goes to the voice routes. The voices follow the character sync switch, as cards do.
+10. A character comes with the items that it uses. The owner chose a card with a list of the items it uses, not an archive (2027-01-01 21:07 「可以，做」 on the section 「角色带着它用的资源一起走」 of the Cloud ADR). `market.item_acquired` of a character carries an optional `requires`: each item with its `itemId`, `kind`, `version`, `title`, `coverUrl`, `content`, `files`, and the `localId` that the card uses for it. A voice has no `localId`, because the card holds the voice values. In one transaction, under the locks of every kind in one fixed order:
+    - An item that the account already has, that is a live row of that `market_item_id`, keeps its row and its version. Its own update notice offers a newer version.
+    - Another item gets a new row through the same flow, with the event id of the character.
+    - Then the card is written. Each `avatarModels[].displayModelId` and `modules.activeBackgroundId` that equals a `localId` becomes the id of the row in the account. Other places keep their ids, for example a built-in model.
+    - One item that does not fit its kind sends the whole event to the dead letters, and nothing is written.
+    Two characters that use one model leave one row of the model in the library.
+11. A device finds a background under its local id (`bg-…`), and the id of its account file is the base64url of that local id. A new market background gets such an id, and a card names it by the local id. The encoding and the prefix live in `server-sdk-shared` (`account-ids.ts`), so the device and the server share one rule. Backgrounds from the market that got a plain random id before this change cannot reach a device. Only test accounts have them.
 
 ## Scope
 
@@ -37,7 +44,7 @@ Character cards from the market already reach the account. Models, backgrounds, 
 
 ## Non-goals
 
-- Bringing the model of a market character along with it. The owner has not decided.
+- Removing the items of a character from the library when the user deletes the character. They stay.
 - Removing rows when an operator removes an item, and updating by itself.
 - A cache limit or prefetch on devices.
 
@@ -66,7 +73,7 @@ graph LR
 ```text
 server/
   packages/backend-shared/src/redis-stream/streams/cloud-events.ts
-  packages/server-sdk-shared/src/market-source.ts, sync.ts, card-fields.ts, v2.ts
+  packages/server-sdk-shared/src/market-source.ts, sync.ts, card-fields.ts, account-ids.ts, v2.ts
   apps/api/
     drizzle/0046_market_resource_source.sql
     src/app.ts
@@ -77,7 +84,9 @@ server/
 packages/stage-ui/src/
   libs/account-sync/document-feed.ts, index.ts
   libs/account-voices.ts
+  libs/account-sync/file-kind.ts, libs/recipe-sync/recipe-fields.ts (the shared account ids)
   stores/account-voices.ts, account-sync.ts
+  stores/background.ts, stores/account-files/backgrounds.ts (the shared background prefix)
 ```
 
 ## Sequence
@@ -101,6 +110,21 @@ sequenceDiagram
   API-->>Device: sync push: update notice
 ```
 
+A character with the items that it uses:
+
+```mermaid
+sequenceDiagram
+  participant Cloud
+  participant API as Resource API consumer
+  participant Device
+  Cloud->>API: market.item_acquired { kind: character, content, requires: [model X with localId m1, voice Y] }
+  API->>API: locks of model, voice, and character, in that order
+  API->>API: model X: the account has a live row, keep it. Voice Y: no row, add one
+  API->>API: card: displayModelId m1 becomes the row id of model X, then write the card
+  API-->>Device: sync push: voice Y and the card
+  Device->>Device: the card shows model X from the library
+```
+
 ## Deployment
 
 Deploy the API first, then let Cloud send the new fields. Events that the old consumer dropped are sent again from the Cloud acquisitions, with new event ids. That is a production step, and it waits for the owner.
@@ -108,5 +132,6 @@ Deploy the API first, then let Cloud send the new fields. Events that the old co
 ## Test plan
 
 - `market-items.test.ts`: for each kind, the first acquisition, a second delivery, a new row after a deletion, a late older version, and an update notice that changes only `latestVersion`. Random ids, and a card with an old `market-<itemId>` id. The market link from the download routes, and the quota without market rows. Content that the kind cannot hold.
+- `market-items.test.ts`, characters with `requires`: every used item reaches the library and the card names its rows, a second character keeps one row at the version that the account has, an item that the user got before, a new row after a deletion, a second delivery, nothing written when one item does not fit, and `requires` on another kind. A new background id decodes to a `bg-` local id.
 - `consumers/index.test.ts`: both event shapes, a dead letter for content that the account cannot hold, and one for an unknown kind.
 - `account-voices.test.ts`: the device reads voices from the mirror.

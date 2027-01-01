@@ -4,15 +4,12 @@ import type { DownloadSource, UploadTarget } from '../file-transfer/transfer'
 import type { SyncKind, SyncPushResult, SyncRefusalReason, SyncRefusedItem, SyncRunContext } from './engine'
 import type { AccountFileClient } from './file-client'
 
+import { ACCOUNT_FILE_ID_MAX_LENGTH, decodeAccountId, encodeAccountId } from '@proj-airi/server-sdk-shared/v2'
 import { nanoid } from 'nanoid'
 
 import { TransferRequestError } from '../file-transfer/request-error'
 import { downloadVerified, putToTarget, sha256Hex } from '../file-transfer/transfer'
-import { decodeAccountId, encodeAccountId } from './account-ids'
 import { AccountSyncRequestError } from './client'
-
-/** The id of an account file has at most this many characters. */
-const ACCOUNT_FILE_ID_MAX_LENGTH = 128
 
 /**
  * The account file id of a local file. See {@link encodeAccountId}. A reference to the local id, for example the active
