@@ -404,6 +404,9 @@ export interface AccountFileDownloaderOptions {
  *
  * @returns The bytes, or `undefined` when the directory of the account does not list the file.
  */
+/** A file whose checksum changes during this many downloads in a row waits for its next change message. */
+const MAX_DOWNLOAD_ATTEMPTS = 3
+
 export function createAccountFileDownloader(options: AccountFileDownloaderOptions) {
   const transport = options.transport ?? defaultTransport
   const adapters = new Map(options.adapters.map(adapter => [adapter.kind, adapter]))
@@ -414,18 +417,28 @@ export function createAccountFileDownloader(options: AccountFileDownloaderOption
     const fileId = encodeAccountFileId(localId)
     if (!adapter || !fileId)
       return undefined
-    const record = (await options.store.getDirectory(accountId)).files[fileId]
-    if (!record || record.kind !== kind || !isCurrent())
-      return undefined
-    const source = await options.client.createDownload(fileId)
-    if (!isCurrent())
-      return undefined
-    const bytes = await transport.download(source)
-    if (!isCurrent())
-      return undefined
-    await adapter.storeBytes(localId, bytes, record)
-    options.onChanged?.(kind)
-    return bytes
+    // A market update can reach the directory during the download. The record is read again before the write, so old
+    // bytes never go under a new record, and a changed checksum downloads again.
+    for (let attempt = 0; attempt < MAX_DOWNLOAD_ATTEMPTS; attempt++) {
+      const record = (await options.store.getDirectory(accountId)).files[fileId]
+      if (!record || record.kind !== kind || !isCurrent())
+        return undefined
+      const source = await options.client.createDownload(fileId)
+      if (!isCurrent())
+        return undefined
+      const bytes = await transport.download(source)
+      if (!isCurrent())
+        return undefined
+      const latest = (await options.store.getDirectory(accountId)).files[fileId]
+      if (!latest || latest.kind !== kind)
+        return undefined
+      if (latest.sha256 !== source.sha256)
+        continue
+      await adapter.storeBytes(localId, bytes, latest)
+      options.onChanged?.(kind)
+      return bytes
+    }
+    return undefined
   }
 
   return {

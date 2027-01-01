@@ -2,6 +2,7 @@ import type { AccountFileAdapter } from '../../libs/account-sync/file-kind'
 import type { BackgroundEntry } from '../background'
 
 import { BACKGROUND_LOCAL_ID_PREFIX } from '@proj-airi/server-sdk-shared/v2'
+import { isEqual } from 'es-toolkit'
 import { prefixStorage } from 'unstorage'
 
 import { listRawItems, storage } from '../../database/storage'
@@ -32,10 +33,20 @@ export const backgroundFileAdapter: AccountFileAdapter = {
   },
 
   async applyRemote(file, localId, accountId) {
+    const market = file.market ?? undefined
     const existing = await backgroundFiles.getItemRaw<BackgroundEntry>(localId)
     if (existing) {
-      if (existing.title !== file.name)
-        await backgroundFiles.setItemRaw<BackgroundEntry>(localId, { ...existing, title: file.name })
+      // The account holds other bytes under this id now, for example a new version from the market. The store
+      // downloads them again, because an entry without bytes waits for its download.
+      const stale = !!existing.sha256 && existing.sha256 !== file.sha256
+      if (existing.title !== file.name || !isEqual(existing.market, market) || stale) {
+        await backgroundFiles.setItemRaw<BackgroundEntry>(localId, {
+          ...existing,
+          title: file.name,
+          market,
+          ...(stale ? { blob: undefined, sha256: undefined } : {}),
+        })
+      }
       return
     }
     await backgroundFiles.setItemRaw<BackgroundEntry>(localId, {
@@ -45,6 +56,7 @@ export const backgroundFileAdapter: AccountFileAdapter = {
       title: file.name,
       createdAt: Date.parse(file.createdAt),
       accountOwnerId: accountId,
+      market,
     })
   },
 
@@ -60,9 +72,9 @@ export const backgroundFileAdapter: AccountFileAdapter = {
       await backgroundFiles.setItemRaw<BackgroundEntry>(localId, { ...existing, accountOwnerId: accountId })
   },
 
-  async storeBytes(localId, bytes) {
+  async storeBytes(localId, bytes, record) {
     const existing = await backgroundFiles.getItemRaw<BackgroundEntry>(localId)
     if (existing)
-      await backgroundFiles.setItemRaw<BackgroundEntry>(localId, { ...existing, blob: bytes })
+      await backgroundFiles.setItemRaw<BackgroundEntry>(localId, { ...existing, blob: bytes, sha256: record.sha256 })
   },
 }

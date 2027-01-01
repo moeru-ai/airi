@@ -6,14 +6,13 @@ import DOMPurify from 'dompurify'
 
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useDownload } from '@proj-airi/stage-ui/composables/download'
-import { MARKET_CARD_UPDATES_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
-import { acquireMarketItem, marketSourceOf } from '@proj-airi/stage-ui/libs/market-cards'
+import { useMarketItemUpdate } from '@proj-airi/stage-ui/composables/use-market-item-update'
+import { marketSourceOf } from '@proj-airi/stage-ui/libs/market-items'
 import { getAiriCardEditorModuleSettings } from '@proj-airi/stage-ui/services/airi-card-editor'
 import { exportAiriCardPackage } from '@proj-airi/stage-ui/services/airi-card-import-export'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
 import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
-import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { Button, GhostButton, IconButton, Select } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
@@ -90,11 +89,12 @@ const displayModelId = computed(() => selectedCard.value
   : '')
 const displayModel = computed(() => displayModelsStore.displayModels.find(model => model.id === displayModelId.value))
 
-const featureFlags = useFeatureFlagsStore()
-const marketSource = computed(() => selectedCard.value && marketSourceOf(selectedCard.value))
-// The update reaches Cloud, so it rolls out behind a flag. The source of the card shows without it.
-const hasMarketUpdate = computed(() => !!marketSource.value?.hasUpdate && featureFlags.isEnabled(MARKET_CARD_UPDATES_FLAG.key))
-const isUpdatingFromMarket = shallowRef(false)
+const marketSource = computed(() => selectedCard.value && marketSourceOf(selectedCard.value.extensions.airi.market))
+const marketUpdates = useMarketItemUpdate()
+const hasMarketUpdate = computed(() => marketUpdates.canUpdate(marketSource.value))
+const isUpdatingFromMarket = computed(() => marketUpdates.isUpdating(marketSource.value))
+/** Gets the latest version of the market item. Account sync brings it to every device, this one too. */
+const handleMarketUpdate = () => marketUpdates.update(marketSource.value)
 
 const isActivating = shallowRef(false)
 const isExportingCard = shallowRef(false)
@@ -115,29 +115,6 @@ async function handleActivate() {
   }
   finally {
     isActivating.value = false
-  }
-}
-
-/**
- * Gets the latest version of the market item. The server writes it over this card, and account sync brings it to
- * every device, this one too.
- */
-async function handleMarketUpdate() {
-  const source = marketSource.value
-  if (!source || isUpdatingFromMarket.value)
-    return
-
-  isUpdatingFromMarket.value = true
-  try {
-    await acquireMarketItem(source.itemId)
-    toast(t('settings.pages.card.market.update_started'))
-  }
-  catch (error) {
-    console.error('Error updating a market character:', error)
-    toast(t('settings.pages.card.market.update_failed'))
-  }
-  finally {
-    isUpdatingFromMarket.value = false
   }
 }
 
@@ -469,7 +446,7 @@ const proseClasses = [
             />
             <!-- The author published a newer version. The card changes only when the user asks for it. -->
             <Button
-              v-if="hasMarketUpdate && isAuthenticated"
+              v-if="hasMarketUpdate"
               icon="i-solar:refresh-linear"
               :label="t('settings.pages.card.market.update')"
               :disabled="isUpdatingFromMarket"

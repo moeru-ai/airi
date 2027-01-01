@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { CardMarketSource } from '@proj-airi/stage-ui/libs/market-cards'
+import type { MarketItemSource } from '@proj-airi/stage-ui/libs/market-items'
 import type { TrashItem } from '@proj-airi/stage-ui/types/trash'
 
 import { SettingsSearchField } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
 import { CHAT_MIGRATION_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
-import { marketSourceOf } from '@proj-airi/stage-ui/libs/market-cards'
+import { marketSourceOf } from '@proj-airi/stage-ui/libs/market-items'
 import { TRASH_RETENTION_DAYS, trashDaysLeft } from '@proj-airi/stage-ui/libs/trash-retention'
 import { getAiriCardEditorModuleSettings } from '@proj-airi/stage-ui/services/airi-card-editor'
 import { AiriCardPackageError, importAiriCardPackage } from '@proj-airi/stage-ui/services/airi-card-import-export'
@@ -89,7 +89,7 @@ interface CardItem {
   version: string
   displayModelId?: string
   /** Where the character came from on the market, so it can be told apart from the built-in one. */
-  marketSource?: CardMarketSource
+  marketSource?: MarketItemSource
 }
 
 watch(inputFiles, async (newFiles) => {
@@ -119,7 +119,7 @@ const cardsArray = computed<CardItem[]>(() =>
     description: card.description,
     version: card.version,
     displayModelId: getAiriCardEditorModuleSettings(card).displayModelId || undefined,
-    marketSource: marketSourceOf(card),
+    marketSource: marketSourceOf(card.extensions.airi.market),
   })),
 )
 
