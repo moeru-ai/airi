@@ -545,6 +545,15 @@ describe('marketItemService', () => {
       expect(await cardsOf('user-1')).toHaveLength(1)
     })
 
+    it('adds no item of an older version that arrives late', async () => {
+      await market.receiveAcquisition({ eventId: 'event-2', userId: 'user-1', itemId: 'iru', kind: 'character', version: 2, content: { card: cardUsing('iru') }, requires: [voiceRequirement] })
+
+      await market.receiveAcquisition({ eventId: 'event-1', userId: 'user-1', itemId: 'iru', kind: 'character', version: 1, content: { card: cardUsing('iru') }, requires: [modelRequirement] })
+
+      expect(await models.list('user-1')).toEqual([])
+      expect((await liveCardOf('user-1'))?.fields[SOURCE]).toEqual({ itemId: 'iru', version: 2 })
+    })
+
     it('writes nothing when a used item does not fit its kind', async () => {
       expect(await acquireCharacter('event-1', 'iru', [modelRequirement, { ...backgroundRequirement, files: undefined }])).toBe(false)
 

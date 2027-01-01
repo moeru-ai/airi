@@ -140,6 +140,21 @@ export interface MarketRowRef {
 }
 
 /**
+ * Reads the source of one row under its row lock, and writes nothing.
+ *
+ * @returns The source, or `undefined` when the row is gone or no longer holds the item.
+ */
+async function liveSourceOf(tx: Transaction, home: MarketItemHome, userId: string, id: string, itemId: string) {
+  let source: MarketSource | undefined
+  await home.note(tx, userId, id, (state) => {
+    if (state.live && state.source?.itemId === itemId)
+      source = state.source
+    return undefined
+  })
+  return source
+}
+
+/**
  * Writes one version of an item into its row in the account, inside the transaction of the caller, under the account
  * lock of its kind. It writes over the row of the item, or adds a row.
  *
@@ -216,12 +231,20 @@ export function createMarketItemService(db: Database, homes: Record<MarketItemKi
         // A second delivery changes nothing. The event id stays on the row that it wrote, whatever its source is now.
         if (await home.wroteEvent(tx, userId, eventId))
           return []
+        // A late redelivery of an older version must not add the items of that version, for example one that the user
+        // deleted since.
+        const [row] = await home.liveRowsOf(tx, userId, acquisition.itemId)
+        const current = row === undefined ? undefined : await liveSourceOf(tx, home, userId, row, acquisition.itemId)
+        if (current && current.version > acquisition.version)
+          return []
 
         const results: MarketWritten[] = []
         const references: MarketReference[] = []
         for (const { requirement, home: dependencyHome, write } of dependencies) {
-          let [id] = await dependencyHome.liveRowsOf(tx, userId, requirement.itemId)
-          if (!id) {
+          const [found] = await dependencyHome.liveRowsOf(tx, userId, requirement.itemId)
+          // A deletion takes no account lock, so the row is read again under its row lock before the card names it.
+          let id = found !== undefined && await liveSourceOf(tx, dependencyHome, userId, found, requirement.itemId) ? found : undefined
+          if (id === undefined) {
             const added = await writeRow(tx, dependencyHome, write, userId, requirement, eventId)
             id = added.id
             if (added.written)
