@@ -1,12 +1,12 @@
 {
-  "version": "0.17.2",
+  "version": "0.17.3",
   "description": "A self-hosted AI companion desktop app with voice chat and game integrations",
   "homepage": "https://airi.moeru.ai/",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/moeru-ai/airi/releases/download/v0.17.2/AIRI-0.17.2-windows-x64-setup.exe#/dl.7z",
-      "hash": "9d3a37930c5cc3fe9f63d6e1eb64936f3c96a4baa2ed4cd869c1d6e7b6295148"
+      "url": "https://github.com/moeru-ai/airi/releases/download/v0.17.3/AIRI-0.17.3-windows-x64-setup.exe#/dl.7z",
+      "hash": "6e7cffd9ea7b8683f3b894b096532a94b7420b7f763e59a42eebb2a4f49643b1"
     }
   },
   "pre_install": [
