@@ -105,6 +105,7 @@ const providerAttributesById = {
   'player2-speech': freeLocal,
   'runcrate': paidCloud,
   'speech-noop': false,
+  'spicygate': paidCloud,
   'together-ai': paidCloud,
   'voicevox': freeLocal,
   'volcengine': paidCloud,
