@@ -14,6 +14,8 @@ import { createI18n } from 'vue-i18n'
 
 import CardDetail from './card-detail.vue'
 
+import 'virtual:uno.css'
+
 // The update gets the market item again on Cloud. The test replaces that one request, the network boundary of the
 // update, so it sees whether the card would be replaced without a Cloud server.
 const { acquireMarketItem } = vi.hoisted(() => ({ acquireMarketItem: vi.fn(async (_itemId: string) => {}) }))
@@ -21,8 +23,6 @@ vi.mock('@proj-airi/stage-ui/libs/market-items', async importOriginal => ({
   ...await importOriginal<typeof import('@proj-airi/stage-ui/libs/market-items')>(),
   acquireMarketItem,
 }))
-
-import 'virtual:uno.css'
 
 function signIn(auth: ReturnType<typeof useAuthStore>) {
   const user = { id: 'alice', name: 'Alice', email: 'alice@example.com', emailVerified: true, createdAt: new Date(0), updatedAt: new Date(0) }
