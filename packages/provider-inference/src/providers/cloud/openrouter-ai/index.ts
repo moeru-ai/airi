@@ -1,4 +1,4 @@
-import type { ChatReasoningCapability } from '../../../types'
+import type { ChatReasoningCapability, ChatRequestOptions } from '../../../types'
 
 import openrouterData from '@xsai-ext/providers-data/openrouter'
 
@@ -10,6 +10,7 @@ import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
+import { createOpenRouterModelPolicy, OPENROUTER_BASE_URL } from './models'
 
 export const OPENROUTER_ATTRIBUTION_HEADERS: Record<string, string> = {
   'HTTP-Referer': 'https://airi.moeru.ai/',
@@ -22,7 +23,7 @@ const openRouterConfigSchema = z.object({
   baseUrl: z
     .string('Base URL')
     .optional()
-    .default('https://openrouter.ai/api/v1/'),
+    .default(OPENROUTER_BASE_URL),
 })
 
 type OpenRouterConfig = z.input<typeof openRouterConfigSchema>
@@ -54,19 +55,34 @@ export const providerOpenRouterAI = defineProvider<OpenRouterConfig, 'openrouter
     }),
   }),
   createProvider(config) {
-    return createCatalogProvider(openrouterData, {
+    const base = createCatalogProvider(openrouterData, {
       apiKey: config.apiKey,
       baseURL: config.baseUrl,
       headers: OPENROUTER_ATTRIBUTION_HEADERS,
       reasoning,
     })
+    const policy = createOpenRouterModelPolicy(config.baseUrl)
+    const generation = (model: string, options?: ChatRequestOptions) => {
+      const effectiveOptions = options?.reasoning === 'disabled' && policy.requiresReasoning(model)
+        ? undefined
+        : options
+      return base.generation(model, effectiveOptions)
+    }
+    return {
+      ...base,
+      chat: generation,
+      generation,
+    }
   },
 
   extraMethods: {
-    listModelCatalog: config => listModelCatalog(
-      { apiKey: config.apiKey, baseURL: config.baseUrl ?? 'https://openrouter.ai/api/v1/', headers: OPENROUTER_ATTRIBUTION_HEADERS },
-      { provider: openrouterData, providerId: 'openrouter-ai', baseURL: 'https://openrouter.ai/api/v1/' },
-    ),
+    listModelCatalog: async (config) => {
+      const catalog = await listModelCatalog(
+        { apiKey: config.apiKey, baseURL: config.baseUrl ?? OPENROUTER_BASE_URL, headers: OPENROUTER_ATTRIBUTION_HEADERS },
+        { provider: openrouterData, providerId: 'openrouter-ai', baseURL: OPENROUTER_BASE_URL },
+      )
+      return createOpenRouterModelPolicy(config.baseUrl).projectCatalog(catalog)
+    },
   },
 
   validationRequiredWhen(config) {

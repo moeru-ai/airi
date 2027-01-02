@@ -1,3 +1,5 @@
+import type { Provider } from '@xsai-ext/providers/core'
+
 import type { ChatReasoningCapability } from '../../../types'
 
 import minimaxData from '@xsai-ext/providers-data/minimax'
@@ -5,11 +7,31 @@ import minimaxCnData from '@xsai-ext/providers-data/minimax-cn'
 
 import { z } from 'zod'
 
+import { listModelCatalog } from '../../../model-catalog'
 import { catalogReasoning } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
+import { selectMinimaxChatModels } from './models'
+
+async function listChatModels(
+  config: { apiKey: string, baseUrl?: string },
+  provider: Provider,
+  providerId: string,
+  baseURL: string,
+) {
+  const catalog = await listModelCatalog(
+    { apiKey: config.apiKey, baseURL: config.baseUrl ?? baseURL },
+    { provider, providerId, baseURL },
+  )
+  const endpoint = new URL(config.baseUrl ?? baseURL)
+  const official = new URL(baseURL)
+  // Custom endpoints own their model identifiers and catalog order.
+  if (endpoint.origin !== official.origin || endpoint.pathname.replace(/\/$/, '') !== official.pathname.replace(/\/$/, ''))
+    return catalog.models
+  return selectMinimaxChatModels(catalog.models, 'direct')
+}
 
 const minimaxCnConfigSchema = z.object({
   apiKey: z
@@ -68,6 +90,9 @@ export const providerMinimax = defineProvider<MinimaxCnConfig, 'minimax'>({
       reasoning: minimaxReasoning,
     })
   },
+  extraMethods: {
+    listModels: config => listChatModels(config, minimaxCnData, 'minimax', 'https://api.minimaxi.com/v1/'),
+  },
 
   validationRequiredWhen(config) {
     return !!config.apiKey?.trim()
@@ -109,6 +134,9 @@ export const providerMinimaxGlobal = defineProvider<MinimaxGlobalConfig, 'minima
       baseURL: config.baseUrl ?? 'https://api.minimax.io/v1/',
       reasoning: minimaxGlobalReasoning,
     })
+  },
+  extraMethods: {
+    listModels: config => listChatModels(config, minimaxData, 'minimax-global', 'https://api.minimax.io/v1/'),
   },
 
   validationRequiredWhen(config) {
