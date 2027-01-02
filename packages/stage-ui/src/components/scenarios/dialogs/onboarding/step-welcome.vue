@@ -10,13 +10,13 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import onboardingLogo from '../../../../assets/onboarding.avif'
+import SyncChoicePanel from '../sync-choice/sync-choice-panel.vue'
 
 import { AIRI_FLUX_URL, AIRI_TERMS_URL } from '../../../../constants/public-links'
 import { useAuthStore } from '../../../../stores/auth'
 import { useAiriCardStore } from '../../../../stores/modules/airi-card'
 import { useSettingsGeneral } from '../../../../stores/settings'
 import { syncCategories, useSyncPreferencesStore } from '../../../../stores/sync-preferences'
-import SyncChoicePanel from '../sync-choice/sync-choice-panel.vue'
 
 interface Props {
   customProviderSetupEnabled: boolean

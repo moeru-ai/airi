@@ -7,17 +7,17 @@ import { useI18n } from 'vue-i18n'
 
 import { syncCategories } from '../../../../stores/sync-preferences'
 
+const props = defineProps<{
+  /** The label of the main switch. The sign-in and the dialog after a sign-in word it differently. */
+  title: string
+}>()
+
 /** The switches that the main switch turns on. Credentials stay on the device until the user turns them on. */
 const MAIN_SWITCH_ON: Readonly<Record<SyncCategory, boolean>> = {
   characters: true,
   settings: true,
   secrets: false,
 }
-
-const props = defineProps<{
-  /** The label of the main switch. The sign-in and the dialog after a sign-in word it differently. */
-  title: string
-}>()
 
 const switches = defineModel<Record<SyncCategory, boolean>>({ required: true })
 
