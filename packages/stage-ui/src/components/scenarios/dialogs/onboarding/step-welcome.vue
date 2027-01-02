@@ -2,10 +2,11 @@
 import type { OnboardingStepNextHandler } from './types'
 
 import { all } from '@proj-airi/i18n'
+import { flushClientStorageWrites } from '@proj-airi/stage-shared/storage'
 import { Button, DropdownMenu } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { DropdownMenuItem } from 'reka-ui'
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import onboardingLogo from '../../../../assets/onboarding.avif'
@@ -14,6 +15,8 @@ import { AIRI_FLUX_URL, AIRI_TERMS_URL } from '../../../../constants/public-link
 import { useAuthStore } from '../../../../stores/auth'
 import { useAiriCardStore } from '../../../../stores/modules/airi-card'
 import { useSettingsGeneral } from '../../../../stores/settings'
+import { syncCategories, useSyncPreferencesStore } from '../../../../stores/sync-preferences'
+import SyncChoicePanel from '../sync-choice/sync-choice-panel.vue'
 
 interface Props {
   customProviderSetupEnabled: boolean
@@ -26,6 +29,10 @@ const authStore = useAuthStore()
 const settingsStore = useSettingsGeneral()
 const { language } = storeToRefs(settingsStore)
 const cardStore = useAiriCardStore()
+const syncPreferences = useSyncPreferencesStore()
+
+/** What syncs after the sign-in. It starts from the switches of this profile, and it is saved when the sign-in starts. */
+const syncSwitches = ref(Object.fromEntries(syncCategories.map(category => [category, syncPreferences.isSwitchOn(category)])) as Record<typeof syncCategories[number], boolean>)
 
 const languages = computed(() => {
   return Object.entries(all).map(([value, label]) => ({ value, label }))
@@ -40,7 +47,11 @@ watch(() => [cardStore.ready, cardStore.builtInCard.description] as const, async
 
 // The dialog stays open during sign-in. A canceled sign-in returns to it. A finished sign-in
 // ends provider setup through `closeAfterAuthentication`, and the flow goes on with the device steps.
+// The choice is saved before the sign-in starts, so the first sync after it already knows what may leave the device.
+// The web sign-in leaves the page, so the write must reach the database first.
 async function handleLogin() {
+  syncPreferences.choose(syncSwitches.value)
+  await flushClientStorageWrites()
   await authStore.requestLogin()
 }
 
@@ -122,7 +133,7 @@ function handleLocalSetup() {
         :duration="500"
         :class="['mb-0', 'text-3xl', 'text-neutral-800', 'font-bold', 'md:mb-2', 'dark:text-neutral-100']"
       >
-        {{ t('settings.dialogs.onboarding.title') }}
+        {{ t('settings.dialogs.onboarding.signIn.title') }}
       </h2>
       <p
         v-motion
@@ -132,10 +143,25 @@ function handleLocalSetup() {
         :delay="100"
         :class="['text-sm', 'text-neutral-600', 'md:text-lg', 'dark:text-neutral-400']"
       >
-        {{ t('settings.dialogs.onboarding.description') }}
+        {{ t('settings.dialogs.onboarding.signIn.description') }}
       </p>
     </div>
+    <ul :class="['mx-3 mb-4 flex flex-col gap-2', 'text-sm text-neutral-700 dark:text-neutral-300']">
+      <li :class="['flex items-start gap-2.5']">
+        <div :class="['i-solar:refresh-circle-line-duotone mt-0.5 size-4 shrink-0 text-primary-500']" />
+        {{ t('settings.dialogs.onboarding.signIn.perks.sync') }}
+      </li>
+      <li :class="['flex items-start gap-2.5']">
+        <div :class="['i-solar:stars-line-duotone mt-0.5 size-4 shrink-0 text-primary-500']" />
+        {{ t('settings.dialogs.onboarding.signIn.perks.cloud') }}
+      </li>
+    </ul>
     <div :class="['mx-2 flex flex-col items-stretch gap-2']">
+      <SyncChoicePanel
+        v-model="syncSwitches"
+        :title="t('settings.dialogs.onboarding.sync.title')"
+        :class="['mb-2']"
+      />
       <Button
         v-motion="{
           initial: { opacity: 0, y: 8 },
@@ -160,7 +186,7 @@ function handleLocalSetup() {
         variant="secondary"
         :outline="false"
         :class="['bg-transparent! text-neutral-600 dark:bg-neutral-700/60! dark:text-neutral-200']"
-        :label="t('settings.dialogs.onboarding.setupWithoutSigningIn')"
+        :label="t('settings.dialogs.onboarding.signIn.skip')"
         @click="handleLocalSetup"
       />
     </div>

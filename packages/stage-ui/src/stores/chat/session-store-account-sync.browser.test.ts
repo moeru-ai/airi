@@ -9,6 +9,7 @@ import { accountSyncRepo } from '../../database/repos/account-sync.repo'
 import { useAuthStore } from '../auth'
 import { useAiriCardStore } from '../modules/airi-card'
 import { useProfilesStore } from '../profiles'
+import { useSyncPreferencesStore } from '../sync-preferences'
 
 const repo = vi.hoisted(() => ({
   sessions: new Map<string, unknown>(),
@@ -74,6 +75,8 @@ let app: ReturnType<typeof createApp>
 let container: HTMLDivElement
 
 async function signedInStore() {
+  // The user chose at sign-in to sync the characters with their chats.
+  useSyncPreferencesStore(pinia).choose({ characters: true, settings: true, secrets: false })
   useAuthStore(pinia).user = { id: 'owner', name: 'owner', email: 'user@example.com', emailVerified: true, createdAt: new Date(0), updatedAt: new Date(0) }
   // The deletion marks and the pending count belong to the account that the profile binds.
   await useProfilesStore(pinia).reconcileSignedInAccount({ accountId: 'owner' })

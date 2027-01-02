@@ -27,6 +27,12 @@ export interface DocumentCollection {
   readLocal: () => Record<string, DocumentFields>
   /** Marks a field that holds a credential. The account seals it, and never sends it over the socket. */
   isSecretField?: (documentId: string, fieldKey: string) => boolean
+  /**
+   * The fields that this device syncs now, for example no credential while the switch of credentials is off. A field
+   * outside it is not read, sent, taken, or removed, on either side. `readLocal` and `applyLocal` must leave it out too.
+   * Without it, the device syncs each field.
+   */
+  isFieldSynced?: (documentId: string, fieldKey: string) => boolean
   readDeleted: (state: SyncState) => ReadonlySet<string>
   applyLocal: (changes: LocalDocumentChanges) => Promise<AppliedLocalChanges>
 }
@@ -62,6 +68,50 @@ function onlyDocuments(base: DocumentSyncClient, documentIds: () => ReadonlySet<
   }
 }
 
+/** The sync state of the fields of one document, by key. */
+type FieldStates = SyncState['documents'][string]['fields']
+
+/** Keeps only the fields that the device syncs now. The other fields stay in the mirror for a later switch. */
+function onlyFields(base: DocumentSyncClient, isFieldSynced: (documentId: string, fieldKey: string) => boolean): DocumentSyncClient {
+  return {
+    ...base,
+    async list() {
+      const snapshot = await base.list()
+      return { documents: snapshot.documents.map(document => ({ ...document, fields: document.fields.filter(field => isFieldSynced(document.id, field.key)) })) }
+    },
+  }
+}
+
+/**
+ * Splits the sync state into the fields that this run syncs and the fields that it keeps as they are. Without the kept
+ * state, the first run after a switch turns on again finds a change on both sides of each field, and the account value
+ * replaces the local edit.
+ */
+function splitFieldStates(state: SyncState, isFieldSynced: ((documentId: string, fieldKey: string) => boolean) | undefined) {
+  if (!isFieldSynced)
+    return { synced: state, kept: {} as Record<string, FieldStates> }
+  const synced: SyncState = { documents: {} }
+  const kept: Record<string, FieldStates> = {}
+  for (const [documentId, document] of Object.entries(state.documents)) {
+    const fields = Object.entries(document.fields)
+    synced.documents[documentId] = { ...document, fields: Object.fromEntries(fields.filter(([key]) => isFieldSynced(documentId, key))) }
+    const hidden = fields.filter(([key]) => !isFieldSynced(documentId, key))
+    if (hidden.length > 0)
+      kept[documentId] = Object.fromEntries(hidden)
+  }
+  return { synced, kept }
+}
+
+/** Puts the kept field states back into the state that a run saves. */
+function withKeptFields(state: SyncState, kept: Record<string, FieldStates>): SyncState {
+  const documents = { ...state.documents }
+  for (const [documentId, fields] of Object.entries(kept)) {
+    const document = documents[documentId]
+    documents[documentId] = document ? { ...document, fields: { ...fields, ...document.fields } } : { revision: 0, fields }
+  }
+  return { documents }
+}
+
 /**
  * A kind of the account sync for a field-sync feature without a run of its own.
  *
@@ -93,16 +143,19 @@ export function createDocumentCollectionKind(options: {
 
     const mirrored = createMirroredDocumentClient({ base, feed, accountId: context.userId, store: mirror, isCurrent: context.isCurrent })
     const ids = collection.documentIds?.()
-    const client = ids ? onlyDocuments(mirrored, () => ids) : mirrored
+    const { isFieldSynced } = collection
+    const documentsClient = ids ? onlyDocuments(mirrored, () => ids) : mirrored
+    const client = isFieldSynced ? onlyFields(documentsClient, isFieldSynced) : documentsClient
     const stored = await states.getState(feed.name, context.userId) ?? { documents: {} }
     // A document that this device does not sync now keeps its sync state. Without it, the first run after its switch
     // turns on again finds a change on both sides of each field, and the account value replaces the local edit.
     const kept = Object.fromEntries(Object.entries(stored.documents).filter(([id]) => ids && !ids.has(id)))
+    const { synced, kept: keptFields } = splitFieldStates({ documents: Object.fromEntries(Object.entries(stored.documents).filter(([id]) => !(id in kept))) }, isFieldSynced)
     const { refused } = await synchronize({
       client,
-      state: { documents: Object.fromEntries(Object.entries(stored.documents).filter(([id]) => !(id in kept))) },
+      state: synced,
       isCurrent: context.isCurrent,
-      saveState: state => states.saveState(feed.name, context.userId, { documents: { ...kept, ...state.documents } }),
+      saveState: state => states.saveState(feed.name, context.userId, { documents: { ...kept, ...withKeptFields(state, keptFields).documents } }),
       readLocal: collection.readLocal,
       readDeleted: collection.readDeleted,
       applyLocal: collection.applyLocal,

@@ -169,7 +169,7 @@ Not in phase 1: the preview of an image while its original downloads. A message 
 | Files of phase 3 | Backgrounds of the chat, stage backdrop images, and MMD motions done, 2026-12-18 (`libs/account-sync/file-kind.ts`). The uploads use `libs/file-transfer`, as display models. A file downloads when the device needs it. The account file id is the local id in base64url. Stickers and journal or selfie backgrounds stay on the device: the account file has no field for the emotions of a sticker or the character and prompt of a journal image. |
 | Display models | Done, 2026-12-19. The feed fills a mirror of the account directory (`libs/account-sync/item-mirror.ts`), and the run of `stores/display-model-cloud.ts` reads it instead of the full list. The answers of an upload, a rename, and a deletion update the mirror. The upload queue of `libs/file-transfer` stays, and the engine starts its run. The 10-minute poll runs only without the account sync. |
 | Providers | Done, 2026-12-19, as settings. See "Provider connections are settings" below. |
-| Switches | Done, 2026-12-19. Two switches, see "Two switches" below. The engine runs while any switch is on. A kind that is off is left out of the read. When a kind is new to an account, because its switch turned on or the client added it, the engine reads the feed from the start once. |
+| Switches | Done, 2026-12-19. Three switches since 2027-01-02, see "Three switches, and nothing syncs before a choice" below. The engine runs while any switch is on. A kind that is off is left out of the read. When a kind is new to an account, because its switch turned on or the client added it, the engine reads the feed from the start once. |
 
 #### Provider connections are settings
 
@@ -182,12 +182,16 @@ The owner approved on 2026-12-19 one kind of sync data for the provider connecti
 - While the account sync runs, `stores/providers/config.ts` sends nothing itself, and a deletion is the removal of the field. Without the account sync, its timer and the provider routes stay, and the server serves those routes from the same fields. A `NOTICE` names the removal condition.
 - The server moves the connections of an account from `user_provider_configs` into the setting document at the first request of the account. See `server/docs/ai/adr/2026-12-18-account-documents-and-files.md`, section 5.
 
-#### Two switches
+#### Three switches, and nothing syncs before a choice
 
-- **Characters and chats** (`characters`): cards, chats, messages, memory, the `characters` setting group (the settings of each display model), display models, backgrounds, backdrop images, and MMD motions.
-- **Settings** (`settings`): the `preferences` and `providers` setting groups, with the connections and their keys, and recipes. Saved tool cards follow it when they sync.
+The owner decided on 2027-01-02 that sync stays on by default (opt-out), that the user sees the choice before anything uploads, and that API keys get their own switch. The sign-in dialog shows one main switch with "Advanced options" for each switch.
+
+- **Characters and chats** (`characters`): cards, chats, messages, memory, the `characters` setting group (the settings of each display model), display models, backgrounds, backdrop images, and MMD motions. On by default.
+- **Settings** (`settings`): the settings of the `preferences` and `providers` groups that are not credentials, and recipes. Saved tool cards follow it when they sync. On by default.
+- **API keys** (`secrets`): each setting declared `secret`, in any group. That is each provider connection (its config holds the address and the key together) and the keys of web search, image generation, Discord, and Photon. Off by default. The provider routes that run without the account sync follow it too.
+- Nothing syncs until the user chooses on the profile (`sync.chosen`). The first-run dialog saves the choice before the sign-in starts. A sign-in from anywhere else (the account page, a chat error, the controls island) opens the sync choice dialog after the sign-in, and the sync waits for it. A profile that synced before this change also waits for the dialog once, so its user sees the new switch of API keys.
+- A setting whose switch is off is not read, sent, taken, or removed. `DocumentCollection.isFieldSynced` hides its fields from the list of the account and from the sync state, and the run keeps their state for a later switch. The settings collection also leaves them out of the local documents and of the removal check. Without this, a credential left out of the local documents looks like a removal, and the run deletes it from the account and from every other device.
 - A device that turned off the earlier `providers` switch keeps `settings` off until the user turns it on. A `NOTICE` in `stores/sync-preferences.ts` names the removal condition.
-- `preferences` no longer syncs without a switch. A user who keeps the settings on one device turns `settings` off.
 
 ### 5. A character is one whole
 

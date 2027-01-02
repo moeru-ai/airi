@@ -5,7 +5,7 @@ import { defineInvokeHandler } from '@moeru/eventa'
 import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { themeColorFromValue, useThemeColor } from '@proj-airi/stage-layouts/composables/theme-color'
 import { artistrySyncConfig } from '@proj-airi/stage-shared'
-import { ToasterRoot } from '@proj-airi/stage-ui/components'
+import { SyncChoiceDialog, ToasterRoot } from '@proj-airi/stage-ui/components'
 import { updateModelAssetStatus, useInferencePreload } from '@proj-airi/stage-ui/composables'
 import { copyArrayBuffer } from '@proj-airi/stage-ui/libs/data-transfer'
 import { usePiniaSynced } from '@proj-airi/stage-ui/libs/pinia'
@@ -474,6 +474,8 @@ onUnmounted(() => {
   <SettingsWindowFrame :enabled="!windowContext.fullscreenHost">
     <RouterView />
   </SettingsWindowFrame>
+  <!-- The settings window asks what syncs after a sign-in outside onboarding. The stage windows stay clear. -->
+  <SyncChoiceDialog v-if="isSettingsWindow" />
 </template>
 
 <style>

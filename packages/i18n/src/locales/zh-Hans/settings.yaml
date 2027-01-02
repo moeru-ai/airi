@@ -48,6 +48,32 @@ dialogs:
     setupWithoutSigningIn: 配置您自己的 AI 服务来源
     pricingLink: 价格
     termsLink: 服务条款
+    signIn:
+      title: 登录 AIRI
+      description: 在不同设备之间延续你的陪伴体验。
+      perks:
+        sync: 同步角色、聊天记录和设置，换设备不用重新配置
+        cloud: 使用官方模型、语音和其他云端服务
+      skip: 暂不登录
+    sync:
+      title: 登录后开启云同步
+      description: 这台设备上已有的数据和以后的改动都会上传到 AIRI 云端。API 密钥默认不上传。可以随时在设置里关闭。
+      advanced: 高级选项
+      items:
+        characters:
+          title: 角色
+          description: 角色卡片、聊天记录、模型和背景
+        settings:
+          title: 设置
+          description: 服务来源、偏好设置，不含 API 密钥
+        secrets:
+          title: API 密钥
+          description: 加密保存，换设备不用重新填写
+      dialog:
+        title: 选择要同步到账号的数据
+        switch: 开启云同步
+        description: 选好之前，什么都不会上传。以后可以在设置里修改。
+        confirm: 继续
     flux: Flux 电量
     buyFlux: 补充 Flux 电量
     select-model: 选择模型
@@ -495,7 +521,10 @@ pages:
           description: 你的角色，以及它们的聊天记录、记忆和模型设置，还有你导入的 Live2D、VRM 模型、聊天背景、舞台背景图和 MMD 动作。聊天里的图片也会同步。删除的角色可以在 30 天内恢复。贴纸只保存在这台设备上。
         settings:
           title: 设置
-          description: 你的偏好设置、服务来源和配方。API Key 也会同步，服务器会加密保存。
+          description: 你的偏好设置、添加过的服务来源和配方。API 密钥由单独的开关决定。
+        secrets:
+          title: API 密钥
+          description: 服务来源的连接（包括地址和密钥），以及网页搜索、图片生成、Discord 和 Photon 的密钥和令牌。服务器会加密保存，换设备不用重新填写。
     security:
       tab: 安全
       title: 安全

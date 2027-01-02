@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useStagePush } from '@proj-airi/stage-layouts/composables/use-stage-push'
-import { OnboardingDialog, OnboardingStepAnalyticsNotice, StartupOverlay, ToasterPWAUpdateReady, ToasterRoot } from '@proj-airi/stage-ui/components'
+import { OnboardingDialog, OnboardingStepAnalyticsNotice, StartupOverlay, SyncChoiceDialog, ToasterPWAUpdateReady, ToasterRoot } from '@proj-airi/stage-ui/components'
 import { useInferencePreload } from '@proj-airi/stage-ui/composables'
 import { useStartupResourceTimeout } from '@proj-airi/stage-ui/composables/use-startup-resource-timeout'
 import { usePiniaSynced } from '@proj-airi/stage-ui/libs/pinia'
@@ -353,6 +353,8 @@ watch(() => router.currentRoute.value.meta.onboarding, (onboarding, previous) =>
       :extra-steps="onboardingExtraSteps"
       @configured="showingSetup = false"
     />
+    <!-- Asks what syncs after a sign-in outside the first-run dialog -->
+    <SyncChoiceDialog v-if="!showingSetup" />
 
     <PerformanceOverlay />
   </StartupOverlay>

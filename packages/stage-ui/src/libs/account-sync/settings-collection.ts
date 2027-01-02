@@ -81,15 +81,24 @@ function fieldsOfSetting(fieldKey: string, value: unknown, entries: SettingEntry
   return fields
 }
 
+/**
+ * Whether a setting syncs now, by its group and its secret mark. The sync switches decide. Without it, each setting
+ * of the given groups syncs.
+ */
+export type SettingSyncFilter = (group: SettingDocumentId, secret: boolean) => boolean
+
 /** The settings of each group as account documents: one field for each setting or entry. Settings of `none` never leave. */
-export function readSettingDocuments(source: SettingsSource, groups: ReadonlySet<string>): Record<string, DocumentFields> {
+export function readSettingDocuments(source: SettingsSource, groups: ReadonlySet<string>, syncs?: SettingSyncFilter): Record<string, DocumentFields> {
   // A group without settings is still a document. Without it, the merge takes the account copy back, and the removal
   // of the last setting of a group never reaches the account.
   const documents: Record<string, DocumentFields> = Object.fromEntries([...groups].filter(isSettingDocumentId).map(group => [group, {}]))
   for (const record of source.listProfileRecords()) {
-    const { group, feature, entries } = syncShapeOf(record)
+    const { group, secret, feature, entries } = syncShapeOf(record)
     // A field value must not be null, see `libs/document-sync`. A null setting is the same as no setting.
     if (!isSettingDocumentId(group) || !groups.has(group) || record.value === null || record.value === undefined)
+      continue
+    // A setting that does not sync now is not read. Then the run neither sends it nor counts it as removed.
+    if (syncs && !syncs(group, secret))
       continue
     const fieldKey = settingFieldKey(feature, record.key)
     if (!fieldKey)
@@ -153,9 +162,10 @@ function newerThan(source: SettingsSource, key: string, now: number) {
  *
  * @returns The groups whose write did not take, for example because a newer local write landed first.
  */
-export function applySettingDocuments(source: SettingsSource, upserts: Record<string, DocumentFields>, now = Date.now()): string[] {
+export function applySettingDocuments(source: SettingsSource, upserts: Record<string, DocumentFields>, now = Date.now(), syncs?: SettingSyncFilter): string[] {
   const rejected: string[] = []
-  const current = readSettingDocuments(source, new Set(Object.keys(upserts)))
+  // A setting that does not sync now is not in the upserts. Reading it here would remove it from the device.
+  const current = readSettingDocuments(source, new Set(Object.keys(upserts)), syncs)
   for (const [group, fields] of Object.entries(upserts)) {
     if (!isSettingDocumentId(group))
       continue
@@ -179,6 +189,8 @@ export function applySettingDocuments(source: SettingsSource, upserts: Record<st
       // A setting that belongs to another group on this client never takes an account value. The next run finds it
       // missing here, and removes it from the account document.
       if (definition && definition.syncGroup !== group)
+        continue
+      if (syncs && !syncs(group, definition?.secret ?? source.getProfileRecord(key)?.secret ?? false))
         continue
       const entries = entriesOf(definition, setting.fields)
       const localFields = Object.fromEntries(Object.entries(local).filter(([fieldKey]) => settingKeyOfField(fieldKey)?.key === key))
@@ -245,23 +257,28 @@ export function applySettingDocuments(source: SettingsSource, upserts: Record<st
  */
 export function createSettingsCollection(options: {
   source: SettingsSource
-  /** The groups whose sync switch is on. */
+  /** The groups with at least one setting that syncs now. */
   groups: () => ReadonlySet<SettingDocumentId>
+  /** Whether a setting of a group syncs now, by its secret mark. Without it, each setting of the groups syncs. */
+  syncs?: SettingSyncFilter
   isEnabled: () => boolean
   now?: () => number
 }): DocumentCollection {
-  const { source, groups } = options
+  const { source, groups, syncs } = options
   return {
     feed: SETTINGS_FEED,
     path: '/api/v1/settings',
     isEnabled: options.isEnabled,
     documentIds: groups,
-    readLocal: () => readSettingDocuments(source, groups()),
+    readLocal: () => readSettingDocuments(source, groups(), syncs),
     isSecretField: (_documentId, fieldKey) => isSecretSettingField(source, fieldKey),
+    ...(syncs
+      ? { isFieldSynced: (documentId: string, fieldKey: string) => !isSettingDocumentId(documentId) || syncs(documentId, isSecretSettingField(source, fieldKey)) }
+      : {}),
     // A group is never deleted. A setting that goes is a removed field.
     readDeleted: () => new Set(),
     async applyLocal(changes) {
-      return { rejected: applySettingDocuments(source, changes.upserts, (options.now ?? Date.now)()) }
+      return { rejected: applySettingDocuments(source, changes.upserts, (options.now ?? Date.now)(), syncs) }
     },
   }
 }

@@ -13,6 +13,7 @@ import StepWelcome from './step-welcome.vue'
 import { AIRI_FLUX_URL, AIRI_TERMS_URL } from '../../../../constants/public-links'
 import { useAuthStore } from '../../../../stores/auth'
 import { useAiriCardStore } from '../../../../stores/modules/airi-card'
+import { useSyncPreferencesStore } from '../../../../stores/sync-preferences'
 
 const { cloudDefault } = vi.hoisted(() => ({
   // Onboarding asks Cloud for the template. A test never reaches the real Cloud, so it answers like an offline device.
@@ -88,7 +89,7 @@ describe('steam onboarding provider restrictions', () => {
     await renderWelcomeStep(false)
 
     expect(document.body.textContent).toContain('Sign in')
-    expect(document.body.textContent).not.toContain('Setup with your provider')
+    expect(document.body.textContent).not.toContain('Not now')
   })
 
   /**
@@ -98,12 +99,12 @@ describe('steam onboarding provider restrictions', () => {
   it('keeps custom provider setup in direct builds', async () => {
     await renderWelcomeStep(true)
 
-    expect(document.body.textContent).toContain('Setup with your provider')
+    expect(document.body.textContent).toContain('Not now')
   })
 })
 
 describe('desktop onboarding sign-in', () => {
-  it('requests login through the auth store', async () => {
+  it('saves the sync choice before it requests login', async () => {
     vi.stubEnv('RUNTIME_ENVIRONMENT', 'electron')
     const pinia = createPinia()
     const screen = await render(StepWelcome, {
@@ -117,9 +118,41 @@ describe('desktop onboarding sign-in', () => {
       },
     })
 
-    await screen.getByRole('button', { name: 'Sign in' }).click()
+    const syncPreferences = useSyncPreferencesStore(pinia)
+    expect(syncPreferences.chosen).toBe(false)
+
+    await screen.getByRole('button', { name: 'Sign in', exact: true }).click()
 
     await expect.poll(() => useAuthStore(pinia).needsLogin).toBe(true)
+    // The main switch starts on, and API keys stay on the device until the user turns them on.
+    expect(syncPreferences.chosen).toBe(true)
+    expect(syncPreferences.isEnabled('characters')).toBe(true)
+    expect(syncPreferences.isEnabled('settings')).toBe(true)
+    expect(syncPreferences.isEnabled('secrets')).toBe(false)
+  })
+
+  it('keeps everything on the device when the user turns the main switch off', async () => {
+    vi.stubEnv('RUNTIME_ENVIRONMENT', 'electron')
+    const pinia = createPinia()
+    const screen = await render(StepWelcome, {
+      props: {
+        customProviderSetupEnabled: true,
+        onNext: vi.fn(),
+      },
+      global: {
+        directives: { motion: {} },
+        plugins: [pinia, createTestI18n()],
+      },
+    })
+
+    await screen.getByRole('switch', { name: 'Turn on cloud sync after sign-in' }).click()
+    await screen.getByRole('button', { name: 'Sign in', exact: true }).click()
+
+    const syncPreferences = useSyncPreferencesStore(pinia)
+    await expect.poll(() => syncPreferences.chosen).toBe(true)
+    expect(syncPreferences.isEnabled('characters')).toBe(false)
+    expect(syncPreferences.isEnabled('settings')).toBe(false)
+    expect(syncPreferences.isEnabled('secrets')).toBe(false)
   })
 })
 
