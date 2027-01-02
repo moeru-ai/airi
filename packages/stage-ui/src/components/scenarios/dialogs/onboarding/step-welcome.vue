@@ -12,8 +12,8 @@ import { useI18n } from 'vue-i18n'
 import onboardingLogo from '../../../../assets/onboarding.avif'
 import SyncChoicePanel from '../sync-choice/sync-choice-panel.vue'
 
-import { AIRI_FLUX_URL, AIRI_TERMS_URL } from '../../../../constants/public-links'
 import { useSyncChoice } from '../../../../composables/use-sync-choice'
+import { AIRI_FLUX_URL, AIRI_TERMS_URL } from '../../../../constants/public-links'
 import { useAuthStore } from '../../../../stores/auth'
 import { useAiriCardStore } from '../../../../stores/modules/airi-card'
 import { useSettingsGeneral } from '../../../../stores/settings'
@@ -44,10 +44,8 @@ watch(() => [cardStore.ready, cardStore.builtInCard.description] as const, async
     await cardStore.refreshStarterCard()
 }, { immediate: true })
 
-// The dialog stays open during sign-in. A canceled sign-in returns to it. A finished sign-in
-// ends provider setup through `closeAfterAuthentication`, and the flow goes on with the device steps.
-// The choice is saved before the sign-in starts, so the first sync after it already knows what may leave the device.
-// The web sign-in leaves the page, so the write must reach the database first.
+// The dialog stays open during sign-in. A finished sign-in ends provider setup through `closeAfterAuthentication`.
+// The sync choice is saved first, and the web sign-in leaves the page, so the write must reach the database first.
 async function handleLogin() {
   syncChoice.confirm()
   await flushClientStorageWrites()
