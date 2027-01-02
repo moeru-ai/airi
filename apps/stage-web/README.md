@@ -23,6 +23,38 @@ Keep the page in the foreground. Reloading the page clears the recording.
 For device comparisons, use the same scene, model, warm-up period, and recording duration.
 The development server and the visible overlay affect performance, so record these conditions with the results.
 
+## Model viewer page
+
+`/model-viewer` shows one VRM or Live2D model with the stage renderers of the app. Other sites embed it in an iframe, so a model looks there as it does in AIRI.
+
+- Use it to preview a model outside the app, for example on a market item page.
+- Do not use it inside the app. The stage and the model settings page already render models.
+
+The page mounts only the renderers. It has no router, sign-in, onboarding, or analytics.
+It clears the saved view of the model at each load, so every visit starts at the app defaults.
+
+Give the model in the query:
+
+| Parameter | Value |
+| --- | --- |
+| `src` | An `https` URL of the file. The server must allow CORS. |
+| `format` | `vrm`, or `live2d` for a Live2D zip |
+| `background` | A hex colour painted behind the model. The default is `#f5f5f5`. |
+
+Drive it with `postMessage({ channel: 'airi-model-viewer', command })`. The page answers with `{ channel, event }`.
+`src/model-viewer/protocol.ts` defines both.
+
+| Command | Effect |
+| --- | --- |
+| `set-background` | Paints another colour behind the model. |
+| `set-framing` | `full`, `half`, or `face`, with the view controls of the app. |
+| `play-expression` | Plays one expression for three seconds, as a chat reply does. |
+| `play-mouth-test` | Plays a silent test voice through the lip sync of the app. |
+
+Events are `progress`, `ready` (with the expression names), and `failed`.
+For a VRM, the expressions are the emotions that AIRI plays while it chats. For Live2D, they are the expressions of the model.
+Give the iframe `allow="autoplay"`. The mouth test needs a running audio context.
+
 ## Authentication and BFF proxy
 
 Cloudflare Workers deployments run `apps/stage-web/src/worker/index.ts` as a stateless same-origin BFF with `VITE_AUTH_MODE=bff`.
