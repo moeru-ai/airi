@@ -4,6 +4,7 @@ import { provider302AI } from './cloud/302-ai'
 import { providerAIHubMix } from './cloud/aihubmix'
 import { providerAlibabaBailian, providerAlibabaBailianIntl } from './cloud/alibaba-bailian'
 import { providerAmazonBedrock } from './cloud/amazon-bedrock'
+import { providerAniwaffle } from './cloud/aniwaffle'
 import { providerAnthropic } from './cloud/anthropic'
 import { providerAnthropicCompatible } from './cloud/anthropic-compatible'
 import { providerAtlasCloud } from './cloud/atlascloud'
@@ -95,6 +96,7 @@ export const portableProviderDefinitions = eraseProviderDefinitions(
   providerAlibabaBailian,
   providerAlibabaBailianIntl,
   providerAmazonBedrock,
+  providerAniwaffle,
   providerAnthropic,
   providerAnthropicCompatible,
   providerAtlasCloud,

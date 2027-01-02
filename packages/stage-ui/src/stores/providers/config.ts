@@ -305,7 +305,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   function ensureProvider(providerId: string, definitionId: string, config: Record<string, unknown> = {}) {
     const current = providers.value[providerId]
     if (current)
-      return current
+      return toRaw(current)
 
     const definition = getDefinedProvider(definitionId)
     if (!definition)
