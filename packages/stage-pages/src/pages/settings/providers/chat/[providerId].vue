@@ -123,7 +123,10 @@ function goToModelSelection() {
         <ProviderGenerationSettings :provider-id="providerId" />
       </ProviderBasicSettings>
 
-      <ProviderAdvancedSettings :title="t('settings.pages.providers.common.section.advanced.title')">
+      <ProviderAdvancedSettings
+        v-if="providerDefinition?.id !== 'tokendance'"
+        :title="t('settings.pages.providers.common.section.advanced.title')"
+      >
         <ProviderBaseUrlInput
           v-model="baseUrl"
           :placeholder="providerMetadata?.defaultConfig.baseUrl as string || 'Base URL of your provider'"
