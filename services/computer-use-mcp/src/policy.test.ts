@@ -194,6 +194,38 @@ describe('evaluateActionPolicy', () => {
     expect(decision.reasons[0]).toContain('COMPUTER_USE_OPENABLE_APPS')
   })
 
+  it('allows focus_app on windows-native for non-denied running apps with approval while still denying denyApps and unconfigured open_app', () => {
+    const config = createTestConfig({
+      executor: 'windows-native',
+      openableApps: ['Google Chrome', 'Notepad'],
+      denyApps: ['1password'],
+      approvalMode: 'actions',
+    })
+    const context = { available: true, appName: 'electron.exe', platform: 'win32' as const }
+    const focusAllowed = evaluateActionPolicy({
+      action: { kind: 'focus_app', input: { app: 'AiriDemoNotes.exe' } },
+      config,
+      context,
+    })
+    expect(focusAllowed.allowed).toBe(true)
+    expect(focusAllowed.requiresApproval).toBe(true)
+
+    const focusDenied = evaluateActionPolicy({
+      action: { kind: 'focus_app', input: { app: '1Password.exe' } },
+      config,
+      context,
+    })
+    expect(focusDenied.allowed).toBe(false)
+
+    const openDenied = evaluateActionPolicy({
+      action: { kind: 'open_app', input: { app: 'AiriDemoNotes.exe' } },
+      config,
+      context,
+    })
+    expect(openDenied.allowed).toBe(false)
+    expect(openDenied.reasons[0]).toContain('COMPUTER_USE_OPENABLE_APPS')
+  })
+
   it('allows app aliases when the canonical app is configured', () => {
     const decision = evaluateActionPolicy({
       action: {

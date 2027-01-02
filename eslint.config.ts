@@ -80,6 +80,54 @@ const activeCardRuntimeRestrictions = [
   },
 ]
 
+const computerUseBoundaryImports = [
+  {
+    name: 'electron',
+    message: 'computer-use-mcp must stay decoupled from Electron. Keep Electron host logic in apps/stage-tamagotchi.',
+  },
+  {
+    name: 'vue',
+    message: 'computer-use-mcp must stay decoupled from Vue. Keep UI logic in packages/stage-ui or apps/.',
+  },
+  {
+    name: 'pinia',
+    message: 'computer-use-mcp must stay decoupled from Pinia. Keep store logic in packages/stage-ui or apps/.',
+  },
+  {
+    name: '@proj-airi/stage-ui',
+    message: 'computer-use-mcp must not import from @proj-airi/stage-ui.',
+  },
+  {
+    name: '@proj-airi/stage-tamagotchi',
+    message: 'computer-use-mcp must not import from @proj-airi/stage-tamagotchi.',
+  },
+]
+
+const computerUseBoundaryPatterns = [
+  {
+    group: [
+      'electron/*',
+      '@proj-airi/stage-ui/*',
+      '@proj-airi/stage-tamagotchi/*',
+      '**/apps/*',
+      '**/apps/**',
+      '**/packages/stage-ui',
+      '**/packages/stage-ui/**',
+    ],
+    message: 'Keep provider, Electron, and UI dependencies outside services/computer-use-mcp.',
+  },
+]
+
+const rawDayMsRestriction = {
+  message: 'Avoid raw day millisecond literal 86400000. Import millisecondsInDay from \'date-fns/constants\'.',
+  selector: 'Literal[value=86400000]',
+}
+
+const globalThisDefinePropertyRestriction = {
+  message: 'Do not mock globalThis with Object.defineProperty in tests. Use an isolated worker or explicit boundary injection.',
+  selector: 'CallExpression[callee.type=\'MemberExpression\'][callee.object.name=\'Object\'][callee.property.name=\'defineProperty\'][arguments.0.type=\'Identifier\'][arguments.0.name=\'globalThis\']',
+}
+
 export default defineConfig({
   masknet: false,
   // Load the root Oxlint plugin below. Package auto-detection depends on the virtual store location.
@@ -279,6 +327,20 @@ export default defineConfig({
   ],
   rules: {
     'no-restricted-syntax': ['error', ...sharedRestrictedSyntax, ...activeCardRuntimeRestrictions],
+  },
+}, {
+  files: ['services/computer-use-mcp/**/*.ts'],
+  rules: {
+    'no-restricted-imports': ['error', {
+      paths: [...sharedRestrictedImportPaths, ...computerUseBoundaryImports],
+      patterns: computerUseBoundaryPatterns,
+    }],
+    'no-restricted-syntax': ['error', ...sharedRestrictedSyntax, rawDayMsRestriction],
+  },
+}, {
+  files: ['services/computer-use-mcp/**/*.test.ts'],
+  rules: {
+    'no-restricted-syntax': ['error', ...sharedRestrictedSyntax, rawDayMsRestriction, globalThisDefinePropertyRestriction],
   },
 }, {
   ignores: [
