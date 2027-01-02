@@ -356,6 +356,7 @@ The documentation site lives in [moeru-ai/airi-docs](https://github.com/moeru-ai
 - [ ] [Sparks](https://www.xfyun.cn/doc/spark/Web.html) (PR welcome)
 - [ ] [Volcano Engine](https://www.volcengine.com/experience/ark?utm_term=202502dsinvite&ac=DSASUQY5&rc=2QXCA1VI) (PR welcome)
 - [x] [Xiaomi Mimo](https://platform.xiaomimimo.com)
+- [x] [SpicyGate](https://spicygate.cc/)
 
 ## Sub-projects Born from This Project
 

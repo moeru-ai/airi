@@ -206,6 +206,7 @@ function getApiKeyPlaceholder(providerId: string): string {
     'openrouter-ai': 'sk-or-...',
     'deepseek': 'sk-...',
     'demonroute': 'dr-...',
+    'spicygate': 'sg-...',
     'xai': 'xai-...',
     'together-ai': 'togetherapi-...',
     'mistral-ai': 'mis-...',
