@@ -7,7 +7,7 @@ import { reactive, toRaw, toValue } from 'vue'
 import { useLocalStorageManualReset } from '../use-local-storage-manual-reset'
 
 /** The renderer that owns a group of display model settings. */
-export type DisplayModelSettingsScope = 'live2d' | 'three' | 'mmd' | 'spine' | 'tachie'
+export type DisplayModelSettingsScope = 'live2d' | 'three' | 'mmd' | 'spine' | 'tachie' | 'layer2d'
 
 interface ModelScopedStorageRegistration {
   scope: DisplayModelSettingsScope
@@ -24,6 +24,7 @@ const activeModelIds = reactive<Record<DisplayModelSettingsScope, string>>({
   mmd: '',
   spine: '',
   tachie: '',
+  layer2d: '',
 })
 const registrations: ModelScopedStorageRegistration[] = []
 

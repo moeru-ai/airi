@@ -1,0 +1,46 @@
+{
+  "name": "@proj-airi/stage-ui-layer2d",
+  "type": "module",
+  "private": true,
+  "description": "Layer2D scene components and stores for Project AIRI",
+  "author": {
+    "name": "Moeru AI Project AIRI Team",
+    "email": "airi@moeru.ai",
+    "url": "https://github.com/moeru-ai"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/moeru-ai/airi.git",
+    "directory": "packages/stage-ui-layer2d"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./components/scenes": "./src/components/scenes/index.ts",
+    "./components/scenes/Layer2D.vue": "./src/components/scenes/layer2d.vue",
+    "./stores": "./src/stores/index.ts",
+    "./stores/layer2d": "./src/stores/layer2d.ts",
+    "./utils/layer2d-emotions": "./src/utils/layer2d-emotions.ts",
+    "./utils/layer2d-model": "./src/utils/layer2d-model.ts",
+    "./utils/layer2d-preview": "./src/utils/layer2d-preview.ts"
+  },
+  "scripts": {
+    "test:run": "vitest run",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@proj-airi/stage-shared": "workspace:^",
+    "@proj-airi/ui": "workspace:^",
+    "@vueuse/core": "catalog:",
+    "culori": "catalog:",
+    "es-toolkit": "catalog:",
+    "layer2d-player": "catalog:",
+    "pinia": "catalog:",
+    "vue": "catalog:"
+  },
+  "devDependencies": {
+    "@types/culori": "catalog:",
+    "vitest": "catalog:vitest",
+    "vue-tsc": "catalog:"
+  }
+}

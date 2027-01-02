@@ -1,3 +1,4 @@
+import { useLayer2D } from '@proj-airi/stage-ui-layer2d'
 import { useTachie } from '@proj-airi/stage-ui-tachie'
 import { defineStore, storeToRefs } from 'pinia'
 
@@ -38,6 +39,7 @@ export const useSettings = defineStore('settings', () => {
   const tachie = useTachie()
   const controlsIsland = useSettingsControlsIsland()
   const developer = useSettingsDeveloper()
+  const layer2d = useLayer2D()
 
   async function resetState() {
     await stageModel.resetState()
@@ -48,6 +50,7 @@ export const useSettings = defineStore('settings', () => {
     theme.resetState()
     controlsIsland.resetState()
     developer.resetState()
+    layer2d.resetState()
   }
 
   // Extract refs from sub-stores to maintain proper reactivity
