@@ -112,7 +112,8 @@ async function streamOnce({
   const tools = mergedTools.length > 0 ? mergedTools : undefined
 
   // Auxiliary tasks turn provider tools off, and a model without tool support cannot search either.
-  const searchAllowed = supportedTools && options?.providerTools !== false
+  // A task working set dispatches only locally managed tools, so its requests never search.
+  const searchAllowed = supportedTools && options?.providerTools !== false && !options?.contextDispatch
   const scope = createContinuationScope(request.config, { ...options, providerId: initialStep?.providerId ?? options?.providerId })
 
   const streamResult = request.protocol === 'responses'

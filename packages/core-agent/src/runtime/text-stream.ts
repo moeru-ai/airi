@@ -42,6 +42,18 @@ export function hostedSearchOf(request: GenerationRequest): HostedTool | undefin
   return request.protocol === 'chat-completions' ? undefined : request.webSearch
 }
 
+/**
+ * Tool names must be unique in one request. A hosted tool with a name, such as the Messages `web_search` server tool,
+ * replaces a local tool of the same name, because the provider runs the same job itself.
+ */
+function withoutHostedNames(tools: Tool[] | undefined, hosted: HostedTool | undefined): Tool[] | undefined {
+  const name = hosted?.name
+  if (typeof name !== 'string' || !tools)
+    return tools
+  const kept = tools.filter(tool => tool.name !== name)
+  return kept.length > 0 ? kept : undefined
+}
+
 /** The model of a request step. A Chat Completions request searches only through its search model. */
 function modelOf(request: GenerationRequest, searchAllowed: boolean): LanguageModel {
   return request.protocol === 'chat-completions' && searchAllowed ? request.searchModel ?? request.model : request.model
@@ -132,7 +144,7 @@ export function streamTextProtocol(input: {
 
   const dispatch = createTaskDispatch(input.options)
   const guardModel = (model: LanguageModel) => dispatch ? dispatch.wrap(model) : model
-  const initialTools = trackLocalToolExecutors(input.tools, input.options)
+  const initialTools = trackLocalToolExecutors(withoutHostedNames(input.tools, initialWebSearch), input.options)
   let stepCount = 0
 
   const stream = streamText(guardModel(modelOf(input.request, initialSearchAllowed)), {
@@ -185,9 +197,9 @@ export function streamTextProtocol(input: {
         stepRequest = nextRequest
         stepHeaders = next.headers
         const toolsSupported = supportsTools(next.model, nextRequest, input.options)
-        stepTools = toolsSupported && next.tools?.length ? trackLocalToolExecutors(next.tools, input.options) : undefined
-        stepSearchAllowed = toolsSupported && input.options?.providerTools !== false
+        stepSearchAllowed = toolsSupported && input.options?.providerTools !== false && !input.options?.contextDispatch
         stepWebSearch = stepSearchAllowed ? hostedSearchOf(nextRequest) : undefined
+        stepTools = toolsSupported && next.tools?.length ? trackLocalToolExecutors(withoutHostedNames(next.tools, stepWebSearch), input.options) : undefined
         contentArraySupported = supportsContentArray(next.model, nextRequest, input.options)
         stepTemperature = next.temperature
         stepTopP = next.topP

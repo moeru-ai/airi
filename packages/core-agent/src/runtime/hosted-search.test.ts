@@ -5,6 +5,7 @@ import type { AssistantTurn } from '../messages/types'
 
 import { chat } from '@xsai/text-chat'
 import { messages } from '@xsai/text-messages'
+import { tool } from '@xsai/text'
 import { expect, it } from 'vitest'
 
 import { readTurns } from '../messages/turns'
@@ -47,11 +48,11 @@ it('declares the hosted search tool on Messages, keeps its citations, and replay
     requests.push(JSON.parse(await request.text()))
     return sse(streamed([search, results, answer]))
   }
-  const tool = { type: 'web_search_20250305', name: 'web_search', max_uses: 5 }
+  const hostedTool = { type: 'web_search_20250305', name: 'web_search', max_uses: 5 }
   const chatProvider: GenerationProvider = {
     generation: model => ({
       protocol: 'messages',
-      webSearch: tool,
+      webSearch: hostedTool,
       model: messages({ model, baseURL: 'https://example.test/v1/', fetch }),
       config: { model, baseURL: 'https://example.test/v1/' },
     }),
@@ -71,7 +72,7 @@ it('declares the hosted search tool on Messages, keeps its citations, and replay
     },
   })
 
-  expect(requests[0].tools).toEqual([tool])
+  expect(requests[0].tools).toEqual([hostedTool])
   if (!generatedTurn)
     throw new Error('Expected a settled generated turn')
   expect(generatedTurn.rounds.at(-1)?.content).toContainEqual(expect.objectContaining({
@@ -106,4 +107,37 @@ it('searches on Chat Completions only where provider tools are allowed', async (
   await streamFrom({ model: 'qwen-test', chatProvider, conversation, options: { supportsTools: false } })
 
   expect(urls.map(url => new URL(url).host)).toEqual(['search.example.test', 'plain.example.test', 'plain.example.test'])
+})
+
+it('lets a named hosted tool replace a local tool of the same name, because tool names must be unique', async () => {
+  const requests: { tools?: { name?: string, type?: string }[] }[] = []
+  const fetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
+    return sse(streamed([{ type: 'text', text: 'ok' }]))
+  }
+  const hostedTool = { type: 'web_search_20250305', name: 'web_search', max_uses: 5 }
+  const chatProvider: GenerationProvider = {
+    generation: model => ({
+      protocol: 'messages',
+      webSearch: hostedTool,
+      model: messages({ model, baseURL: 'https://example.test/v1/', fetch }),
+      config: { model, baseURL: 'https://example.test/v1/' },
+    }),
+  }
+  const execute = async () => 'ok'
+  await streamFrom({
+    model: 'claude-test',
+    chatProvider,
+    conversation: { turns: readTurns([{ id: 'user', role: 'user', segments: [{ type: 'text', text: 'Hi' }] }]) },
+    options: {
+      maxTokens: 1024,
+      tools: [
+        tool({ name: 'web_search', description: 'Local search', inputSchema: { type: 'object', properties: {} }, execute }),
+        tool({ name: 'weather', description: 'Local weather', inputSchema: { type: 'object', properties: {} }, execute }),
+      ],
+    },
+  })
+
+  expect(requests[0].tools?.map(entry => entry.name)).toEqual(['web_search', 'weather'])
+  expect(requests[0].tools?.[0]).toEqual(hostedTool)
 })
