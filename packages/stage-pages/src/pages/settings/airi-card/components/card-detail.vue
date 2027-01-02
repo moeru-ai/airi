@@ -23,6 +23,7 @@ import { toast } from 'vue-sonner'
 import CardModelPreview from './card-model-preview.vue'
 import DeleteCardDialog from './DeleteCardDialog.vue'
 import RestoreVersionDialog from './RestoreVersionDialog.vue'
+import UpdateFromMarketDialog from './update-from-market-dialog.vue'
 
 import { formatRelativeTime } from '../composables/relative-time'
 
@@ -93,8 +94,17 @@ const marketSource = computed(() => selectedCard.value && marketSourceOf(selecte
 const marketUpdates = useMarketItemUpdate()
 const hasMarketUpdate = computed(() => marketUpdates.canUpdate(marketSource.value))
 const isUpdatingFromMarket = computed(() => marketUpdates.isUpdating(marketSource.value))
-/** Gets the latest version of the market item. Account sync brings it to every device, this one too. */
-const handleMarketUpdate = () => marketUpdates.update(marketSource.value)
+/**
+ * The new version replaces the whole card, the user's own changes too, so the update waits for the user to confirm.
+ * Account sync then brings it to every device, this one too.
+ */
+const showMarketUpdateConfirm = computed({
+  get: () => !!marketUpdates.pendingUpdate.value,
+  set: (open) => {
+    if (!open)
+      marketUpdates.cancelUpdate()
+  },
+})
 
 const isActivating = shallowRef(false)
 const isExportingCard = shallowRef(false)
@@ -451,7 +461,7 @@ const proseClasses = [
               :label="t('settings.pages.card.market.update')"
               :disabled="isUpdatingFromMarket"
               :loading="isUpdatingFromMarket"
-              @click="handleMarketUpdate"
+              @click="marketUpdates.requestUpdate(marketSource)"
             />
             <Button
               icon="i-solar:pen-2-linear"
@@ -772,6 +782,12 @@ const proseClasses = [
       :version-date="pendingRestore ? formatHistoryDate(pendingRestore.at) : ''"
       @confirm="confirmRestoreVersion"
       @cancel="pendingRestore = null"
+    />
+
+    <UpdateFromMarketDialog
+      v-model="showMarketUpdateConfirm"
+      :card-name="selectedCard?.name"
+      @confirm="marketUpdates.confirmUpdate()"
     />
   </div>
 </template>

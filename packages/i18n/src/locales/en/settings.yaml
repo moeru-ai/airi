@@ -669,6 +669,11 @@ pages:
       update: Update to the new version
       update_started: Updating. The new version arrives on all your devices soon.
       update_failed: The update failed. Try again later.
+      update_confirm_title: Update to the new version?
+      update_confirm_body: The author's new version replaces {name}.
+      update_confirm_notice: Your own changes to this character are replaced too, for example a voice that you chose.
+      update_confirm_confirm: Update
+      update_confirm_cancel: Cancel
     creator_notes: Creator Notes
     delete: Delete
     delete_card: Delete character

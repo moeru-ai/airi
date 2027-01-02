@@ -636,6 +636,11 @@ pages:
       update: 更新到新版本
       update_started: 正在更新，新版本稍后会出现在你的所有设备上
       update_failed: 更新失败，请稍后再试
+      update_confirm_title: 更新到新版本？
+      update_confirm_body: 作者的新版本会替换 {name}。
+      update_confirm_notice: 你自己对这个角色做的修改也会被替换，例如换过的声音。
+      update_confirm_confirm: 更新
+      update_confirm_cancel: 取消
     creator_notes: 创建者笔记
     delete: 删除
     delete_card: 删除角色
