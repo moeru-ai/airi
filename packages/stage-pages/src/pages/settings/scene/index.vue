@@ -119,6 +119,7 @@ function remove(id: string) {
             v-for="background in sceneEntries"
             :key="background.id"
             :data-settings-search="sceneBackgroundSearchKey(background.id)"
+            :title="background.marketSource?.terms ? marketTermKeys(background.marketSource.terms).map(key => t(key)).join(' · ') : undefined"
             :class="[
               'group relative aspect-square overflow-hidden rounded-xl', 'bg-neutral-100 dark:bg-neutral-800',
               background.id === activeBackgroundId ? 'ring-3 ring-primary-400' : '',
@@ -146,7 +147,6 @@ function remove(id: string) {
               <span
                 v-if="background.marketSource"
                 :class="['shrink-0 whitespace-nowrap opacity-80']"
-                :title="background.marketSource.terms ? marketTermKeys(background.marketSource.terms).map(key => t(key)).join(' · ') : undefined"
                 data-market-source
                 :data-market-item="background.marketSource.itemId"
               >
