@@ -38,6 +38,8 @@ export type ModelViewerCommand = v.InferOutput<typeof modelViewerCommandSchema>[
 export type ModelViewerEvent
   = | { type: 'progress', ratio: number }
     | { type: 'ready', expressions: string[] }
+    /** A Live2D model registers its expressions after it shows, so the list can change after `ready`. */
+    | { type: 'expressions', expressions: string[] }
     | { type: 'failed', message: string }
 
 export interface ModelViewerEventMessage {

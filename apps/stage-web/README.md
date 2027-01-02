@@ -51,7 +51,8 @@ Drive it with `postMessage({ channel: 'airi-model-viewer', command })`. The page
 | `play-expression` | Plays one expression for three seconds, as a chat reply does. |
 | `play-mouth-test` | Plays a silent test voice through the lip sync of the app. |
 
-Events are `progress`, `ready` (with the expression names), and `failed`.
+Events are `progress`, `ready` (with the expression names), `expressions`, and `failed`.
+A Live2D model registers its expressions after it shows, so `expressions` sends the list again when it changes.
 For a VRM, the expressions are the emotions that AIRI plays while it chats. For Live2D, they are the expressions of the model.
 Give the iframe `allow="autoplay"`. The mouth test needs a running audio context.
 

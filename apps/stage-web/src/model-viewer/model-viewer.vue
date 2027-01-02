@@ -8,6 +8,7 @@ import { ThreeScene, useModelStore, useThreeViewControl } from '@proj-airi/stage
 import { Emotion, EMOTION_VRMExpressionName_value } from '@proj-airi/stage-ui/constants/emotions'
 import { useEventListener } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
+import { MathUtils, Vector3 } from 'three'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 
 import * as v from 'valibot'
@@ -109,34 +110,46 @@ const vrmExpressions = [...new Set(Object.values(Emotion)
   .filter(name => name !== EMOTION_VRMExpressionName_value[Emotion.Neutral]))]
 
 const modelStore = useModelStore()
-const { scenePhase, modelOrigin, eyeHeight, cameraPosition, cameraDistance } = storeToRefs(modelStore)
+const { scenePhase, modelOrigin, modelSize, eyeHeight, cameraFOV, cameraPosition, cameraDistance } = storeToRefs(modelStore)
 const vrmView = useThreeViewControl()
-let vrmHome: { position: { x: number, y: number, z: number }, distance: number } | undefined
+
+/**
+ * Frames the model with the view controls of the app: the model moves up or down, and the camera sits in front of it.
+ *
+ * The model origin of the app sits a fifth of the height above the centre of the model box (`VRMModel.vue`).
+ * Each framing names the height on the model to centre and how much of the height to show.
+ */
+function frameVrm(framing: ModelViewerFraming) {
+  const height = modelSize.value.y
+  const origin = modelOrigin.value
+  const bottom = origin.y - height * 0.7
+  const framings: Record<ModelViewerFraming, { center: number, extent: number }> = {
+    full: { center: bottom + height * 0.5, extent: height * 1.1 },
+    half: { center: bottom + height * 0.74, extent: height * 0.6 },
+    face: { center: eyeHeight.value - height * 0.01, extent: height * 0.2 },
+  }
+  const next = framings[framing]
+  const distance = (next.extent / 2) / Math.tan(MathUtils.degToRad(cameraFOV.value) / 2)
+  // The direction of the first camera of the app, slightly above and to the side (`VRMModel.vue`).
+  // Returning to it undoes an orbit, so each framing faces the model.
+  const direction = new Vector3(modelSize.value.x / 16, height / 8, -(height / 3) / Math.tan(MathUtils.degToRad(cameraFOV.value) / 2)).normalize()
+  vrmView.set('y', origin.y - next.center)
+  // The position and the distance agree, so the camera ends in the same place whichever watcher runs first.
+  cameraPosition.value = {
+    x: origin.x + direction.x * distance,
+    y: origin.y + direction.y * distance,
+    z: origin.z + direction.z * distance,
+  }
+  vrmView.set('cameraDistance', distance)
+}
 
 watch(scenePhase, (phase) => {
   if (query?.format !== 'vrm' || phase !== 'mounted' || readySent)
     return
-  vrmHome = { position: { ...cameraPosition.value }, distance: cameraDistance.value }
+  frameVrm('full')
   readySent = true
   send({ type: 'ready', expressions: vrmExpressions })
 })
-
-/** Frames the model with the view controls of the app: the model moves, and the camera moves along its axis. */
-function frameVrm(framing: ModelViewerFraming) {
-  if (!vrmHome)
-    return
-  const eyeLift = eyeHeight.value - modelOrigin.value.y
-  const framings: Record<ModelViewerFraming, { y: number, distance: number }> = {
-    full: { y: 0, distance: vrmHome.distance },
-    half: { y: -eyeLift * 0.6, distance: vrmHome.distance * 0.55 },
-    face: { y: -eyeLift, distance: vrmHome.distance * 0.28 },
-  }
-  const next = framings[framing]
-  // Going back to the starting camera point undoes any orbit, so each framing faces the model.
-  cameraPosition.value = { ...vrmHome.position }
-  vrmView.set('y', next.y)
-  vrmView.set('cameraDistance', next.distance)
-}
 
 // === Live2D ===
 
@@ -146,15 +159,27 @@ const live2dExpressions = computed(() => live2d.expressions.enabled.value.map(ex
 watch(live2dState, (state) => {
   if (query?.format !== 'live2d' || state !== 'mounted' || !modelSrc.value || readySent)
     return
+  frameLive2d('full')
   readySent = true
   send({ type: 'ready', expressions: live2dExpressions.value })
 })
 
+watch(live2dExpressions, (expressions) => {
+  if (readySent)
+    send({ type: 'expressions', expressions })
+})
+
+/**
+ * Frames the model with the view controls of the app.
+ *
+ * At scale 1 the app fits the model to twice the canvas height and shows the upper half (`fit-model.ts`).
+ * `y` is a percentage of the canvas height. A positive value moves the model up.
+ */
 function frameLive2d(framing: ModelViewerFraming) {
   const framings: Record<ModelViewerFraming, { y: number, scale: number }> = {
-    full: { y: 0, scale: 1 },
-    half: { y: 35, scale: 1.7 },
-    face: { y: 95, scale: 2.8 },
+    full: { y: 50, scale: 0.48 },
+    half: { y: 0, scale: 1 },
+    face: { y: -75, scale: 2.2 },
   }
   const next = framings[framing]
   live2dView.set('x', 0)
