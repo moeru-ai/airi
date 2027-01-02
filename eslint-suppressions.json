@@ -289,11 +289,6 @@
       "count": 1
     }
   },
-  "integrations/satori-bot/src/adapter/satori/schema.ts": {
-    "ts/no-explicit-any": {
-      "count": 3
-    }
-  },
   "packages/plugin-sdk/src/channels/index.ts": {
     "ts/no-explicit-any": {
       "count": 6
