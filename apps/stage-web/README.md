@@ -41,20 +41,20 @@ Give the model in the query:
 | `format` | `vrm`, or `live2d` for a Live2D zip |
 | `background` | A hex colour painted behind the model. The default is `#f5f5f5`. |
 
-Drive it with `postMessage({ channel: 'airi-model-viewer', command })`. The page answers with `{ channel, event }`.
-`src/model-viewer/protocol.ts` defines both.
+Drive it with the Eventa window-message adapter on channel `airi:model-viewer`, with the iframe window as the target.
+`src/model-viewer/protocol.ts` defines the channel and the events. A site outside this repository copies the ids.
 
-| Command | Effect |
+| Command event | Effect |
 | --- | --- |
-| `set-background` | Paints another colour behind the model. |
-| `set-framing` | `full`, `half`, or `face`, with the view controls of the app. |
-| `play-expression` | Plays one expression for three seconds, as a chat reply does. |
-| `play-mouth-test` | Plays a silent test voice through the lip sync of the app. |
+| `eventa:event:model-viewer:set-background` | `{ color }` paints another colour behind the model. |
+| `eventa:event:model-viewer:set-framing` | `{ framing }` is `full`, `half`, or `face`, set with the view controls of the app. |
+| `eventa:event:model-viewer:play-expression` | `{ name }` plays one expression for three seconds, as a chat reply does. |
+| `eventa:event:model-viewer:play-mouth-test` | Plays a silent test voice through the lip sync of the app. |
 
-Events are `progress`, `ready` (with the expression names), `expressions`, and `failed`.
+The viewer answers with `progress` (`{ ratio }`), `ready` (`{ expressions }`), `expressions`, and `failed` (`{ message }`), under the same id prefix.
 A Live2D model registers its expressions after it shows, so `expressions` sends the list again when it changes.
 For a VRM, the expressions are the emotions that AIRI plays while it chats. For Live2D, they are the expressions of the model.
-Give the iframe `allow="autoplay"`. The mouth test needs a running audio context.
+The framings follow the size of the iframe. Give the iframe `allow="autoplay"`, because the mouth test needs a running audio context.
 
 ## Authentication and BFF proxy
 
