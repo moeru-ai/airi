@@ -157,13 +157,20 @@ describe('resolveLlmTools', () => {
       expect(descriptionsOf(tools)).toEqual(descriptionsOf([builtInTool]))
     })
 
-    it.each(['tavily', 'deepseek'] as const)('uses the trimmed key of %s through the resolved tool', async (provider) => {
+    it.each([
+      { provider: 'tavily', url: 'https://api.tavily.com/search', response: { results: [] }, input: {} },
+      { provider: 'deepseek', url: 'https://api.deepseek.com/v1/tools/search', response: { results: [] }, input: {} },
+      { provider: 'firecrawl', url: 'https://api.firecrawl.dev/v2/search', response: { success: true, data: { web: [] } }, input: { time_range: null, include_domains: null, exclude_domains: null } },
+      { provider: 'jina', url: 'https://s.jina.ai/', response: { code: 200, status: 20000, data: [] }, input: { include_domains: null } },
+    ] as const)('uses the trimmed key of $provider through the resolved tool', async ({ provider, url, response, input }) => {
       const store = useWebSearchStore()
       store.enabled = true
-      store.apiKey = '  tavily-key\n'
-      store.deepSeekApiKey = '  deepseek-key\n'
+      for (const id of ['tavily', 'deepseek', 'firecrawl', 'jina'] as const) {
+        store.provider = id
+        store.activeApiKey = `  ${id}-key\n`
+      }
       store.provider = provider
-      const request = vi.fn<typeof fetch>(async () => Response.json({ results: [] }))
+      const request = vi.fn<typeof fetch>(async () => Response.json(response))
       vi.stubGlobal('fetch', request)
       const tools = await resolveLlmTools({
         builtInTools: [],
@@ -171,9 +178,9 @@ describe('resolveLlmTools', () => {
         activeTools: [],
       })
       expect(tools.map(toolNameFrom)).toEqual(['web_search'])
-      await tools[0]!.execute({ query: 'news', max_results: null, call_summary: 'Search news', call_icon: ['search'] }, { callId: 'search' })
+      await tools[0]!.execute({ query: 'news', max_results: null, ...input, call_summary: 'Search news', call_icon: ['search'] }, { callId: 'search' })
       expect(request).toHaveBeenCalledTimes(1)
-      expect(request.mock.calls[0]![0]).toBe(provider === 'deepseek' ? 'https://api.deepseek.com/v1/tools/search' : 'https://api.tavily.com/search')
+      expect(request.mock.calls[0]![0]).toBe(url)
       expect(request.mock.calls[0]![1]?.headers).toMatchObject({ authorization: `Bearer ${provider}-key` })
     })
   })

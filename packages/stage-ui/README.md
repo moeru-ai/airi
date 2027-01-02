@@ -312,14 +312,22 @@ Model selection, acoustic echo classification, and enrollment remain external in
 
 ## Web search
 
-Open **Settings → Modules → Web Search**, select **Tavily** or **DeepSeek**, enter that service's API key, and enable search.
-Tavily is the default. Each service keeps its own device-local key when you switch services.
+Open **Settings → Modules → Web Search**, select **Tavily**, **DeepSeek**, **Firecrawl**, or **Jina**, enter that service's API key, and enable search.
+Tavily is the default. Each service keeps its own key when you switch services.
 These credentials are independent of the chat provider. Any chat model that supports tool calls can use the selected search service.
-Resetting settings clears both keys and restores Tavily with search disabled.
+Resetting settings clears every key and restores Tavily with search disabled.
+
+Each service is one entry in `webSearchProviders` (`src/tools/web-search-providers.ts`).
+The entry holds the endpoint, the tool parameters, the response parser, the key setting, and the settings page text.
+To add a service, add an entry and its text in `packages/i18n`. The store, the settings page, and the tool read the list.
+The tool name stays `web_search` for every service, so a provider's hosted search tool with that name can replace it.
 
 DeepSeek uses the [Search API](https://api-docs.deepseek.com/zh-cn/api/search/).
 Queries accept 1–128 Unicode characters and support operators such as `site:` and `after:`.
 The tool requests five results by default, with a maximum of ten. It uses summaries without fetching full pages.
+Firecrawl uses the [v2 Search API](https://docs.firecrawl.dev/api-reference/endpoint/search). It accepts a time window and a list of domains to include or to exclude.
+Jina uses the [Search API](https://jina.ai/reader) with `X-Respond-With: no-content`, so it returns titles and descriptions without reading each page.
+
 Results retain source links and site icons in the existing search cards. Search requests time out after 15 seconds and stop when the turn stops.
 An API error fails the tool call without switching services. Use another search service when your network cannot reach the selected endpoint.
 

@@ -2110,6 +2110,14 @@ pages:
         api-key: DeepSeek API Key
         api-key-description: Enter a DeepSeek API key for web search. This key is separate from your chat provider settings.
         api-key-placeholder: Enter your DeepSeek API key
+      firecrawl:
+        api-key: Firecrawl API Key
+        api-key-description: Sign in at firecrawl.dev to get a key. The free plan includes 1,000 credits a month, and each search uses 2.
+        api-key-placeholder: Enter your Firecrawl API key
+      jina:
+        api-key: Jina API Key
+        api-key-description: Create a key at jina.ai/api-key. A key that you create on that page comes with 10M free tokens.
+        api-key-placeholder: Enter your Jina API key
       api-key: Tavily API Key
       api-key-description: Web search is powered by Tavily. Get a free API key at tavily.com.
       api-key-placeholder: Enter your Tavily API key
