@@ -238,8 +238,6 @@ devtools:
         signal: Входящий сигнал
         mouth-open: Открытие рта
         input-volume-threshold: Порог громкости входа
-        random-close-delay: Задержка случайного закрытия
-        random-close-probability: Вероятность случайного закрытия
         actions:
           start: Начать ввод
           stop: Остановить ввод

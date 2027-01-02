@@ -238,8 +238,6 @@ devtools:
         signal: 入力信号
         mouth-open: 口の開き
         input-volume-threshold: 入力音量のしきい値
-        random-close-delay: ランダムな閉口の遅延
-        random-close-probability: ランダムな閉口の確率
         actions:
           start: 入力を開始
           stop: 入力を停止

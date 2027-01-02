@@ -236,8 +236,6 @@ devtools:
         signal: Señal de entrada
         mouth-open: Apertura de la boca
         input-volume-threshold: Umbral de volumen de entrada
-        random-close-delay: Retardo de cierre aleatorio
-        random-close-probability: Probabilidad de cierre aleatorio
         actions:
           start: Iniciar entrada
           stop: Detener entrada
