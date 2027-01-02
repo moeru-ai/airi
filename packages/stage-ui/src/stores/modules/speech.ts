@@ -696,24 +696,28 @@ export const useSpeechStore = defineStore('speech', () => {
     if (!voiceId)
       return
 
+    const provider = activeSpeechProvider.value
+    const catalog = voices[provider] ?? []
+    const definition = providersStore.findProviderDefinition(provider)
     // The manual control persists only the ID. Rebuild its runtime voice after discovery confirms an empty catalog for this model.
-    const customOpenRouterVoice = providerStore.getProvider(activeSpeechProvider.value)?.definitionId === 'openrouter-audio-speech'
-      && voiceCatalogIdentities.value[activeSpeechProvider.value]?.model === activeSpeechModel.value
-      && voices[activeSpeechProvider.value]?.length === 0
-    let nextVoice: VoiceInfo | undefined
-    if (activeSpeechProvider.value === 'openai-compatible-audio-speech' || customOpenRouterVoice) {
+    const customOpenRouterVoice = providerStore.getProvider(provider)?.definitionId === 'openrouter-audio-speech'
+      && voiceCatalogIdentities.value[provider]?.model === activeSpeechModel.value
+      && voices[provider]?.length === 0
+    const acceptsManualVoice = provider === 'openai-compatible-audio-speech'
+      || customOpenRouterVoice
+      || (definition?.tasks.includes('text-to-speech') && !definition.extraMethods?.listVoices)
+    let nextVoice = catalog.find(voice => voice.id === voiceId)
+    // A missing catalog entry cannot validate an ID. Catalog-free providers accept manual IDs instead.
+    if (!nextVoice && catalog.length === 0 && acceptsManualVoice) {
       nextVoice = {
         id: voiceId,
         name: voiceId,
         description: voiceId,
         previewURL: '',
         languages: customOpenRouterVoice ? [] : [{ code: 'en', title: 'English' }],
-        provider: activeSpeechProvider.value,
+        provider,
         gender: 'neutral',
       }
-    }
-    else {
-      nextVoice = voices[activeSpeechProvider.value]?.find(voice => voice.id === voiceId)
     }
 
     if (!nextVoice || isEqual(activeSpeechVoice.value, nextVoice))
