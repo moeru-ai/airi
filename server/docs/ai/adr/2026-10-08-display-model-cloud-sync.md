@@ -25,7 +25,8 @@ An upload never publishes an asset.
 
 This context puts these limits on the design:
 
-- Ready bytes do not change. A shared asset can refer to them or copy them.
+- Ready bytes of an uploaded model do not change. A shared asset can refer to them or copy them.
+- A model from the market gets new bytes under the same id when the user updates it. So a device keeps the SHA-256 of its copy and downloads again when the account has another one. This rule holds for every model. See `2027-01-01-market-resources-in-the-library.md`.
 - A shared asset must not depend on the private record. Deletion of the private record must not break it.
 - Sharing needs full package validation, a license check, and content review. This change checks only size, checksum, and file signature.
 - A device must not upload the local models of one account into another account without a user decision.

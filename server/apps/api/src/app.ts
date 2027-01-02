@@ -94,11 +94,13 @@ import { createS3ObjectStore } from './services/adapters/object-store'
 import { createPosthogSink } from './services/adapters/posthog'
 import { createRevenuecatSubscriberClient } from './services/adapters/revenuecat-subscriber'
 import { createRevenuecatSubscriptionSync } from './services/adapters/revenuecat-subscriptions'
+import { createVoiceMarketHome } from './services/domain/account-documents'
 import { createAccountFileService } from './services/domain/account-files'
 import { createAttachmentService } from './services/domain/attachments'
 import { createBillingService } from './services/domain/billing/billing-service'
 import { createLlmBillingService } from './services/domain/billing/llm-billing'
 import { SpeechBilling } from './services/domain/billing/speech-billing'
+import { createCharacterCardMarketHome } from './services/domain/character-cards'
 import { createCharacterService } from './services/domain/characters'
 import { createChatService } from './services/domain/chats'
 import { createDisplayModelService } from './services/domain/display-models'
@@ -106,7 +108,7 @@ import { createDocumentStores, documentKinds } from './services/domain/document-
 import { createFluxService } from './services/domain/flux'
 import { createFluxTransactionService } from './services/domain/flux-transaction'
 import { createConcurrencyLedger, createConfigSyncSubscriber, createLlmRouterService } from './services/domain/llm-router'
-import { createMarketCardService } from './services/domain/market-cards'
+import { createMarketItemService } from './services/domain/market-items'
 import { createPaymentService } from './services/domain/payment'
 import { createPaymentReceiptService } from './services/domain/payment/receipt'
 import { createProductEventService } from './services/domain/product-events'
@@ -938,15 +940,20 @@ export async function createApp() {
   })
 
   const streamConsumers = injeca.provide('consumers:streams', {
-    dependsOn: { env: parsedEnv, db, redis, userDeletionService, productEventService, documentStores },
+    dependsOn: { env: parsedEnv, db, redis, userDeletionService, productEventService, documentStores, displayModelService, accountFileService },
     build: ({ dependsOn, on }) => {
       const consumerName = dependsOn.env.RAILWAY_REPLICA_ID ?? `${dependsOn.env.OTEL_SERVICE_NAME}-${nanoid(8)}`
       const consumers = createApiStreamConsumers({
         redis: dependsOn.redis,
         userDeletionService: dependsOn.userDeletionService,
         productEventService: dependsOn.productEventService,
-        // The store of the account sync, so the devices of the account receive each card that the market writes.
-        marketCardService: createMarketCardService(dependsOn.db, dependsOn.documentStores['character-card']),
+        // The stores and services of the account sync, so the devices of the account receive each item that the market writes.
+        marketItemService: createMarketItemService(dependsOn.db, {
+          character: createCharacterCardMarketHome(dependsOn.db, dependsOn.documentStores['character-card']),
+          model: dependsOn.displayModelService.marketHome(),
+          background: dependsOn.accountFileService.marketHome(),
+          voice: createVoiceMarketHome(dependsOn.db, dependsOn.documentStores.voice),
+        }),
         consumerName,
       })
       on('start', () => consumers.start())

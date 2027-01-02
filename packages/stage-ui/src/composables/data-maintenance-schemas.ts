@@ -1,4 +1,5 @@
 import { RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
+import { RecipeTokenSchema } from '@proj-airi/server-sdk-shared'
 import { turboLaneSchema } from '@proj-airi/stage-shared/terminal-approval'
 
 import * as v from 'valibot'
@@ -83,6 +84,13 @@ const recipeContentEntries = {
   permissions: v.optional(v.pipe(v.array(recipePermissionSchema), v.check(list => repeatedPermissionKinds(list).length === 0, 'A recipe declares a capability twice. Each capability has one purpose.'))),
 }
 
+/** What a recipe keeps to tell what it is outside the device. See `Recipe` in `@proj-airi/core-agent`. */
+export const keptRecipeEntries = {
+  signed: v.optional(RecipeTokenSchema),
+  publishedName: v.optional(v.string()),
+  file: v.optional(v.object({ member: v.looseObject({ name: v.string() }), stored: v.string() })),
+}
+
 const recipeSchema = v.strictObject({
   ...recipeContentEntries,
   keepsSessionMode: v.optional(v.array(turboLaneSchema)),
@@ -93,6 +101,7 @@ const recipeSchema = v.strictObject({
   approved: v.boolean(),
   replaces: v.optional(v.string()),
   base: v.optional(v.strictObject(recipeContentEntries)),
+  ...keptRecipeEntries,
 })
 
 export const recipesStateSchema = v.strictObject({

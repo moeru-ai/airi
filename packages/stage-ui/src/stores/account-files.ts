@@ -115,6 +115,8 @@ export const useAccountFilesStore = defineStore('account-files', () => {
   })
 
   return {
+    /** The account that files download from now. A store downloads its missing files when it changes. */
+    ownerId,
     fetchBytes,
     recordDeletion,
   }

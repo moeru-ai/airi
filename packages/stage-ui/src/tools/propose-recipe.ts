@@ -4,9 +4,11 @@ import type { InferOutput } from 'valibot'
 
 import type { RecipeContentKey } from '../libs/recipe-content'
 import type { ApprovalRequest, ApprovalRow, ApprovalText } from './approval'
+import type { RecipeBlockOf, VersionBlockOf } from './recipe-block'
 
 import { bareCommandWordOf, calledRecipeOf, commandWordsOf, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { tool } from '@xsai/text'
+import { cloneDeep } from 'es-toolkit'
 import { array, boolean, description, maxLength, minLength, nullable, picklist, pipe, regex, safeParse, strictObject, string, summarize } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
@@ -14,8 +16,10 @@ import { EMOTION_VALUES } from '../constants/emotions'
 import { cardElementsPrompt } from '../libs/bubble-cards/card-node'
 import { readsStorage } from '../libs/bubble-cards/card-storage'
 import { problemsOfRecipeCards, problemsOfRecipeTools, storageOf } from '../libs/bubble-cards/recipe-card-check'
-import { changedKeys, decisionTargetsOf, recipeWithName } from '../libs/recipe-content'
+import { changedKeys, decisionTargetsOf, recipeWith, recipeWithName, shownRecipeOf, versionsOfChange } from '../libs/recipe-content'
+import { versionMarkOf } from '../libs/recipe-signature'
 import { approvalProblems, approvalSettled, approvalStates, decideApproval, requestApproval, settleApproval } from './approval'
+import { blockedRecipeReason } from './recipe-block'
 
 export const PROPOSE_RECIPE_TOOL_NAME = 'builtIn_proposeRecipe'
 export const READ_RECIPE_TOOL_NAME = 'builtIn_readRecipe'
@@ -464,6 +468,8 @@ interface CreateProposeRecipeToolOptions {
   turnId: string
   /** Every recipe of the owner, the ones that wait for approval included, so the model can read and change them. */
   recipes: () => readonly Recipe[]
+  blockOf?: RecipeBlockOf
+  blockOfVersion?: VersionBlockOf
   /**
    * Stores the proposal unapproved, so Settings lists it while the owner decides. Resolves to `undefined` when another
    * recipe has its name, and then nothing is stored.
@@ -477,9 +483,10 @@ interface CreateProposeRecipeToolOptions {
   proposeChange: (targetId: string, fields: Partial<RecipeContent>) => Promise<Recipe | undefined | 'name-taken'>
   /**
    * Approves the proposal or the change and turns the recipe on, after the owner allowed it on the card. `shown` is what
-   * the card showed. A record whose content differs from it stays, and the result says `stale`.
+   * the card showed. A record whose content differs from it stays, and the result says `stale`. A record that is blocked
+   * stays too, and the result says `blocked`.
    */
-  approve: (id: string, shown: RecipeContent) => Promise<'accepted' | 'gone' | 'stale' | 'name-taken'>
+  approve: (id: string, shown: RecipeContent) => Promise<'accepted' | 'gone' | 'stale' | 'name-taken' | 'blocked'>
   /**
    * Removes the proposal or the change while it still waits for approval: after the owner said no on the card, or when
    * no call took it. One that the owner approved meanwhile stays.
@@ -500,11 +507,11 @@ const readRecipeParameters = strictObject({
  * Whether a change leaves the storage of an approved recipe unread: the module of now declares a storage, and the new
  * module declares none, or another version without `storage.migrate`.
  */
-async function losesStorageOf(before: string | undefined, after: string | undefined) {
-  const was = await storageOf(before)
+async function losesStorageOf(before: string | undefined, after: string | undefined, mayRun: () => boolean) {
+  const was = await storageOf(before, mayRun)
   if (!was)
     return false
-  return !readsStorage(await storageOf(after), was.version)
+  return !readsStorage(await storageOf(after, mayRun), was.version)
 }
 
 /**
@@ -537,6 +544,9 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         if (!target && parsed.output.moduleEdits)
           return approvalProblems(['Recipe not saved: moduleEdits changes the code of a recipe that exists, so it needs recipe. A new recipe gives module.'])
         const draft = target && draftOf(read, target)
+        const draftBlock = draft && options.blockOf?.(draft)
+        if (draftBlock)
+          return approvalProblems([`Recipe not saved: ${blockedRecipeReason(draftBlock)}`])
         const input = draft ? changedInput(inputOf(draft), parsed.output) : parsed.output
         if (typeof input === 'string')
           return approvalProblems([`Recipe not saved: ${input}`])
@@ -564,19 +574,28 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         const repeated = repeatedPermissionKinds(permissions)
         if (repeated.length)
           return approvalProblems([`Recipe not saved: permissions lists ${repeated.join(', ')} more than once. Give each capability once, with one purpose.`])
-        const checkNotes: string[] = []
-        const elementProblems: string[] = []
-        const cardProblems = await problemsOfRecipeCards(module, cards.map(card => ({ ...card, data: card.example.data })), permissions.map(permission => permission.kind), { notes: checkNotes, elements: elementProblems })
-        const toolProblems = await problemsOfRecipeTools(module)
-        // The rules of the elements come with a problem of the elements, so the model can fix a card without guessing. A
-        // problem of the script names its event and its error, which the rules do not explain.
-        if (cardProblems.length > 0 || toolProblems.length > 0)
-          return approvalProblems([...[...cardProblems, ...toolProblems].map(problem => `Recipe not saved: ${problem}`), ...(elementProblems.length ? [cardElementsPrompt()] : [])])
         const fields: RecipeContent = { ...recipe, background: recipe.background, decision: recipe.decision, module, cards: cards.length ? cards : undefined, permissions: permissions.length ? permissions : undefined }
         // A change that gives no code words keeps them as stored. The standard form of an older word without `/` differs
         // from the stored word, so a new form marks the code words as changed and writes back the ones of the owner.
         if (draft && parsed.output.keywords === null)
           fields.keywords = draft.keywords
+        // The checks below run the code. A change starts from the code of the draft. The character can also write a blocked
+        // content again, for example after the owner removed the recipe.
+        const versions = draft ? versionsOfChange(draft.replaces ? target : undefined, recipeWith(draft, fields)) : [fields]
+        const marks = await Promise.all(versions.map(versionMarkOf))
+        const blockNow = () => (draft && options.blockOf?.(draft)) ?? marks.map(mark => options.blockOfVersion?.(mark)).find(Boolean)
+        const block = blockNow()
+        if (block)
+          return approvalProblems([`Recipe not saved: ${blockedRecipeReason(block)}`])
+        const mayRun = () => !blockNow()
+        const checkNotes: string[] = []
+        const elementProblems: string[] = []
+        const cardProblems = await problemsOfRecipeCards(module, cards.map(card => ({ ...card, data: card.example.data })), permissions.map(permission => permission.kind), { notes: checkNotes, elements: elementProblems, mayRun })
+        const toolProblems = await problemsOfRecipeTools(module, mayRun)
+        // The rules of the elements come with a problem of the elements, so the model can fix a card without guessing. A
+        // problem of the script names its event and its error, which the rules do not explain.
+        if (cardProblems.length > 0 || toolProblems.length > 0)
+          return approvalProblems([...[...cardProblems, ...toolProblems].map(problem => `Recipe not saved: ${problem}`), ...(elementProblems.length ? [cardElementsPrompt()] : [])])
         // A change writes only the fields that it changes, so a field that it leaves keeps what the owner wrote meanwhile.
         const keys = draft ? changedKeys(draft, fields) : []
         if (draft && keys.length === 0)
@@ -610,8 +629,10 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         const parts = proposal.replaces && proposal.base ? partsOf(changedKeys(proposal.base, proposal)) : partsOf(keys)
         // The cards read the storage with the code of the approved recipe, so only a change of that code can lose it.
         const approved = proposal.replaces ? read.find(recipe => recipe.id === proposal.replaces) : undefined
-        const losesStorage = Boolean(approved) && proposal.module !== proposal.base?.module && await losesStorageOf(approved?.module, proposal.module)
-        const request = recipeRequestOf(proposal, subject, nameOf, cards.length || proposal.cards?.length ? { id: proposal.id, module: proposal.module, cards: proposal.cards ?? [] } : undefined, draft ? { parts, ofApproved: Boolean(proposal.replaces), losesStorage } : undefined)
+        const losesStorage = Boolean(approved) && proposal.module !== proposal.base?.module && await losesStorageOf(approved?.module, proposal.module, () => !options.blockOf?.(proposal))
+        // The store gives reactive objects, and the other windows get the request as a structured clone, which refuses them.
+        const version = cloneDeep({ recipeId: subject, ...await versionMarkOf(shownRecipeOf(approved, proposal)) })
+        const request = recipeRequestOf(proposal, subject, nameOf, cards.length || proposal.cards?.length ? { id: proposal.id, module: proposal.module, version, cards: proposal.cards ?? [] } : undefined, draft ? { parts, ofApproved: Boolean(proposal.replaces), losesStorage } : undefined)
         // Settings shows the proposal while the card waits. A decision there ends the card with it.
         let decidedElsewhere: boolean | undefined
         const stopWatching = options.watchProposal(proposal.id, (approved) => {
@@ -624,22 +645,23 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
             liveCalls.delete(proposal.id)
         })
         const replaced = replacedCalls.delete(toolCallId)
-        let accepted: 'accepted' | 'gone' | 'stale' | 'name-taken' | undefined
+        let accepted: Awaited<ReturnType<typeof options.approve>> | undefined
         if (decidedElsewhere === undefined && decision?.approved)
           accepted = await options.approve(proposal.id, proposal)
         // The proposal lives as long as its request. A request for changes and a stale approval keep it until this turn
         // ends, for the next call. A decision in Settings already settled it, a newer call owns a replaced one, and an
         // imported recipe stays.
-        if (decision?.feedback || accepted === 'stale' || accepted === 'name-taken')
+        if (decision?.feedback || accepted === 'stale' || accepted === 'name-taken' || accepted === 'blocked')
           keptProposals.set(proposal.id, { turnId: options.turnId, discard: options.discard })
         else if (decidedElsewhere === undefined && !replaced && accepted === undefined && proposal.source === 'model')
           await options.discard(proposal.id)
-        if (accepted === 'stale' || accepted === 'gone' || accepted === 'name-taken') {
+        if (accepted !== undefined && accepted !== 'accepted') {
           // A change whose recipe the owner removed takes no new change by that id, so only a new proposal can follow it.
           const orphaned = proposal.replaces !== undefined && !options.recipes().some(recipe => recipe.id === proposal.replaces)
           const problem = {
             'stale': `The owner approved, but the recipe "${proposal.name}" changed after the card showed it, so nothing is saved. Read the recipe "${subject}" again, and propose the change on top of it.`,
             'gone': `The owner approved, but the recipe "${proposal.name}" is gone, so nothing is saved.`,
+            'blocked': `The owner approved, but AIRI Cloud blocked the recipe "${proposal.name}" after the card showed it, so nothing is saved.`,
             'name-taken': orphaned
               ? `The owner approved, but the owner removed the recipe of this change meanwhile, and another recipe has the name "${proposal.name}" now, so nothing is saved. Propose a new recipe with another name.`
               : `The owner approved, but another recipe took the name "${proposal.name}" after the card showed it, so nothing is saved. Propose the recipe "${subject}" again with another name.`,

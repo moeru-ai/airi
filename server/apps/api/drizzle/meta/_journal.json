@@ -323,6 +323,13 @@
       "when": 1798745473080,
       "tag": "0045_market_card_source",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798806900549,
+      "tag": "0046_market_resource_source",
+      "breakpoints": true
     }
   ]
 }

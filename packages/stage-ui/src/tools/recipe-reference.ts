@@ -1,13 +1,14 @@
 import type { Recipe, RecipeCard } from '@proj-airi/core-agent'
 
 import type { StoredRecipeValue } from '../libs/bubble-cards/card-storage'
+import type { RecipeScriptOf } from '../libs/bubble-cards/recipe-scripts'
+import type { CardScript } from '../libs/bubble-cards/script'
 
 import { errorMessageFrom } from '@moeru/std'
 
 import { recipeCardKind } from '../libs/bubble-cards'
 import { storedFor } from '../libs/bubble-cards/card-storage'
 import { readCardNow } from '../libs/bubble-cards/recipe-card-check'
-import { recipeScriptOf } from '../libs/bubble-cards/recipe-scripts'
 import { recipeToolNamesOf } from './recipe-tools'
 
 /** The manual of a recipe as the character reads it when it uses the recipe: its steps, and what the host read from its code. */
@@ -21,12 +22,12 @@ export interface RecipeManual {
  * Loads the manual of a recipe for a run. `registered` must be the list that the run registers tools from, in its order,
  * because that list names the tools (see `recipeToolNamesOf`), and the manual names the tools that the run has.
  */
-export async function recipeManualOf(recipe: Recipe, registered: readonly Recipe[], load: () => Promise<StoredRecipeValue | undefined>): Promise<RecipeManual> {
+export async function recipeManualOf(recipe: Recipe, registered: readonly Recipe[], load: () => Promise<StoredRecipeValue | undefined>, scriptOf: RecipeScriptOf): Promise<RecipeManual> {
   // Only a recipe with cards has a part that the host reads from its code.
   if (!recipe.module || !recipe.cards?.length)
     return { instructions: recipe.instructions.trim() }
-  const toolNames = (await recipeToolNamesOf(registered)).get(recipe.id)
-  const reference = await recipeReferenceOf(recipe, recipe.cards, load, toolNames)
+  const toolNames = (await recipeToolNamesOf(registered, scriptOf)).get(recipe.id)
+  const reference = await recipeReferenceOf(recipe, recipe.cards, load, scriptOf, toolNames)
   return { instructions: recipe.instructions.trim(), ...(reference ? { reference } : {}) }
 }
 
@@ -37,12 +38,12 @@ export async function recipeManualOf(recipe: Recipe, registered: readonly Recipe
  * taking the script and reading it. `toolNames` holds the names that the run gives the tools of the module, by their
  * names in `tools`.
  */
-async function recipeReferenceOf(recipe: Recipe, cards: readonly RecipeCard[], load: () => Promise<StoredRecipeValue | undefined>, toolNames: ReadonlyMap<string, string> | undefined): Promise<string> {
+async function recipeReferenceOf(recipe: Recipe, cards: readonly RecipeCard[], load: () => Promise<StoredRecipeValue | undefined>, scriptOf: RecipeScriptOf, toolNames: ReadonlyMap<string, string> | undefined): Promise<string> {
   let record: StoredRecipeValue | undefined
-  let script: Awaited<ReturnType<typeof recipeScriptOf>>
+  let script: CardScript
   try {
     record = await load()
-    script = await recipeScriptOf(recipe)
+    script = await scriptOf(recipe)
   }
   catch (error) {
     return `The cards of this recipe do not load now: ${errorMessageFrom(error) ?? 'unknown error'}`

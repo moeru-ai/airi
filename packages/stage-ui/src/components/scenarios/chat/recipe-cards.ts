@@ -2,7 +2,7 @@ import type { MaybeRefOrGetter } from 'vue'
 
 import type { BubbleCardEntry, BubbleCardOwner } from '../../../libs/bubble-cards'
 import type { CardScript } from '../../../libs/bubble-cards/script'
-import type { Recipe } from '../../../stores/recipes'
+import type { PreviewedCards, Recipe } from '../../../stores/recipes'
 
 import { errorMessageFrom } from '@moeru/std'
 import { effectScope, nextTick, onScopeDispose, readonly, shallowRef, toValue, watch } from 'vue'
@@ -11,8 +11,8 @@ import { recipeCardKind } from '../../../libs/bubble-cards'
 import { useRecipesStore } from '../../../stores/recipes'
 import { chatBubbleCards, defineScriptCard } from './bubble-cards'
 
-/** The fields of a recipe that make its cards. A proposal has them before it has a stored recipe. */
-type RecipeCardSource = Pick<Recipe, 'id' | 'module' | 'cards'>
+/** What makes the cards of a preview. */
+export type RecipeCardSource = Pick<Recipe, 'module' | 'cards'> & PreviewedCards
 
 /** The cards of a recipe with the script that draws them. `dispose` frees the script. */
 export interface LoadedRecipeCards {
@@ -22,24 +22,31 @@ export interface LoadedRecipeCards {
   dispose: () => void
 }
 
-/** The recipe fields that make its cards, as one value to compare. */
+/** What makes the cards of a recipe, as one value to compare. */
 function sourceOf(recipe: RecipeCardSource) {
-  return JSON.stringify([recipe.id, recipe.module, recipe.cards])
+  return JSON.stringify([recipe.id, recipe.module, recipe.cards, useRecipesStore().isPreviewBlocked(recipe)])
 }
 
 /**
  * The cards of a recipe, ready for the card table or for a preview. The card scripts share one load of the recipe
- * module. A module that does not load leaves the cards out, so their parts fall to their text.
+ * module. A module that does not load leaves the cards out, so their parts fall to their text. A module that `mayRun`
+ * refuses does the same.
+ *
+ * @param recipe What makes the cards.
+ * @param mayRun Whether the code can run now. It answers before each run.
+ * @default mayRun refuses a blocked recipe, as a preview needs it
  */
-export async function loadRecipeCards(recipe: RecipeCardSource): Promise<LoadedRecipeCards> {
+export async function loadRecipeCards(recipe: RecipeCardSource, mayRun = () => !useRecipesStore().isPreviewBlocked(recipe)): Promise<LoadedRecipeCards> {
   const cards = recipe.cards ?? []
   const owner: BubbleCardOwner = { type: 'recipe', id: recipe.id }
+  // A block can start or end while the module loads. A preview compares `source` with the recipe of then, and loads again.
+  const source = sourceOf(recipe)
   let script: CardScript | undefined
-  if (recipe.module && cards.length > 0) {
+  if (recipe.module && cards.length > 0 && mayRun()) {
     try {
       // QuickJS loads only for a recipe with card scripts, so the chat does not carry it until one comes.
       const { CardScript } = await import('../../../libs/bubble-cards/script')
-      script = await CardScript.load(recipe.module, `recipe-${recipe.id}.js`)
+      script = await CardScript.load(recipe.module, `recipe-${recipe.id}.js`, mayRun)
     }
     catch (error) {
       console.warn(`[recipes] The module of the recipe "${recipe.id}" did not load:`, errorMessageFrom(error))
@@ -48,7 +55,7 @@ export async function loadRecipeCards(recipe: RecipeCardSource): Promise<LoadedR
   const entries = script
     ? cards.map(card => defineScriptCard({ kind: recipeCardKind(recipe.id, card.name), owner, script: script!, name: card.name }))
     : []
-  return { entries, source: sourceOf(recipe), dispose: () => script?.dispose() }
+  return { entries, source, dispose: () => script?.dispose() }
 }
 
 /**
@@ -57,7 +64,7 @@ export async function loadRecipeCards(recipe: RecipeCardSource): Promise<LoadedR
  * `loaded` turns on once the first cards are ready, also when the module did not load and there are none. A recipe that
  * changes keeps its cards until the new ones are ready.
  *
- * @param recipe The recipe. Its cards load again when its module or its cards change.
+ * @param recipe The recipe. Its cards load again when its module or its cards change, or when a block starts or ends.
  * @param first The cards of `recipe` that the caller loaded, so the preview draws them in its first frame. The caller
  * disposes them.
  */
@@ -126,7 +133,7 @@ export function useRecipeCardRegistrations() {
         for (const [id, { recipe, source }] of wanted) {
           if (registered.has(id))
             continue
-          const loaded = await loadRecipeCards(recipe)
+          const loaded = await loadRecipeCards(recipe, () => recipes.runs(recipe))
           // The recipes changed while the module loaded. The newer run registers them.
           if (current !== generation) {
             loaded.dispose()

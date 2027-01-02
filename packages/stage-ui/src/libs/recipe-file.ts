@@ -1,51 +1,48 @@
-import type { RecipeFields } from '../stores/recipes'
+import type { RecipeToken } from '@proj-airi/core-agent'
 
-import { RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
+import type { RecipeFields } from '../stores/recipes'
+import type { KeptRecipe, RecipeJudge } from './recipe-signature'
+
+import { RecipeTokenSchema } from '@proj-airi/server-sdk-shared'
 
 import * as v from 'valibot'
 
-import { recipeCardsSchema, recipeDecisionActionSchema, recipeDecisionQuestionSchema } from '../composables/data-maintenance-schemas'
+import { readRecipeMember } from './recipe-member'
+import { passedOnOf } from './recipe-signature'
 
 /**
  * A recipe as a file, to share it or move it to another device. The file holds what the recipe does, its code, its
  * cards, and the permissions that its code uses. It holds no id, switch, approval, source, or grant, because those
- * belong to the device that imports it.
+ * belong to the device that imports it. A signed recipe also has the token of its signature.
  */
 const recipeFileSchema = v.object({
   format: v.literal('airi-recipe'),
   version: v.literal(1),
-  recipe: v.object({
-    name: v.pipe(v.string(), v.trim(), v.minLength(1)),
-    description: v.string(),
-    instructions: v.string(),
-    decision: v.optional(v.strictObject({
-      question: recipeDecisionQuestionSchema,
-      actions: v.record(v.string(), recipeDecisionActionSchema),
-    })),
-    keywords: v.array(v.string()),
-    background: v.optional(v.boolean()),
-    module: v.optional(v.string()),
-    cards: v.optional(recipeCardsSchema),
-    permissions: v.optional(v.pipe(
-      v.array(v.strictObject({ kind: v.picklist(RECIPE_PERMISSION_KINDS), purpose: v.pipe(v.string(), v.trim(), v.minLength(1)) })),
-      v.check(list => repeatedPermissionKinds(list).length === 0, 'A recipe declares a capability twice. Each capability has one purpose.'),
-    )),
-  }),
+  recipe: v.unknown(),
 })
 
+export interface RecipeFile {
+  recipe: RecipeFields
+  /** The `recipe` member as the file has it, also with the keys that this version does not know. The signature covers it. */
+  content: { name: string }
+  /** A file whose `signature` is no token reads as unsigned. */
+  token?: RecipeToken
+}
+
 /**
- * The file of a recipe, as JSON text.
+ * The file of a recipe, as JSON text. A recipe that still does what its author signed leaves with the signature and the
+ * name of the author, so the next person can verify it. A changed recipe leaves without a signature, and so does one
+ * whose signature `judge` finds invalid.
  *
  * @example
- * recipeFileOf({ name: 'Morning', description: 'At the first chat of a day', instructions: 'Say good morning.', keywords: [] })
+ * await recipeFileOf({ name: 'Morning', description: 'At the first chat of a day', instructions: 'Say good morning.', keywords: [] }, undefined)
  * // => '{\n  "format": "airi-recipe",\n  "version": 1,\n  "recipe": { "name": "Morning", ... }\n}'
  */
-export function recipeFileOf(recipe: RecipeFields): string {
-  const { name, description, instructions, decision, keywords, background, module, cards } = recipe
+export async function recipeFileOf(recipe: KeptRecipe, judge: RecipeJudge | undefined): Promise<string> {
   // The grants of the owner and what the cards stored stay on this device. The device that imports the file asks again.
   // The stored data is about the owner, for example a history of results, so a shared file never carries it.
-  const permissions = recipe.permissions?.map(({ kind, purpose }) => ({ kind, purpose }))
-  return JSON.stringify({ format: 'airi-recipe', version: 1, recipe: { name, description, instructions, decision, keywords, background, module, cards, permissions } }, null, 2)
+  const { member, signature } = await passedOnOf(recipe, judge)
+  return JSON.stringify({ format: 'airi-recipe', version: 1, recipe: member, signature }, null, 2)
 }
 
 /**
@@ -60,26 +57,18 @@ export function recipeFileNameOf(name: string): string {
   return `${safe || 'recipe'}.airi-recipe.json`
 }
 
-/**
- * Reads the file of a recipe.
- *
- * A decision answer that leads to another recipe names that recipe by its id on the device that exported it. The
- * answers whose recipe this device does not have drop, so they reply as usual.
- */
-export function readRecipeFile(text: string, knownRecipeIds: ReadonlySet<string>): RecipeFields | undefined {
-  let json: unknown
+/** Reads the file of a recipe. See {@link readRecipeMember} for the answers that lead to other recipes. */
+export function readRecipeFile(text: string, knownRecipeIds: ReadonlySet<string>): RecipeFile | undefined {
+  let json: { recipe: { name: string }, signature?: unknown }
   try {
     json = JSON.parse(text)
   }
   catch {
     return undefined
   }
-  const parsed = v.safeParse(recipeFileSchema, json)
-  if (!parsed.success)
+  const recipe = v.is(recipeFileSchema, json) ? readRecipeMember(json.recipe, knownRecipeIds) : undefined
+  if (!recipe)
     return undefined
-  const { decision, ...recipe } = parsed.output.recipe
-  if (!decision)
-    return recipe
-  const actions = Object.fromEntries(Object.entries(decision.actions).filter(([, action]) => action.kind !== 'recipe' || knownRecipeIds.has(action.recipeId)))
-  return { ...recipe, decision: { ...decision, actions } }
+  const token = v.safeParse(RecipeTokenSchema, json.signature)
+  return { recipe, content: json.recipe, ...(token.success ? { token: token.output } : {}) }
 }

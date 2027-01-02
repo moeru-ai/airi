@@ -91,6 +91,15 @@ export interface RecipePermission {
   allowed?: boolean
 }
 
+/**
+ * A signed statement of AIRI Cloud, as a recipe file carries it. `RecipeTokenSchema` in `@proj-airi/server-sdk-shared`
+ * has the format.
+ */
+export interface RecipeToken {
+  payload: string
+  signatures: Array<{ protected: string, signature: string }>
+}
+
 /** One recipe. The user, a model proposal, or a recipe file supplies it. */
 export interface Recipe {
   id: string
@@ -152,6 +161,19 @@ export interface Recipe {
    * change changed since then, so an edit of the owner meanwhile stays.
    */
   base?: RecipeContent
+  /** The token of the last signed version. Absent for a recipe that nobody signed. The recipe can differ from that version. */
+  signed?: RecipeToken
+  /**
+   * The name of the recipe outside this device: in its file, in its signature, and for the list of harmful recipes. A
+   * recipe has it only while it has a name that this device gave it, because another recipe had its name.
+   */
+  publishedName?: string
+  /**
+   * The `recipe` member of the file that brought the recipe. A recipe has it only when this version cannot write the member
+   * again, for example with a key that it does not know, or cannot read the signature. While the recipe has the content
+   * hash `stored`, nobody changed it since the import, and `member` is what it is outside this device.
+   */
+  file?: { member: { name: string }, stored: string }
 }
 
 /** A lane of the desktop Host: terminal commands, or Computer Use. `HOST_LANES` in `@proj-airi/stage-shared/terminal-approval` holds the same names. */

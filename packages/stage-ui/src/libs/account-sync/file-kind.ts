@@ -4,15 +4,12 @@ import type { DownloadSource, UploadTarget } from '../file-transfer/transfer'
 import type { SyncKind, SyncPushResult, SyncRefusalReason, SyncRefusedItem, SyncRunContext } from './engine'
 import type { AccountFileClient } from './file-client'
 
+import { ACCOUNT_FILE_ID_MAX_LENGTH, decodeAccountId, encodeAccountId } from '@proj-airi/server-sdk-shared/v2'
 import { nanoid } from 'nanoid'
 
 import { TransferRequestError } from '../file-transfer/request-error'
 import { downloadVerified, putToTarget, sha256Hex } from '../file-transfer/transfer'
-import { decodeAccountId, encodeAccountId } from './account-ids'
 import { AccountSyncRequestError } from './client'
-
-/** The id of an account file has at most this many characters. */
-const ACCOUNT_FILE_ID_MAX_LENGTH = 128
 
 /**
  * The account file id of a local file. See {@link encodeAccountId}. A reference to the local id, for example the active
@@ -407,6 +404,9 @@ export interface AccountFileDownloaderOptions {
  *
  * @returns The bytes, or `undefined` when the directory of the account does not list the file.
  */
+/** A file whose checksum changes during this many downloads in a row waits for its next change message. */
+const MAX_DOWNLOAD_ATTEMPTS = 3
+
 export function createAccountFileDownloader(options: AccountFileDownloaderOptions) {
   const transport = options.transport ?? defaultTransport
   const adapters = new Map(options.adapters.map(adapter => [adapter.kind, adapter]))
@@ -417,18 +417,28 @@ export function createAccountFileDownloader(options: AccountFileDownloaderOption
     const fileId = encodeAccountFileId(localId)
     if (!adapter || !fileId)
       return undefined
-    const record = (await options.store.getDirectory(accountId)).files[fileId]
-    if (!record || record.kind !== kind || !isCurrent())
-      return undefined
-    const source = await options.client.createDownload(fileId)
-    if (!isCurrent())
-      return undefined
-    const bytes = await transport.download(source)
-    if (!isCurrent())
-      return undefined
-    await adapter.storeBytes(localId, bytes, record)
-    options.onChanged?.(kind)
-    return bytes
+    // A market update can reach the directory during the download. The record is read again before the write, so old
+    // bytes never go under a new record, and a changed checksum downloads again.
+    for (let attempt = 0; attempt < MAX_DOWNLOAD_ATTEMPTS; attempt++) {
+      const record = (await options.store.getDirectory(accountId)).files[fileId]
+      if (!record || record.kind !== kind || !isCurrent())
+        return undefined
+      const source = await options.client.createDownload(fileId)
+      if (!isCurrent())
+        return undefined
+      const bytes = await transport.download(source)
+      if (!isCurrent())
+        return undefined
+      const latest = (await options.store.getDirectory(accountId)).files[fileId]
+      if (!latest || latest.kind !== kind)
+        return undefined
+      if (latest.sha256 !== source.sha256)
+        continue
+      await adapter.storeBytes(localId, bytes, latest)
+      options.onChanged?.(kind)
+      return bytes
+    }
+    return undefined
   }
 
   return {

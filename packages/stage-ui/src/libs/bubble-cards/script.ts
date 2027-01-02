@@ -420,6 +420,7 @@ export class CardScript {
     private readonly exports: QuickJSHandle,
     private readonly source: string,
     private readonly name: string,
+    private readonly mayRun: () => boolean,
   ) {}
 
   /**
@@ -433,12 +434,16 @@ export class CardScript {
   private clockShiftMs = 0
 
   /**
-   * Evaluates the module source of a card script.
+   * Evaluates the module source of a card script. `mayRun` answers right before this evaluation and before the one of each
+   * call, with no await between. So a block that comes during a load or a later wait stops the script, whoever holds it.
    *
-   * @throws {Error} When the module does not evaluate, or exports none of `view`, `cards`, and `tools`.
+   * @throws {Error} When `mayRun` refuses, when the module does not evaluate, or when it exports none of `view`, `cards`,
+   * and `tools`.
    */
-  static async load(source: string, name: string): Promise<CardScript> {
+  static async load(source: string, name: string, mayRun: () => boolean): Promise<CardScript> {
     const quickjs = await getQuickJS()
+    if (!mayRun())
+      throw new Error(`The recipe of the module ${name} stopped before its code ran.`)
     const runtime = quickjs.newRuntime()
     runtime.setMemoryLimit(MEMORY_LIMIT_BYTES)
     runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
@@ -452,7 +457,7 @@ export class CardScript {
         exports.dispose()
         throw new Error(`The module ${name} exports no view function, no cards, and no tools.`)
       }
-      return new CardScript(runtime, context, exports, source, name)
+      return new CardScript(runtime, context, exports, source, name, mayRun)
     }
     catch (error) {
       context.dispose()
@@ -653,6 +658,8 @@ export class CardScript {
    * evaluation of the module, which goes when the call ends.
    */
   private invoke(path: readonly string[], args: unknown[]): CallOutcome {
+    if (!this.mayRun())
+      return { error: `The recipe of the module ${this.name} stopped, so its code does not run.` }
     this.runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
     const context = this.runtime.newContext()
     let exports: QuickJSHandle | undefined
