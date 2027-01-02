@@ -25,6 +25,11 @@ pnpm dev:backend
 The command uses `server/docker-compose.yaml` and exposes only Caddy at
 `http://localhost:6112`.
 
+For agent runbooks (local secrets, UI on `:5173`, Sign in vs local Auth, offline
+image builds), read [`docs/ai/local-backend-and-ui-for-agents.md`](../docs/ai/local-backend-and-ui-for-agents.md).
+Copy `server/apps/api/.env.example` to `server/apps/api/.env.local` before
+the first local boot.
+
 ## Railway deployment
 
 API and Auth are separate long-running Railway services built from the same

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AIRI</title>
+    <link rel="stylesheet" href="/style.css">
+    <script src="/client.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header class="header"><span class="brand">AIRI</span><button id="theme" aria-label="Theme">◐</button></header>
+      <h1 data-text="title"></h1>
+      <p data-text="subtitle"></p>
+      <section class="summary" aria-labelledby="headline">
+        <div aria-live="polite"><h2 id="headline"></h2><p id="overall"></p></div>
+        <div class="actions"><button class="primary" id="start" disabled data-text="start"></button><button id="open" disabled data-text="open"></button></div>
+      </section>
+      <progress id="progress" max="10" value="0"></progress>
+      <header class="list"><h3 data-text="order"></h3><span data-text="sequential"></span></header>
+      <div id="rows" aria-busy="true"></div>
+      <div class="notice" id="notice" role="status" hidden></div>
+      <details><summary data-text="log"></summary><pre id="log"></pre></details>
+      <p class="footer" data-text="independent"></p>
+      <div id="bridge"></div>
+    </main>
+  </body>
+</html>

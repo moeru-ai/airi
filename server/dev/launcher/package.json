@@ -1,0 +1,25 @@
+{
+  "name": "@proj-airi/local-launcher",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test:run": "vitest run"
+  },
+  "dependencies": {
+    "@guiiai/logg": "catalog:",
+    "@hono/node-server": "catalog:",
+    "@moeru/std": "catalog:",
+    "@proj-airi/backend-shared": "workspace:*",
+    "hono": "catalog:",
+    "injeca": "catalog:",
+    "tsx": "catalog:",
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:vitest"
+  }
+}
