@@ -1,3 +1,4 @@
+import { resetSettingsRuntimeCache, setProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
@@ -8,6 +9,7 @@ import { useWebSearchStore } from './web-search'
 
 describe('useWebSearchStore', () => {
   beforeEach(() => {
+    resetSettingsRuntimeCache()
     setActivePinia(createPinia())
   })
 
@@ -38,6 +40,26 @@ describe('useWebSearchStore', () => {
     })
   })
 
+  describe('service selection', () => {
+    it('keeps the stored keys of Tavily and DeepSeek under their existing settings', () => {
+      setProfileSettingValue('web-search.api-key', 'tavily-key')
+      setProfileSettingValue('web-search.deepseek-api-key', 'deepseek-key')
+      const store = useWebSearchStore()
+      expect(store.apiKey).toBe('tavily-key')
+      expect(store.apiKeyOf('tavily')).toBe('tavily-key')
+      expect(store.apiKeyOf('deepseek')).toBe('deepseek-key')
+    })
+
+    it('reads a service id unknown to this client as the default service', () => {
+      setProfileSettingValue('web-search.provider', 'future-search')
+      const store = useWebSearchStore()
+      store.enabled = true
+      store.apiKey = 'tavily-key'
+      expect(store.provider).toBe('tavily')
+      expect(store.configured).toBe(true)
+    })
+  })
+
   describe('toolset-prompt watcher', () => {
     it('uses only the selected service key and updates prompt availability on switching', async () => {
       const store = useWebSearchStore()
@@ -51,7 +73,7 @@ describe('useWebSearchStore', () => {
 
       store.activeApiKey = 'deepseek-key'
       await nextTick()
-      expect(store.deepSeekApiKey).toBe('deepseek-key')
+      expect(store.apiKeyOf('deepseek')).toBe('deepseek-key')
       expect(store.apiKey).toBe('tavily-key')
       expect(store.configured).toBe(true)
       expect(prompts.activeToolsetPrompt).toContain(WEB_SEARCH_TOOLSET_PROMPT)
@@ -61,23 +83,23 @@ describe('useWebSearchStore', () => {
       store.activeApiKey = ''
       await nextTick()
       expect(store.configured).toBe(false)
-      expect(store.deepSeekApiKey).toBe('deepseek-key')
+      expect(store.apiKeyOf('deepseek')).toBe('deepseek-key')
       expect(prompts.activeToolsetPrompt).not.toContain(WEB_SEARCH_TOOLSET_PROMPT)
     })
 
-    it('clears both keys and disables search on reset', async () => {
+    it('clears every key and disables search on reset', async () => {
       const store = useWebSearchStore()
       store.enabled = true
       store.apiKey = 'tavily-key'
       store.provider = 'deepseek'
-      store.deepSeekApiKey = 'deepseek-key'
+      store.activeApiKey = 'deepseek-key'
       await nextTick()
       store.resetState()
       await nextTick()
       expect(store.enabled).toBe(false)
       expect(store.provider).toBe('tavily')
       expect(store.apiKey).toBe('')
-      expect(store.deepSeekApiKey).toBe('')
+      expect(store.apiKeyOf('deepseek')).toBe('')
       expect(store.configured).toBe(false)
       expect(useLlmToolsetPromptsStore().activeToolsetPrompt).not.toContain(WEB_SEARCH_TOOLSET_PROMPT)
     })

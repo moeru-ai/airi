@@ -2050,6 +2050,14 @@ pages:
         api-key: DeepSeek API 密钥
         api-key-description: 输入用于网页搜索的 DeepSeek API 密钥。此密钥独立于聊天服务设置。
         api-key-placeholder: 输入您的 DeepSeek API 密钥
+      firecrawl:
+        api-key: Firecrawl API 密钥
+        api-key-description: 在 firecrawl.dev 登录后获取密钥。免费套餐每月 1000 credits，每次搜索用 2 个。
+        api-key-placeholder: 输入您的 Firecrawl API 密钥
+      jina:
+        api-key: Jina API 密钥
+        api-key-description: 在 jina.ai/api-key 创建密钥。在这个页面上亲自创建的密钥附带 1000 万免费 tokens。
+        api-key-placeholder: 输入您的 Jina API 密钥
       api-key: Tavily API 密钥
       api-key-description: 网络搜索由 Tavily 提供支持，可在 tavily.com 免费获取 API 密钥。
       api-key-placeholder: 输入您的 Tavily API 密钥

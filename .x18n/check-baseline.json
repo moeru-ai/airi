@@ -2216,6 +2216,90 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
+      "key": "settings.pages.modules.web-search.api-key",
+      "message": "\"settings.pages.modules.web-search.api-key\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.web-search.api-key-description",
+      "message": "\"settings.pages.modules.web-search.api-key-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.web-search.api-key-placeholder",
+      "message": "\"settings.pages.modules.web-search.api-key-placeholder\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.web-search.deepseek.api-key",
+      "message": "\"settings.pages.modules.web-search.deepseek.api-key\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.web-search.deepseek.api-key-description",
+      "message": "\"settings.pages.modules.web-search.deepseek.api-key-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.web-search.deepseek.api-key-placeholder",
+      "message": "\"settings.pages.modules.web-search.deepseek.api-key-placeholder\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.web-search.firecrawl.api-key",
+      "message": "\"settings.pages.modules.web-search.firecrawl.api-key\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.web-search.firecrawl.api-key-description",
+      "message": "\"settings.pages.modules.web-search.firecrawl.api-key-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.web-search.firecrawl.api-key-placeholder",
+      "message": "\"settings.pages.modules.web-search.firecrawl.api-key-placeholder\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.web-search.jina.api-key",
+      "message": "\"settings.pages.modules.web-search.jina.api-key\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.web-search.jina.api-key-description",
+      "message": "\"settings.pages.modules.web-search.jina.api-key-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.web-search.jina.api-key-placeholder",
+      "message": "\"settings.pages.modules.web-search.jina.api-key-placeholder\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
       "key": "settings.pages.page.developers.open-devtools.title",
       "message": "\"settings.pages.page.developers.open-devtools.title\" is not used.",
       "count": 1
