@@ -110,7 +110,7 @@ const vrmExpressions = [...new Set(Object.values(Emotion)
   .filter(name => name !== EMOTION_VRMExpressionName_value[Emotion.Neutral]))]
 
 const modelStore = useModelStore()
-const { scenePhase, modelOrigin, modelSize, eyeHeight, cameraFOV, cameraPosition, cameraDistance } = storeToRefs(modelStore)
+const { scenePhase, modelOrigin, modelSize, eyeHeight, cameraFOV, cameraPosition } = storeToRefs(modelStore)
 const vrmView = useThreeViewControl()
 
 /**
