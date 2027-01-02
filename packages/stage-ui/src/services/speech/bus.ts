@@ -57,6 +57,8 @@ export const voiceRequestTurns = defineEventa('eventa:voice:request-turns')
 export const voiceTurnsChanged = defineEventa<readonly TurnRef[]>('eventa:voice:turns-changed')
 /** Generation completion closes downstream speech even when a provider fails before the normal text-end hooks. */
 export const voiceGenerationEnded = defineEventa<TurnRef & { status: 'finished' | 'cancelled' | 'failed' }>('eventa:voice:generation-ended')
+/** A voice-submitted chat turn failed with HTTP 402 or insufficient credit, so the voice host pauses voice input. */
+export const voicePaymentRequired = defineEventa<TurnRef & { automaticSessionId?: string }>('eventa:voice:payment-required')
 
 /** External interruption stops named responses and waits for durable control receipts. */
 export const voiceInterrupt = defineInvokeEventa<{ status: 'recorded' | 'failed' }, {

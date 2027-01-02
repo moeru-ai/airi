@@ -11,8 +11,10 @@ import { errorMessageFrom } from '@moeru/std'
 import { DEFAULT_SPEECH_THRESHOLD, turnKey } from '@proj-airi/core-agent'
 import { observeLevel } from '@proj-airi/pipelines-audio'
 import { VoiceIdKeys } from '@proj-airi/trace-kit/voice'
+import { nanoid } from 'nanoid'
 import { defineStore, storeToRefs } from 'pinia'
 import { onScopeDispose, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 import { useVoiceController } from '../composables/audio/voice-controller'
 import { traceSpeechOutput } from '../composables/speech-output-trace'
@@ -21,12 +23,13 @@ import { useVoiceDrafts } from '../composables/voice-drafts'
 import { useVoiceEndJudge } from '../composables/voice-end-judge'
 import { createVoiceInputTracer } from '../composables/voice-input-trace'
 import { useVoiceRephrase } from '../composables/voice-rephrase'
+import { isPaymentRequiredError } from '../libs/chat-error'
 import { createSpeakerEvidencePlugin, NO_SPEAKER_CANDIDATES } from '../libs/voice/speaker-evidence-plugin'
 import { createSpeechOutputLevelPlugin } from '../libs/voice/speech-output-level-plugin'
 import { createVoiceActivityPlugin } from '../libs/voice/voice-activity-plugin'
 import { createVoiceEndJudgePlugin } from '../libs/voice/voice-end-judge-plugin'
 import { createVoiceRephrasePlugin } from '../libs/voice/voice-rephrase-plugin'
-import { getSpeechBusContext, speechOutputLevel, voiceGenerationEnded, voiceGetTurns, voiceInputCommand, voiceInputLevel, voiceInterrupt, voiceLevelMonitor, voiceRequestSnapshot, voiceRequestTurns, voiceSnapshotChanged, voiceSpeechCommand, voiceTurnsChanged } from '../services/speech/bus'
+import { getSpeechBusContext, speechOutputLevel, voiceGenerationEnded, voiceGetTurns, voiceInputCommand, voiceInputLevel, voiceInterrupt, voiceLevelMonitor, voicePaymentRequired, voiceRequestSnapshot, voiceRequestTurns, voiceSnapshotChanged, voiceSpeechCommand, voiceTurnsChanged } from '../services/speech/bus'
 import { SileroVad } from '../workers/vad/silero-vad'
 import { useLlmStreamingControlStore } from './ai/chat-llm/streaming-control'
 import { useAudioContext, useSpeakingStore } from './audio'
@@ -55,6 +58,7 @@ const VOICE_END_SILENCE = { pauseMs: 1200, graceMs: 3000 } as const
 
 /** Application wiring owns presentation and durable chat adapters. The controller owns voice lifecycles. */
 export const useVoiceStore = defineStore('voice', () => {
+  const { t } = useI18n()
   const devices = useSettingsAudioDevice()
   const hearing = useHearingStore()
   const speechSettings = useSpeechStore()
@@ -78,20 +82,35 @@ export const useVoiceStore = defineStore('voice', () => {
   const callActive = shallowRef(false)
   /** A muted call keeps the microphone open but starts no input, so unmuting is immediate and asks for nothing. */
   const callMuted = shallowRef(false)
+  /** True after an HTTP 402 error paused continuous listening and automatic voice sends until the user resumes. */
+  const paymentPaused = shallowRef(false)
+  /** Identifies one automatic listening epoch so late cross-window submits stop after an HTTP 402 pause. */
+  let automaticSessionId = nanoid()
+  /** Active speech attempts from admission until settlement, including finalizing attempts already sealed on the controller. */
+  const inFlightInputs = new Set<SpeechInputAttempt>()
+  /** Automatic voice turns submitted to chat and awaiting generation settlement, keyed by `turnKey`. */
+  const pendingAutoTurns = new Map<string, TurnRef>()
   /**
    * Inputs that began during a call, keyed by attempt ID. A call input is sent at once even when it submits after the
    * call ended, for example a sentence that was still being rephrased at the hang-up. A draft would have no surface.
    * Submission removes the entry.
    */
   const callInputs = new Set<string>()
-  const { drafts, frontDraftId, acceptSpeech, sendDraft, discardDraft, editDraft, selectDraft } = useVoiceDrafts(
-    report,
+  const { drafts, frontDraftId, acceptSpeech, sendDraft, discardDraft, discardAutomaticDrafts, editDraft, selectDraft } = useVoiceDrafts(
+    (cause) => {
+      if (!paymentPaused.value)
+        report(cause)
+    },
     () => requestTools?.(),
     (submission) => {
       const fromCall = callInputs.delete(submission.submissionId)
-      return hearing.autoSendEnabled || fromCall || callActive.value
+      return !paymentPaused.value && hearing.enabled && (hearing.autoSendEnabled || fromCall || callActive.value)
     },
     submission => (callInputs.has(submission.submissionId) || callActive.value) ? 'voice_call' : 'voice_dictation',
+    (turn) => {
+      pendingAutoTurns.set(turnKey(turn), turn)
+    },
+    () => automaticSessionId,
   )
   const activeTurns = shallowRef<readonly TurnRef[]>([])
   const responses = new Map<string, { response: VoiceResponse, speech?: SpeechStream }>()
@@ -139,6 +158,7 @@ export const useVoiceStore = defineStore('voice', () => {
       return chat.receiveInterruption({ ...event, playback: { groupId, played, status, ...(errorMessage ? { errorMessage } : {}) } })
     },
     onError: event => report(event.error),
+    onInputError: cause => report(cause),
   })
   const { rephrase } = useVoiceRephrase()
   controller.use(
@@ -161,18 +181,121 @@ export const useVoiceStore = defineStore('voice', () => {
     { grants: ['input-control'], onError: event => report(event.error) },
   )
 
-  function report(cause: unknown) {
-    error.value = errorMessageFrom(cause) ?? 'Voice operation failed'
-
-    console.error('[voice]', cause)
+  /** Whether an active speech input belongs to manual dictation rather than an automatic voice loop. */
+  function isProtectedManualInput(attempt: SpeechInputAttempt | undefined): boolean {
+    if (!attempt || attempt.cause !== 'control')
+      return false
+    if (composerInputs.has(attempt.id))
+      return true
+    return !callActive.value && !callInputs.has(attempt.id) && !hearing.autoSendEnabled
   }
 
+  /** Halts automatic voice loops on HTTP 402 without disabling manual Push to Talk or duplicating notices. */
+  function pauseForPaymentRequired(failedTurn?: TurnRef) {
+    const failedKey = failedTurn ? turnKey(failedTurn) : undefined
+    const isAutomaticControlInput = (attempt: SpeechInputAttempt) => {
+      if (attempt.cause !== 'control' || isProtectedManualInput(attempt))
+        return false
+      if (callActive.value || callInputs.has(attempt.id))
+        return true
+      return attempt.state.phase !== 'settled'
+        && turnKey({ sessionId: attempt.sessionId, turnId: attempt.id }) !== failedKey
+    }
+    const continuousListeningActive = Boolean(listening) || devices.heldOpen
+    const hasAutomaticActivity = continuousListeningActive
+      || callActive.value
+      || pendingAutoTurns.size > 0
+      || [...inFlightInputs].some(attempt => attempt.cause !== 'control' || isAutomaticControlInput(attempt))
+
+    if (!paymentPaused.value && !hasAutomaticActivity)
+      return false
+
+    const alreadyPaused = paymentPaused.value
+    paymentPaused.value = true
+
+    const turnsToCancel = new Map<string, TurnRef>(pendingAutoTurns)
+    for (const discarded of discardAutomaticDrafts())
+      turnsToCancel.set(turnKey(discarded), discarded)
+    pendingAutoTurns.clear()
+
+    // Cancel in-flight attempts first, including pre-submission and queued control-originated auto-sends,
+    // so silent rejections never overwrite the pause notice and old inputs never submit after resume.
+    for (const attempt of inFlightInputs) {
+      const attemptKey = turnKey({ sessionId: attempt.sessionId, turnId: attempt.id })
+      if (attempt.cause !== 'control' || isAutomaticControlInput(attempt) || (attemptKey !== failedKey && turnsToCancel.has(attemptKey)))
+        attempt.cancel('Voice input paused after payment failure')
+    }
+
+    for (const [key, turn] of turnsToCancel) {
+      if (key !== failedKey)
+        void chat.cancelTurn(turn, { silent: true }).catch(() => {})
+    }
+
+    endCall()
+    if (devices.heldOpen)
+      devices.enabled = false
+    void stopListening()
+    if (!isProtectedManualInput(presentedInput?.attempt) || presentedInput?.attempt.state.phase === 'settled')
+      presentedInput = undefined
+    callInputs.clear()
+
+    const pauseMessage = t('stage.chat.voice-composer.payment-paused')
+    if (!alreadyPaused) {
+      error.value = pauseMessage
+      publishSnapshot()
+    }
+    return true
+  }
+
+  function rotateAutomaticSession() {
+    automaticSessionId = nanoid()
+  }
+
+  function clearPaymentPause() {
+    if (!paymentPaused.value)
+      return
+    paymentPaused.value = false
+    rotateAutomaticSession()
+    if (error.value === t('stage.chat.voice-composer.payment-paused'))
+      error.value = undefined
+  }
+
+  function report(cause: unknown) {
+    console.error('[voice]', cause)
+    if (isPaymentRequiredError(cause) && pauseForPaymentRequired())
+      return
+    error.value = errorMessageFrom(cause) ?? 'Voice operation failed'
+  }
+
+  const stopAutoTurnTracking = getSpeechBusContext().on(voiceGenerationEnded, ({ body }) => {
+    if (body)
+      pendingAutoTurns.delete(turnKey(body))
+  })
+
+  const stopPaymentRequired = getSpeechBusContext().on(voicePaymentRequired, ({ body }) => {
+    // Ignore stale payment-required notices from an earlier listening epoch after the user resumed.
+    if (body?.automaticSessionId && body.automaticSessionId !== automaticSessionId)
+      return
+    // Rotate the epoch when no automatic loop stayed active to pause, so a later session starts fresh.
+    if (!pauseForPaymentRequired(body))
+      rotateAutomaticSession()
+  })
+
   controller.onInput((attempt) => {
+    inFlightInputs.add(attempt)
+    if (!paymentPaused.value)
+      error.value = undefined
     presentedInput = { requestId: attempt.id, attempt }
     if (callActive.value)
       callInputs.add(attempt.id)
-    // An input that settles without a submission, for example a cancelled one, does not stay in the call set.
-    void attempt.done.finally(() => queueMicrotask(() => callInputs.delete(attempt.id)))
+    // An input that settles without committing releases its tracked auto turn and call state.
+    void attempt.done.then((outcome) => {
+      if (outcome.status !== 'committed')
+        pendingAutoTurns.delete(turnKey({ sessionId: attempt.sessionId, turnId: attempt.id }))
+    }).finally(() => {
+      inFlightInputs.delete(attempt)
+      queueMicrotask(() => callInputs.delete(attempt.id))
+    })
     // A control begins with `control`, and the voice activity rule begins with `speech` or `wake-word`.
     // An input that another caller began without a cause is traced as speech.
     const cause = attempt.cause === 'control' || attempt.cause === 'wake-word' ? attempt.cause : 'speech'
@@ -208,18 +331,30 @@ export const useVoiceStore = defineStore('voice', () => {
   watch([state, transcript, frontDraftId, error, microphoneStream, microphoneEnabled, microphoneError, () => wakeWordDetection.preparation, () => wakeWordDetection.error], publishSnapshot)
   watch(drafts, publishSnapshot, { deep: true })
 
+  watch(() => devices.listening, (active) => {
+    if (active) {
+      clearPaymentPause()
+      rotateAutomaticSession()
+    }
+  }, { flush: 'sync' })
+
   // The host cancels dictation as well as continuous input. Remote snapshots trigger only local runtime cleanup.
   watch(() => hearing.enabled, (enabled) => {
     error.value = undefined
-    if (enabled)
+    if (enabled) {
+      clearPaymentPause()
+      rotateAutomaticSession()
       return
+    }
+    cancelInput()
     void stopListening()
     presentedInput = undefined
     publishSnapshot()
   }, { flush: 'sync' })
 
   function beginInput(options: BeginSpeechInput) {
-    error.value = undefined
+    if (!paymentPaused.value)
+      error.value = undefined
     return controller.beginInput(options)
   }
 
@@ -230,6 +365,9 @@ export const useVoiceStore = defineStore('voice', () => {
   function beginManual(sessionId: string) {
     if (!hearing.enabled || captureLease.held || devices.off || (callActive.value && callMuted.value))
       return undefined
+    clearPaymentPause()
+    if (!listening && !callActive.value && pendingAutoTurns.size === 0)
+      rotateAutomaticSession()
     return beginInput({ sessionId, interruptTurns: activeTurns.value.filter(turn => turn.sessionId === sessionId), start: { kind: 'after-silence' }, cause: 'control' })
   }
 
@@ -465,8 +603,10 @@ export const useVoiceStore = defineStore('voice', () => {
             if (!attempt)
               return { status: 'closed' }
             inputRequests.set(command.requestId, attempt)
-            if (command.target === 'composer')
+            if (command.target === 'composer') {
+              callInputs.delete(attempt.id)
               composerInputs.set(attempt.id, undefined)
+            }
             void attempt.done.then((outcome) => {
               if (inputRequests.get(command.requestId) === attempt)
                 inputRequests.delete(command.requestId)
@@ -602,6 +742,8 @@ export const useVoiceStore = defineStore('voice', () => {
     if (listening)
       return
 
+    clearPaymentPause()
+    rotateAutomaticSession()
     detectorOptions = options
     const model = new SileroVad()
     // Inputs while the host listens share one transcription provider, so a local model loads once and now.
@@ -710,6 +852,10 @@ export const useVoiceStore = defineStore('voice', () => {
    * A second call while one runs does nothing.
    */
   function startCall() {
+    const starting = !callActive.value
+    clearPaymentPause()
+    if (starting)
+      rotateAutomaticSession()
     callMuted.value = false
     callActive.value = true
   }
@@ -720,7 +866,8 @@ export const useVoiceStore = defineStore('voice', () => {
       return
     callActive.value = false
     callMuted.value = false
-    cancelInput()
+    if (!composerInputs.has(controller.activeInput?.id ?? ''))
+      cancelInput()
   }
 
   /**
@@ -739,14 +886,18 @@ export const useVoiceStore = defineStore('voice', () => {
   async function stopListening() {
     const previous = listening
     listening = undefined
-    cancelInput()
+    if (!isProtectedManualInput(controller.activeInput))
+      cancelInput()
     if (previous)
       await Promise.all(previous.map(handle => handle.dispose()))
   }
 
   onScopeDispose(() => {
+    stopAutoTurnTracking()
+    stopPaymentRequired()
+    cancelInput()
     void stopListening()
   })
 
-  return { controller, state, transcript, error, drafts, activeTurns, callActive, callMuted, startCall, endCall, setCallMuted, beginInput, beginManual, endInput, cancelInput, sendDraft, discardDraft, startResponse, getSpeech, finishResponse, interrupt, connectOutput, connectSpeechNode, connectTools, startListening, stopListening, resolveWakeTarget }
+  return { controller, state, transcript, error, drafts, activeTurns, callActive, callMuted, paymentPaused, startCall, endCall, setCallMuted, beginInput, beginManual, endInput, cancelInput, sendDraft, discardDraft, startResponse, getSpeech, finishResponse, interrupt, connectOutput, connectSpeechNode, connectTools, startListening, stopListening, resolveWakeTarget }
 })

@@ -13,13 +13,17 @@ import { useVoiceDrafts } from './voice-drafts'
 
 const cleanups: (() => void)[] = []
 
-function mountDrafts(tools: () => readonly ChatToolReference[] | undefined = () => undefined, autoSend?: () => boolean) {
+function mountDrafts(
+  tools: () => readonly ChatToolReference[] | undefined = () => undefined,
+  autoSend?: () => boolean,
+  automaticSessionId?: () => string,
+) {
   // Stubbed actions keep the real store state and replace only the chat transport.
   const pinia = createTestingPinia({ createSpy: vi.fn })
   setActivePinia(pinia)
   let drafts!: ReturnType<typeof useVoiceDrafts>
   const app = createApp(defineComponent({ setup() {
-    drafts = useVoiceDrafts(vi.fn(), tools, autoSend)
+    drafts = useVoiceDrafts(vi.fn(), tools, autoSend, undefined, undefined, automaticSessionId)
     return () => h('div')
   } }))
   app.use(pinia).use(createI18n({ legacy: false, locale: 'en', messages: { en: {} } }))
@@ -135,4 +139,48 @@ it('sends speech at once when the auto send getter says so, without keeping a dr
   const later = { ...spokenSubmission('after the call'), submissionId: 'later' }
   expect(await drafts.acceptSpeech(later, new AbortController().signal)).toEqual({ status: 'drafted', draftId: 'later' })
   expect(drafts.drafts.value.map(draft => draft.text)).toEqual(['after the call'])
+})
+
+it('cancels aborted pending automatic sends silently so chat stores no error card (Issue #2655)', async () => {
+  const { drafts, chat } = mountDrafts(undefined, () => true, () => 'auto-epoch-1')
+  const pending = Promise.withResolvers<{ sessionId: string, messageId: string }>()
+  vi.mocked(chat.submit).mockReturnValueOnce(pending.promise)
+  vi.mocked(chat.cancelTurn).mockResolvedValueOnce(undefined)
+
+  const controller = new AbortController()
+  const submitted = drafts.acceptSpeech(spokenSubmission('queued speech'), controller.signal)
+  await expect.poll(() => vi.mocked(chat.submit).mock.calls.length).toBe(1)
+  expect(chat.submit).toHaveBeenCalledWith(expect.objectContaining({
+    automatic: true,
+    automaticSessionId: 'auto-epoch-1',
+  }))
+
+  controller.abort('Voice input paused after payment failure')
+  expect(chat.cancelTurn).toHaveBeenCalledWith({ sessionId: 'session', turnId: 'draft' }, { silent: true })
+
+  pending.reject(new Error('Chat turn was cancelled before it started'))
+  await expect(submitted).rejects.toThrow('Chat turn was cancelled before it started')
+})
+
+it('converts a non-402 failed automatic send into a manual draft for later edits and retries (Issue #2655)', async () => {
+  const { drafts, chat } = mountDrafts(undefined, () => true, () => 'auto-epoch-1')
+  vi.mocked(chat.submit)
+    .mockRejectedValueOnce(new Error('Temporary network timeout'))
+    .mockRejectedValueOnce(new Error('Remote sent 402 response: {"error":"PAYMENT_REQUIRED"}'))
+
+  await expect(drafts.acceptSpeech(spokenSubmission('spoken text'), new AbortController().signal))
+    .rejects
+    .toThrow('Temporary network timeout')
+
+  // The failed send stays as a manual draft, so payment-pause cleanup preserves it.
+  expect(drafts.drafts.value).toHaveLength(1)
+  expect(drafts.discardAutomaticDrafts()).toEqual([])
+  expect(drafts.drafts.value).toHaveLength(1)
+
+  // Manual retry does not send automatic flags and keeps the draft even on HTTP 402.
+  await expect(drafts.sendDraft('draft')).rejects.toThrow('Remote sent 402 response')
+  const retryPayload = vi.mocked(chat.submit).mock.calls[1]![0]
+  expect(retryPayload).not.toHaveProperty('automatic')
+  expect(retryPayload).not.toHaveProperty('automaticSessionId')
+  expect(drafts.drafts.value).toHaveLength(1)
 })

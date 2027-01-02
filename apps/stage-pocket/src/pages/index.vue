@@ -16,6 +16,7 @@ import { breakpointsTailwind, useBreakpoints, useMouse } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 
 import WebSocketStatusButton from '../components/websocket-status-button.vue'
 
@@ -64,7 +65,10 @@ const { syncBackgroundTheme } = useBackgroundThemeColor({ backgroundSurface, sel
 onMounted(() => syncBackgroundTheme())
 
 // Small screens offer no control for continuous listening, so only a voice call listens there.
-useVoiceListening({ continuous: () => !isMobile.value })
+useVoiceListening({
+  continuous: () => !isMobile.value,
+  onPaymentPaused: message => toast.error(message),
+})
 
 const router = useRouter()
 /** The chat panel opens its list and the last chat of a picked character. See `useCharacterPick`. */

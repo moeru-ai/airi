@@ -5,6 +5,7 @@ import { createApp, nextTick, shallowRef } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { trackPendingActions } from '../libs/pinia/pending-actions'
+import { getSpeechBusContext, voicePaymentRequired } from '../services/speech/bus'
 import { useSettingsAudioDevice } from '../stores/settings/audio-device'
 import { useVoiceStore } from '../stores/voice'
 import { useVoiceListening } from './voice-input-mode'
@@ -22,17 +23,33 @@ afterEach(async () => {
  * Runs `useVoiceListening` in a stage page scope. The voice store's listening actions are spied, so the test reads the
  * decision without loading the voice activity model.
  */
-function mountListening(continuous: () => boolean, options: { onUnmount?: (unmount: () => void) => void } = {}) {
+function mountListening(
+  continuous: () => boolean,
+  options: {
+    onUnmount?: (unmount: () => void) => void
+    onPaymentPaused?: (message: string) => void
+    paymentPausedMessage?: string
+  } = {},
+) {
   const pinia = createPinia()
   // The speech store loads the voice catalog when it starts. Disposing first leaves that load running into the next test.
   const pendingCatalogLoads = trackPendingActions(pinia, storeId => storeId === 'speech')
+  const i18n = options.paymentPausedMessage
+    ? createI18n({
+        legacy: false,
+        locale: 'en',
+        messages: { en: { stage: { chat: { 'voice-composer': { 'payment-paused': options.paymentPausedMessage } } } } },
+        missingWarn: false,
+        fallbackWarn: false,
+      })
+    : createI18n({ legacy: false, locale: 'en', messages: { en: {} }, missingWarn: false, fallbackWarn: false })
   const app = createApp({ setup() {
     const voice = useVoiceStore()
     vi.spyOn(voice, 'startListening').mockImplementation(() => {})
     vi.spyOn(voice, 'stopListening').mockResolvedValue()
-    useVoiceListening({ continuous })
+    useVoiceListening({ continuous, onPaymentPaused: options.onPaymentPaused })
     return () => null
-  } }).use(pinia).use(createI18n({ legacy: false, locale: 'en', messages: { en: {} }, missingWarn: false, fallbackWarn: false }))
+  } }).use(pinia).use(i18n)
   app.mount(document.createElement('div'))
   let mounted = true
   const unmount = () => {
@@ -121,5 +138,32 @@ describe('useVoiceListening', () => {
     // The decision stayed true through the call, so listening never restarted or stopped.
     expect(voice.startListening).toHaveBeenCalledOnce()
     expect(voice.stopListening).not.toHaveBeenCalled()
+  })
+
+  it('notifies web and pocket hosts once per HTTP 402 pause cycle through onPaymentPaused (Issue #2655)', async () => {
+    const pauseNotice = 'Voice input paused because the provider requires payment. Turn listening back on to resume.'
+    const onPaymentPaused = vi.fn()
+    const { voice } = mountListening(() => false, {
+      onPaymentPaused,
+      paymentPausedMessage: pauseNotice,
+    })
+
+    voice.startCall()
+    await nextTick()
+
+    const context = getSpeechBusContext()
+    context.emit(voicePaymentRequired, { sessionId: 'alice', turnId: 'turn-1' })
+    // Even if another teardown updates voice.error before flush, the pause toast keeps the pause notice.
+    voice.error = 'Secondary teardown error'
+    context.emit(voicePaymentRequired, { sessionId: 'alice', turnId: 'turn-2' })
+
+    await expect.poll(() => onPaymentPaused.mock.calls).toEqual([[pauseNotice]])
+
+    // Explicit user resume resets the pause cycle so a later 402 notifies again.
+    voice.startCall()
+    await nextTick()
+    context.emit(voicePaymentRequired, { sessionId: 'alice', turnId: 'turn-3' })
+
+    await expect.poll(() => onPaymentPaused.mock.calls).toEqual([[pauseNotice], [pauseNotice]])
   })
 })
