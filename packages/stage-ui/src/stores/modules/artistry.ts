@@ -1,9 +1,10 @@
 import type { ArtistryGlobals, ComfyUIWorkflowTemplate } from '@proj-airi/stage-shared'
 import type {} from 'pinia-plugin-synced'
+import type { MaybeRef } from 'vue'
 
 import { defineDeviceSetting, defineProfileSetting, useDeviceSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
-import { computed, isRef, ref, watch } from 'vue'
+import { computed, ref, toValue, watch } from 'vue'
 
 // The settings that this module reads and writes.
 defineProfileSetting('artistry', 'provider', { syncGroup: 'providers' })
@@ -20,12 +21,13 @@ defineProfileSetting('artistry', 'comfyui-active-workflow', { syncGroup: 'prefer
 defineProfileSetting('artistry', 'comfyui-saved-workflows', { syncGroup: 'preferences' })
 defineProfileSetting('artistry', 'provider-options', { syncGroup: 'providers' })
 defineDeviceSetting('comfyui', 'server-url')
+defineDeviceSetting('comfyui', 'generation-timeout-minutes')
 
 export interface ResolvedArtistryConfig {
   provider?: string
   model?: string
   promptPrefix?: string
-  options?: Record<string, any>
+  options?: Record<string, unknown>
   globals: ArtistryGlobals
 }
 
@@ -39,7 +41,7 @@ export const useArtistryStore = defineStore('artistry', () => {
   const globalProvider = useProfileSetting<string>('artistry.provider', 'none', persistenceOptions)
   const globalModel = useProfileSetting<string>('artistry.model', '', persistenceOptions)
   const globalPromptPrefix = useProfileSetting<string>('artistry.prompt-prefix', '', persistenceOptions)
-  const globalProviderOptions = useProfileSetting<Record<string, any> | undefined>('artistry.provider-options', undefined, persistenceOptions)
+  const globalProviderOptions = useProfileSetting<Record<string, unknown> | undefined>('artistry.provider-options', undefined, persistenceOptions)
 
   // --- Active settings (transient, can be overridden by cards) ---
   const activeProvider = ref(globalProvider.value)
@@ -51,6 +53,11 @@ export const useArtistryStore = defineStore('artistry', () => {
   const comfyuiServerUrl = useDeviceSetting<string>(
     'comfyui.server-url',
     'http://localhost:8188',
+    persistenceOptions,
+  )
+  const comfyuiGenerationTimeoutMinutes = useDeviceSetting<number>(
+    'comfyui.generation-timeout-minutes',
+    10,
     persistenceOptions,
   )
   const comfyuiSavedWorkflows = useProfileSetting<ComfyUIWorkflowTemplate[]>(
@@ -117,6 +124,7 @@ export const useArtistryStore = defineStore('artistry', () => {
     globalProviderOptions.reset()
 
     comfyuiServerUrl.reset()
+    comfyuiGenerationTimeoutMinutes.reset()
     comfyuiSavedWorkflows.reset()
     comfyuiActiveWorkflow.reset()
     replicateApiKey.reset()
@@ -163,6 +171,7 @@ export const useArtistryStore = defineStore('artistry', () => {
 
   const artistryGlobals = computed(() => ({
     comfyuiServerUrl: comfyuiServerUrl.value,
+    comfyuiGenerationTimeoutMinutes: comfyuiGenerationTimeoutMinutes.value,
     comfyuiSavedWorkflows: comfyuiSavedWorkflows.value,
     comfyuiActiveWorkflow: comfyuiActiveWorkflow.value,
     replicateApiKey: replicateApiKey.value,
@@ -191,6 +200,7 @@ export const useArtistryStore = defineStore('artistry', () => {
 
     // ComfyUI provider config
     comfyuiServerUrl,
+    comfyuiGenerationTimeoutMinutes,
     comfyuiSavedWorkflows,
     comfyuiActiveWorkflow,
 
@@ -214,41 +224,40 @@ export const useArtistryStore = defineStore('artistry', () => {
   },
 })
 
+type ArtistryConfigSource = {
+  [Key in keyof ArtistryGlobals]: MaybeRef<ArtistryGlobals[Key]>
+} & {
+  activeProvider: MaybeRef<string>
+  activeModel: MaybeRef<string>
+  defaultPromptPrefix: MaybeRef<string>
+  providerOptions: MaybeRef<ResolvedArtistryConfig['options']>
+}
+
 /**
- * Resolves Artistry configuration from a Pinia store instance.
+ * Reads the current configuration from actual Vue refs or an unwrapped Pinia store.
+ * The IPC caller serializes this result before main applies the shared schema.
  *
- * This utility handles the divergence between Vue components (where Pinia state is auto-unwrapped)
- * and headless service/tool contexts (where state properties remain as Refs).
- *
- * @param store - The artistry store instance (from useArtistryStore())
+ * @example
+ * const config = resolveArtistryConfigFromStore(useArtistryStore())
  */
-export function resolveArtistryConfigFromStore(store: any): ResolvedArtistryConfig {
-  const unwrap = (val: any) => {
-    if (isRef(val))
-      return val.value
-
-    if (val && typeof val === 'object' && 'value' in val && Object.keys(val).length === 1)
-      return val.value
-
-    return val
-  }
-
+export function resolveArtistryConfigFromStore(store: ArtistryConfigSource): ResolvedArtistryConfig {
   return {
-    provider: unwrap(store.activeProvider),
-    model: unwrap(store.activeModel),
-    promptPrefix: unwrap(store.defaultPromptPrefix),
-    options: unwrap(store.providerOptions),
+    provider: toValue(store.activeProvider),
+    model: toValue(store.activeModel),
+    promptPrefix: toValue(store.defaultPromptPrefix),
+    options: toValue(store.providerOptions),
     globals: {
-      comfyuiServerUrl: unwrap(store.comfyuiServerUrl),
-      comfyuiSavedWorkflows: unwrap(store.comfyuiSavedWorkflows),
-      comfyuiActiveWorkflow: unwrap(store.comfyuiActiveWorkflow),
-      replicateApiKey: unwrap(store.replicateApiKey),
-      replicateDefaultModel: unwrap(store.replicateDefaultModel),
-      replicateAspectRatio: unwrap(store.replicateAspectRatio),
-      replicateInferenceSteps: unwrap(store.replicateInferenceSteps),
-      nanobananaApiKey: unwrap(store.nanobananaApiKey),
-      nanobananaModel: unwrap(store.nanobananaModel),
-      nanobananaResolution: unwrap(store.nanobananaResolution),
+      comfyuiServerUrl: toValue(store.comfyuiServerUrl),
+      comfyuiGenerationTimeoutMinutes: toValue(store.comfyuiGenerationTimeoutMinutes),
+      comfyuiSavedWorkflows: toValue(store.comfyuiSavedWorkflows),
+      comfyuiActiveWorkflow: toValue(store.comfyuiActiveWorkflow),
+      replicateApiKey: toValue(store.replicateApiKey),
+      replicateDefaultModel: toValue(store.replicateDefaultModel),
+      replicateAspectRatio: toValue(store.replicateAspectRatio),
+      replicateInferenceSteps: toValue(store.replicateInferenceSteps),
+      nanobananaApiKey: toValue(store.nanobananaApiKey),
+      nanobananaModel: toValue(store.nanobananaModel),
+      nanobananaResolution: toValue(store.nanobananaResolution),
     },
   }
 }
