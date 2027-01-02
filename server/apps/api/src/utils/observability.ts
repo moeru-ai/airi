@@ -81,6 +81,14 @@ export const METRIC_AIRI_VOICE_ASR_AUDIO_DURATION = 'airi.voice.asr.audio_durati
 // Open TTS and ASR sessions in this process. Dashboards sum it across replicas.
 export const METRIC_AIRI_VOICE_SESSIONS_ACTIVE = 'airi.voice.sessions.active'
 
+// AIRI account sync — requests of the sync routes and the backlog of the change feed.
+// Labels stay low-cardinality: kind, direction, app surface, outcome, and HTTP status. No user, chat, or item id.
+export const METRIC_AIRI_SYNC_REQUESTS = 'airi.sync.requests'
+export const METRIC_AIRI_SYNC_DURATION = 'airi.sync.duration'
+// Changes of the account after the cursor that a device sent: how far the device is behind at the read.
+export const METRIC_AIRI_SYNC_FEED_LAG = 'airi.sync.feed.lag'
+export const METRIC_AIRI_SYNC_FEED_ITEMS = 'airi.sync.feed.items'
+
 // AIRI observability — self-monitoring for the metric pipeline
 export const METRIC_AIRI_OBSERVABILITY_READ_ERRORS = 'airi.observability.read_errors'
 

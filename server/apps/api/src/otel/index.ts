@@ -46,6 +46,10 @@ import {
   METRIC_AIRI_OBSERVABILITY_READ_ERRORS,
   METRIC_AIRI_RATE_LIMIT_BLOCKED,
   METRIC_AIRI_STRIPE_REVENUE,
+  METRIC_AIRI_SYNC_DURATION,
+  METRIC_AIRI_SYNC_FEED_ITEMS,
+  METRIC_AIRI_SYNC_FEED_LAG,
+  METRIC_AIRI_SYNC_REQUESTS,
   METRIC_AIRI_TTS_CHARS,
   METRIC_AIRI_TTS_PREFLIGHT_REJECTIONS,
   METRIC_AIRI_VOICE_ASR_AUDIO_DURATION,
@@ -254,6 +258,22 @@ export interface RateLimitMetrics {
   blocked: Counter
 }
 
+/**
+ * The account sync. See `services/domain/sync-observability.ts` for the labels.
+ *
+ * Labels never hold a user, chat, or item id, and never hold content.
+ */
+export interface SyncMetrics {
+  /** Requests of the sync routes. Labels: kind, direction, app surface, outcome, `error.type` (HTTP status). */
+  requests: Counter
+  /** Server time of a sync request in seconds. Same labels without `error.type`. */
+  duration: Histogram
+  /** Changes of the account after the cursor of a feed read. Labels: app surface, read start (`initial` | `incremental`). */
+  feedLag: Histogram
+  /** Items that a feed page returned. Labels: category, app surface. */
+  feedItems: Counter
+}
+
 export interface ObservabilityMetrics {
   /**
    * Counts failures inside metric-pipeline callbacks (for example, a Redis-
@@ -306,6 +326,7 @@ export interface OtelInstance {
   email: EmailMetrics
   rateLimit: RateLimitMetrics
   observability: ObservabilityMetrics
+  sync: SyncMetrics
 }
 
 /**
@@ -545,6 +566,25 @@ export function initOtel(env: Env): OtelInstance | null {
     }),
   }
 
+  const sync: SyncMetrics = {
+    requests: meter.createCounter(METRIC_AIRI_SYNC_REQUESTS, {
+      description: 'Requests of the account sync routes by kind, direction, app surface, and outcome',
+    }),
+    duration: meter.createHistogram(METRIC_AIRI_SYNC_DURATION, {
+      description: 'Server time of an account sync request',
+      unit: 's',
+      advice: { explicitBucketBoundaries: [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30] },
+    }),
+    feedLag: meter.createHistogram(METRIC_AIRI_SYNC_FEED_LAG, {
+      description: 'Changes of the account after the cursor that a device sent to the change feed',
+      unit: '{change}',
+      advice: { explicitBucketBoundaries: [0, 1, 10, 50, 100, 500, 1000, 5000, 10000, 50000, 100000] },
+    }),
+    feedItems: meter.createCounter(METRIC_AIRI_SYNC_FEED_ITEMS, {
+      description: 'Items that change feed pages returned, by category',
+    }),
+  }
+
   const database: DatabaseMetrics = {
     poolConnections: meter.createObservableGauge(METRIC_AIRI_DB_POOL_CONNECTIONS, {
       description: 'Local pg pool connections by capacity, use, idle, and waiting state',
@@ -602,10 +642,12 @@ export function initOtel(env: Env): OtelInstance | null {
     email.failures,
     rateLimit.blocked,
     observability.metricReadErrors,
+    sync.requests,
+    sync.feedItems,
   ]
   for (const counter of counters) counter.add(0)
 
-  return { auth, engagement, revenue, genAi, voice, gateway, database, email, rateLimit, observability }
+  return { auth, engagement, revenue, genAi, voice, gateway, database, email, rateLimit, observability, sync }
 }
 
 const severityMap: Record<string, SeverityNumber> = {
