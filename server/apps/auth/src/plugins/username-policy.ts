@@ -9,7 +9,7 @@ import { APIError } from 'better-auth'
 import { createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
 import { addDays, isAfter } from 'date-fns'
 import { and, eq, gt } from 'drizzle-orm'
-import { object, optional, safeParse, string } from 'valibot'
+import { boolean, object, optional, safeParse, string } from 'valibot'
 
 /** The shortest handle. */
 export const USERNAME_MIN_LENGTH = 3
@@ -107,6 +107,7 @@ export interface UsernamePolicyOptions {
 
 const UpdateUserBodySchema = object({ username: optional(string()) })
 const IsUsernameAvailableBodySchema = object({ username: string() })
+const AvailabilitySchema = object({ available: boolean() })
 
 const USERNAME_CHANGE_TOO_SOON = {
   code: 'USERNAME_CHANGE_TOO_SOON',
@@ -182,13 +183,15 @@ export function usernamePolicy(db: AuthDatabase, options: UsernamePolicyOptions)
       },
     },
     hooks: {
-      before: [
+      // An after hook, because Better Auth applies the session of a Bearer token only after every before hook ran.
+      after: [
         {
           // A handle that another user gave up is not free while it is held.
           matcher: context => context.path === '/is-username-available',
           handler: createAuthMiddleware(async (ctx) => {
+            const answer = safeParse(AvailabilitySchema, ctx.context.returned)
             const body = safeParse(IsUsernameAvailableBodySchema, ctx.body)
-            if (!body.success)
+            if (!answer.success || !answer.output.available || !body.success)
               return
             const holder = await findHolder(normalizeUsername(body.output.username), now())
             if (!holder)
