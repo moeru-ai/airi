@@ -108,12 +108,12 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   function isSyncActive() {
     return !accountSyncAttached.value && canReachAccount()
   }
-  /** The signed-in account of this profile takes the provider changes of this device. */
+  /** The signed-in account of this profile takes the provider changes of this device. A connection holds its key, so it follows the switch of credentials. */
   function canReachAccount() {
     return authStore.isAuthenticated
       && authStore.isSessionVerified
       && profilesStore.canSyncAccount(authStore.userId)
-      && syncPreferences.isEnabled('settings')
+      && syncPreferences.isEnabled('secrets')
   }
   const providers = useProfileSetting<Record<string, StoredProvider>>(PROVIDERS_SETTING, () => ({}), providerStorageOptions)
   const addedProviders = useProfileSetting<Record<string, boolean>>('providers.added', () => ({}), providerStorageOptions)
@@ -658,7 +658,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
 
   // A sync that the switch turns on catches up at once. `syncProviders` is leader-routed and merges
   // to the same result when several windows call it. While the switch is off, the periodic sync returns early.
-  watch(() => syncPreferences.isEnabled('settings'), async (enabled) => {
+  watch(() => syncPreferences.isEnabled('secrets'), async (enabled) => {
     if (enabled)
       await useProviderConfigStore(pinia).syncProviders()
   })

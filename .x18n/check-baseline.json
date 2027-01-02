@@ -781,6 +781,13 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
+      "key": "settings.dialogs.onboarding.description",
+      "message": "\"settings.dialogs.onboarding.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
       "key": "settings.dialogs.onboarding.later",
       "message": "\"settings.dialogs.onboarding.later\" is not used.",
       "count": 1
@@ -809,6 +816,13 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
+      "key": "settings.dialogs.onboarding.setupWithoutSigningIn",
+      "message": "\"settings.dialogs.onboarding.setupWithoutSigningIn\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
       "key": "settings.dialogs.onboarding.skipForNow",
       "message": "\"settings.dialogs.onboarding.skipForNow\" is not used.",
       "count": 1
@@ -818,6 +832,13 @@
       "code": "unused-key",
       "key": "settings.dialogs.onboarding.start",
       "message": "\"settings.dialogs.onboarding.start\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.dialogs.onboarding.title",
+      "message": "\"settings.dialogs.onboarding.title\" is not used.",
       "count": 1
     },
     {

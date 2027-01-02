@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { OnboardingDialog, OnboardingStepAnalyticsNotice, StartupOverlay, ToasterRoot } from '@proj-airi/stage-ui/components'
+import { OnboardingDialog, OnboardingStepAnalyticsNotice, StartupOverlay, SyncChoiceDialog, ToasterRoot } from '@proj-airi/stage-ui/components'
 import { useStartupResourceTimeout } from '@proj-airi/stage-ui/composables/use-startup-resource-timeout'
 import { usePiniaSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { initializeAnalytics, isAnalyticsAvailableInBuild } from '@proj-airi/stage-ui/libs/product-signals'
@@ -215,6 +215,8 @@ const extraSteps = computed(() => isAnalyticsAvailableInBuild()
       :extra-steps="extraSteps"
       @configured="showingSetup = false"
     />
+    <!-- Asks what syncs after a sign-in outside the first-run dialog -->
+    <SyncChoiceDialog v-if="!showingSetup" />
   </StartupOverlay>
 </template>
 

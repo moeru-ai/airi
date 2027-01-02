@@ -87,6 +87,53 @@ describe('readSettingDocuments', () => {
   })
 })
 
+describe('settings that do not sync now', () => {
+  /** Plain settings sync, and credentials stay on the device, as with the switch of API keys off. */
+  const noSecrets = (_group: string, secret: boolean) => !secret
+
+  it('leaves the credentials out of the account documents', () => {
+    const runtime = new SettingsRuntime()
+    runtime.setProfileValue(API_KEY, 'secret-value')
+    runtime.setProfileValue(PROVIDER, 'openai')
+    runtime.setProfileValue(CONNECTIONS, { c1: { key: 'k1' } })
+
+    expect(readSettingDocuments(runtime, ALL_GROUPS, noSecrets)).toEqual({
+      preferences: {},
+      characters: {},
+      providers: { '/sync-test/provider': 'openai' },
+    })
+  })
+
+  it('keeps a local credential that the account document does not carry', () => {
+    const runtime = new SettingsRuntime()
+    runtime.setProfileValue(API_KEY, 'local-key')
+    runtime.setProfileValue(CONNECTIONS, { c1: { key: 'k1' } })
+
+    applySettingDocuments(runtime, { providers: { '/sync-test/provider': 'anthropic' } }, Date.now(), noSecrets)
+
+    expect(runtime.getProfileValue(PROVIDER)).toBe('anthropic')
+    expect(runtime.getProfileValue(API_KEY)).toBe('local-key')
+    expect(runtime.getProfileValue(CONNECTIONS)).toEqual({ c1: { key: 'k1' } })
+  })
+
+  it('never takes a credential from the account', () => {
+    const runtime = new SettingsRuntime()
+
+    applySettingDocuments(runtime, { providers: { '/sync-test/api-key': 'from-account' } }, Date.now(), noSecrets)
+
+    expect(runtime.getProfileRecord(API_KEY)).toBeUndefined()
+  })
+
+  it('hides the credential fields from the run', () => {
+    const runtime = new SettingsRuntime()
+    const collection = createSettingsCollection({ source: runtime, groups: () => ALL_GROUPS, syncs: noSecrets, isEnabled: () => true })
+
+    expect(collection.isFieldSynced?.('providers', '/sync-test/api-key')).toBe(false)
+    expect(collection.isFieldSynced?.('providers', '/sync-test/connections/c1')).toBe(false)
+    expect(collection.isFieldSynced?.('providers', '/sync-test/provider')).toBe(true)
+  })
+})
+
 describe('applySettingDocuments', () => {
   it('writes the account values and removes the settings that the group lost', () => {
     const runtime = new SettingsRuntime()

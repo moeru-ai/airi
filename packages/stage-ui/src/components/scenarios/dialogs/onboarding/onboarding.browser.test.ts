@@ -139,7 +139,7 @@ it('persists configured credentials through the leader and loads the model list'
     global: { plugins: [follower.pinia, PiniaColada, createTestI18n()] },
   })
 
-  await screen.getByRole('button', { name: 'Setup with your provider' }).click()
+  await screen.getByRole('button', { name: 'Not now' }).click()
 
   // The provider card is a label with a visually hidden radio input; click the
   // card title text instead of the input, which decorative elements overlap.

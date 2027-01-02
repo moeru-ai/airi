@@ -10,6 +10,7 @@ import { useAuthStore } from './auth'
 import { resolveCloudOwnerId } from './display-model-cloud'
 import { useProfilesStore } from './profiles'
 import { useProviderConfigStore } from './providers/config'
+import { useSyncPreferencesStore } from './sync-preferences'
 
 describe('useProfilesStore cross-account isolation', () => {
   let pinia: ReturnType<typeof createPinia>
@@ -22,6 +23,8 @@ describe('useProfilesStore cross-account isolation', () => {
 
     pinia = createPinia()
     setActivePinia(pinia)
+    // The user chose at sign-in to sync the characters, so the models follow the account.
+    useSyncPreferencesStore(pinia).choose({ characters: true, settings: true, secrets: false })
     reloadSpy = vi.fn<() => void>()
     registerProfileReloadHandler(reloadSpy)
   })

@@ -9,6 +9,7 @@ import { nextTick } from 'vue'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, OFFICIAL_TRANSCRIPTION_PROVIDER_ID } from '../../libs/providers/providers/official'
 import { inferenceServiceProvidersService } from '../../services/inference-service-providers'
 import { useAuthStore } from '../auth'
+import { useSyncPreferencesStore } from '../sync-preferences'
 import { useProviderConfigStore } from './config'
 import { useProviderStore } from './provider'
 
@@ -81,6 +82,8 @@ describe('provider store synchronization boundary', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     mocks.updateCredits.mockClear()
+    // The provider connections sync only after the user chose to sync API keys.
+    useSyncPreferencesStore().choose({ characters: true, settings: true, secrets: true })
   })
 
   // ROOT CAUSE:

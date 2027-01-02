@@ -88,7 +88,7 @@ describe('steam onboarding provider restrictions', () => {
     await renderWelcomeStep(false)
 
     expect(document.body.textContent).toContain('Sign in')
-    expect(document.body.textContent).not.toContain('Setup with your provider')
+    expect(document.body.textContent).not.toContain('Not now')
   })
 
   /**
@@ -98,7 +98,7 @@ describe('steam onboarding provider restrictions', () => {
   it('keeps custom provider setup in direct builds', async () => {
     await renderWelcomeStep(true)
 
-    expect(document.body.textContent).toContain('Setup with your provider')
+    expect(document.body.textContent).toContain('Not now')
   })
 })
 
@@ -117,7 +117,7 @@ describe('desktop onboarding sign-in', () => {
       },
     })
 
-    await screen.getByRole('button', { name: 'Sign in' }).click()
+    await screen.getByRole('button', { name: 'Sign in', exact: true }).click()
 
     await expect.poll(() => useAuthStore(pinia).needsLogin).toBe(true)
   })

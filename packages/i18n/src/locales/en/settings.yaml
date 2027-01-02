@@ -54,6 +54,32 @@ dialogs:
     setupWithoutSigningIn: Setup with your provider
     pricingLink: Pricing
     termsLink: Terms of Service
+    signIn:
+      title: Sign in to AIRI
+      description: Keep your companion with you on every device.
+      perks:
+        sync: Sync characters, chats, and settings, so a new device needs no setup
+        cloud: Use official models, voices, and other cloud services
+      skip: Not now
+    sync:
+      title: Turn on cloud sync after sign-in
+      description: The data on this device and later changes upload to AIRI Cloud. API keys stay on this device by default. You can turn sync off in Settings at any time.
+      advanced: Advanced options
+      items:
+        characters:
+          title: Characters
+          description: Character cards, chats, models, and backgrounds
+        settings:
+          title: Settings
+          description: Providers and preferences, without API keys
+        secrets:
+          title: API keys
+          description: Stored encrypted, so a new device needs no keys again
+      dialog:
+        title: Choose what syncs to your account
+        switch: Turn on cloud sync
+        description: Nothing syncs until you choose. You can change this later in Settings.
+        confirm: Continue
     flux: Flux
     buyFlux: Charge Flux
     select-model: Choose model
@@ -527,7 +553,10 @@ pages:
           description: Your characters with their chats, memories, and model settings, the Live2D and VRM models you import, chat backgrounds, stage backgrounds, and MMD motions. Images in chats sync too. A deleted character stays restorable for 30 days. Stickers stay on this device.
         settings:
           title: Settings
-          description: Your preferences, providers, and recipes. API keys sync too, and the server keeps them encrypted.
+          description: Your preferences, the providers you added, and recipes. API keys follow their own switch.
+        secrets:
+          title: API keys
+          description: Provider connections with their addresses and keys, and the keys and tokens of web search, image generation, Discord, and Photon. The server keeps them encrypted, so a new device needs no setup.
     security:
       tab: Security
       title: Security

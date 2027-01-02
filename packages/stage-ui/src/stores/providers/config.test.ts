@@ -107,6 +107,8 @@ function installStore() {
   const pinia = createPinia()
   app.use(pinia)
   setActivePinia(pinia)
+  // The user chose to sync API keys. A provider connection holds its key, so it follows that switch.
+  useSyncPreferencesStore().choose({ characters: true, settings: true, secrets: true })
   return useProviderConfigStore()
 }
 
@@ -139,9 +141,9 @@ describe('provider config store', () => {
     vi.useRealTimers()
   })
 
-  it('sends no request while the settings sync is off on this device', async () => {
+  it('sends no request while the API key sync is off on this device', async () => {
     const store = installStore()
-    useSyncPreferencesStore().setEnabled('settings', false)
+    useSyncPreferencesStore().setEnabled('secrets', false)
     store.providers[localProvider.id] = { ...localProvider, status: 'configured' }
     authState.isAuthenticated = true
 
@@ -212,15 +214,15 @@ describe('provider config store', () => {
     expect(store.addedProviders).toEqual({})
   })
 
-  it('syncs the changes of this device when the settings sync turns on again', async () => {
+  it('syncs the changes of this device when the API key sync turns on again', async () => {
     const store = installStore()
     const syncPreferences = useSyncPreferencesStore()
-    syncPreferences.setEnabled('settings', false)
+    syncPreferences.setEnabled('secrets', false)
     store.providers[localProvider.id] = { ...localProvider, status: 'configured' }
     authState.isAuthenticated = true
     await nextTick()
 
-    syncPreferences.setEnabled('settings', true)
+    syncPreferences.setEnabled('secrets', true)
 
     await vi.waitFor(() => expect(mocks.service.upsertRemote).toHaveBeenCalledTimes(1))
     expect(mocks.service.listRemote).toHaveBeenCalledTimes(1)

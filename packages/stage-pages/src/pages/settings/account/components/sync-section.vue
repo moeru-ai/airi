@@ -15,9 +15,7 @@ const items = computed(() => syncCategories.map(category => ({
   category,
   searchKey: syncSearchKey(category),
   title: syncTitle(category, t),
-  description: category === 'characters'
-    ? t('settings.pages.account.sync.items.characters.description')
-    : t('settings.pages.account.sync.items.settings.description'),
+  description: t(`settings.pages.account.sync.items.${category}.description`),
 })))
 </script>
 
@@ -42,7 +40,7 @@ const items = computed(() => syncCategories.map(category => ({
         :class="['rounded-lg px-3 py-2', 'bg-neutral-100 dark:bg-neutral-900']"
       >
         <FieldCheckbox
-          :model-value="syncPreferences.isEnabled(item.category)"
+          :model-value="syncPreferences.isSwitchOn(item.category)"
           :label="item.title"
           :description="item.description"
           @update:model-value="syncPreferences.setEnabled(item.category, $event)"

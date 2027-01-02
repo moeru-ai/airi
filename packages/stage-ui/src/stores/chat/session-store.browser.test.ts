@@ -82,6 +82,8 @@ function createSyncedContext(namespace: string, leadership: LeadershipMode) {
     namespace,
   })
   pinia.use(runtime.plugin)
+  // The user chose at sign-in to sync the characters with their chats.
+  useSyncPreferencesStore(pinia).choose({ characters: true, settings: true, secrets: false })
   const card = {
     name: 'Character',
     version: '1.0',

@@ -37,13 +37,18 @@ import { useSyncPreferencesStore } from './sync-preferences'
 
 /**
  * The sync switch of each setting group. The settings of a character follow the character, and the rest of the
- * settings, with the provider connections and their keys, follow `settings`.
+ * settings follow `settings`. A credential of any group follows `secrets` instead.
  * See `server/docs/ai/adr/2026-12-18-account-documents-and-files.md`.
  */
 const SETTING_GROUP_SWITCHES: Readonly<Record<SettingDocumentId, SyncSwitch>> = {
   preferences: 'settings',
   characters: 'characters',
   providers: 'settings',
+}
+
+/** The switch that a setting follows: `secrets` for a credential, otherwise the switch of its group. */
+function switchOfSetting(group: SettingDocumentId, secret: boolean): SyncSwitch {
+  return secret ? 'secrets' : SETTING_GROUP_SWITCHES[group]
 }
 
 /** Without a socket, a change of another device arrives at most this much later. */
@@ -93,12 +98,22 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
   const ownerId = computed(() => available.value && auth.isAuthenticated && auth.isSessionVerified && profilesStore.canSyncAccount(auth.userId) ? auth.userId : undefined)
   const charactersEnabled = computed(() => syncPreferences.isEnabled('characters'))
   const settingsEnabled = computed(() => syncPreferences.isEnabled('settings'))
+  const secretsEnabled = computed(() => syncPreferences.isEnabled('secrets'))
   /** The engine runs while any switch is on. Each kind follows its own switch. */
-  const anyEnabled = computed(() => charactersEnabled.value || settingsEnabled.value)
+  const anyEnabled = computed(() => charactersEnabled.value || settingsEnabled.value || secretsEnabled.value)
+  /**
+   * An account is signed in, and the user has not chosen what syncs on this profile. Nothing syncs, also through the
+   * provider routes while the account sync is off, and the sync choice dialog asks. A sign-in from the first-run dialog chooses before it starts, so it never asks there.
+   */
+  const awaitingChoice = computed(() => auth.isAuthenticated && auth.isSessionVerified && !syncPreferences.chosen)
   /** The local changes that wait for the account. Each window derives it from the synchronized sessions. */
   const pending = computed(() => ownerId.value && charactersEnabled.value ? useChatSessionStore(pinia).accountSyncPending : 0)
-  /** The setting groups whose switch is on. */
-  const settingGroups = computed(() => new Set(settingDocumentIds.filter(group => syncPreferences.isEnabled(SETTING_GROUP_SWITCHES[group]))))
+  /** Whether a setting syncs now, by its group and its secret mark. */
+  function settingSyncs(group: SettingDocumentId, secret: boolean) {
+    return syncPreferences.isEnabled(switchOfSetting(group, secret))
+  }
+  /** The setting groups with at least one setting that syncs now. */
+  const settingGroups = computed(() => new Set(settingDocumentIds.filter(group => settingSyncs(group, false) || settingSyncs(group, true))))
   /** Grows with each change of a setting that can sync, so the triggers start a run. */
   const settingChanges = ref(0)
 
@@ -192,7 +207,7 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
         // Settings and recipes have no run of their own. The engine runs their sync after the feed read. The provider
         // connections and the keys are settings: sealed fields of the `providers` group.
         createDocumentCollectionKind({
-          collection: createSettingsCollection({ source: settingsRuntime, groups: () => settingGroups.value, isEnabled: () => true }),
+          collection: createSettingsCollection({ source: settingsRuntime, groups: () => settingGroups.value, syncs: settingSyncs, isEnabled: () => true }),
           mirror: documentMirrorRepo,
           states: documentSyncRepo,
           serverUrl: SERVER_URL,
@@ -287,8 +302,8 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
       await chatSession.adoptUnsentChanges()
     }
     await ensureEngine().run(contextOf(userId))
-    // A provider deletion that failed waits in its queue. Each run tries it again.
-    if (settingsEnabled.value)
+    // A provider deletion that failed waits in its queue. Each run tries it again. A connection is a credential.
+    if (secretsEnabled.value)
       await useProviderConfigStore(pinia).sendQueuedDeletions()
   }
 
@@ -359,7 +374,7 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
       })
       onScopeDispose(stopSettings)
       watchSyncTriggers(requestRun, {
-        sources: [ownerId, charactersEnabled, settingsEnabled, settingGroups],
+        sources: [ownerId, charactersEnabled, settingsEnabled, secretsEnabled, settingGroups],
         changes: () => [chatSession.accountSyncPending, settingChanges.value, recipes.recipes],
       })
       // The poll replaces the socket where no socket opens, and covers a lost event where one is open.
@@ -381,6 +396,7 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
     lastSyncedAt,
     socketOpen,
     available,
+    awaitingChoice,
 
     start,
     releaseLeadership,

@@ -10,9 +10,7 @@ export function syncSearchKey(category: SyncCategory) {
 }
 
 export function syncTitle(category: SyncCategory, t: (key: string) => string) {
-  return category === 'characters'
-    ? t('settings.pages.account.sync.items.characters.title')
-    : t('settings.pages.account.sync.items.settings.title')
+  return t(`settings.pages.account.sync.items.${category}.title`)
 }
 
 /** The account page, with its sync switches by their titles. */

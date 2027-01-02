@@ -1,9 +1,11 @@
 import { defineDeviceSetting, defineProfileSetting, getDeviceSettingValue, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { boolean, parse, record, string } from 'valibot'
+import { computed } from 'vue'
 
 // The settings that this module reads and writes.
 defineProfileSetting('sync', 'preferences', { syncGroup: 'none' })
+defineProfileSetting('sync', 'chosen', { syncGroup: 'none' })
 defineDeviceSetting('telemetry', 'feature-flags')
 
 /**
@@ -11,10 +13,11 @@ defineDeviceSetting('telemetry', 'feature-flags')
  *
  * - `characters`: a character and everything it owns, as one whole. That is the character cards, the chats, the
  *   memories, the model settings, the imported Live2D and VRM models, the backgrounds, and the MMD motions.
- * - `settings`: the settings of the app, the provider connections with their API keys, and the recipes. The account
- *   stores keys sealed.
+ * - `settings`: the settings of the app, the provider choices, and the recipes. It holds no credential.
+ * - `secrets`: each setting that is a credential, for example the provider connections with their API keys. The
+ *   account stores them sealed.
  */
-export const syncCategories = ['characters', 'settings'] as const
+export const syncCategories = ['characters', 'settings', 'secrets'] as const
 
 export type SyncCategory = typeof syncCategories[number]
 
@@ -58,8 +61,16 @@ function experimentChoicesOf(flagPreferences: Record<string, boolean>): Record<s
   return choices
 }
 
+/** The position of each switch before the user chose. Credentials stay on the device unless the user turns them on. */
+const defaultSwitches: Readonly<Record<SyncCategory, boolean>> = {
+  characters: true,
+  settings: true,
+  secrets: false,
+}
+
 /**
- * The sync switches of this device. Each sync is on by default. A sync runs only while an account is signed in.
+ * The sync switches of this device. A sync runs only while an account is signed in, and only after the user chose
+ * what syncs: at sign-in, in the sync choice dialog, or in the account settings.
  *
  * The choices stay on the device and do not follow the account. Each window reads them from local storage.
  * A change in one window reaches the other windows through the storage event.
@@ -78,7 +89,12 @@ export const useSyncPreferencesStore = defineStore('sync-preferences', () => {
     deserialize: deserializePreferences,
   })
 
-  function isEnabled(category: SyncCategory): boolean {
+  /** True after the user chose what syncs on this profile. Until then, nothing leaves the device. */
+  const chosenSetting = useProfileSetting<boolean>('sync.chosen', false)
+  const chosen = computed(() => chosenSetting.value === true)
+
+  /** The position of a switch, also before the user chose. The sync choice dialog starts from it. */
+  function isSwitchOn(category: SyncCategory): boolean {
     const choice = preferences.value[category]
     if (choice !== undefined)
       return choice
@@ -92,14 +108,31 @@ export const useSyncPreferencesStore = defineStore('sync-preferences', () => {
     // NOTICE:
     // `settings` replaced the `providers` switch. A device that turned it off keeps `settings` off.
     // So no key that the user kept back leaves the device.
-    // Source: docs/ai/adr/2026-12-06-account-sync.md, "Two switches".
+    // Source: docs/ai/adr/2026-12-06-account-sync.md, "Three switches, and nothing syncs before a choice".
     // Removal condition: two stable releases after the `settings` switch ships.
     if (category === 'settings' && preferences.value[replacedProvidersKey] === false)
       return false
-    return true
+    return defaultSwitches[category]
   }
 
+  /** Whether a sync runs: the user chose, and the switch is on. */
+  function isEnabled(category: SyncCategory): boolean {
+    return chosen.value && isSwitchOn(category)
+  }
+
+  /** Sets every switch at once and records the choice. The sign-in and the sync choice dialog call it. */
+  function choose(switches: Readonly<Record<SyncCategory, boolean>>) {
+    const next: Record<string, boolean> = { ...preferences.value, ...switches }
+    for (const key of [...replacedCharacterKeys, replacedProvidersKey])
+      Reflect.deleteProperty(next, key)
+    preferences.value = next
+    chosenSetting.value = true
+  }
+
+  /** Sets one switch. The account settings show every switch, so a change there also records the choice. */
   function setEnabled(category: SyncCategory, enabled: boolean) {
+    if (!chosen.value)
+      chosenSetting.value = true
     if (preferences.value[category] === enabled)
       return
     const next = { ...preferences.value, [category]: enabled }
@@ -114,7 +147,10 @@ export const useSyncPreferencesStore = defineStore('sync-preferences', () => {
   }
 
   return {
+    chosen,
+    isSwitchOn,
     isEnabled,
+    choose,
     setEnabled,
   }
 })
