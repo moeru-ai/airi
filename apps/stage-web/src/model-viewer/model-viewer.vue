@@ -3,10 +3,10 @@ import type { ModelViewerCommand, ModelViewerEvent, ModelViewerEventMessage, Mod
 
 import { errorMessageFrom } from '@moeru/std'
 import { removeDisplayModelSettings, setActiveDisplayModelForSettings } from '@proj-airi/stage-shared/storage'
-import { createLive2D, Live2DScene, useL2dViewControl } from '@proj-airi/stage-ui-live2d'
+import { createLive2D, Live2DScene, useFitModel, useL2dViewControl } from '@proj-airi/stage-ui-live2d'
 import { ThreeScene, useModelStore, useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { Emotion, EMOTION_VRMExpressionName_value } from '@proj-airi/stage-ui/constants/emotions'
-import { useEventListener } from '@vueuse/core'
+import { useEventListener, useWindowSize } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { MathUtils, Vector3 } from 'three'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
@@ -50,10 +50,14 @@ const speech = shallowRef<SpeechTestSignal>()
 const live2d = createLive2D()
 const vrmScene = ref<InstanceType<typeof ThreeScene>>()
 const live2dState = ref<'pending' | 'loading' | 'mounted'>('pending')
-let readySent = false
+// A load that failed never reports ready, even when a renderer marks itself mounted afterwards.
+let lifecycle: 'loading' | 'ready' | 'failed' = 'loading'
 
 function fail(error: unknown) {
   console.error('[model-viewer]', error)
+  if (lifecycle === 'failed')
+    return
+  lifecycle = 'failed'
   send({ type: 'failed', message: errorMessageFrom(error) ?? 'The model did not load.' })
 }
 
@@ -144,10 +148,10 @@ function frameVrm(framing: ModelViewerFraming) {
 }
 
 watch(scenePhase, (phase) => {
-  if (query?.format !== 'vrm' || phase !== 'mounted' || readySent)
+  if (query?.format !== 'vrm' || phase !== 'mounted' || lifecycle !== 'loading')
     return
   frameVrm('full')
-  readySent = true
+  lifecycle = 'ready'
   send({ type: 'ready', expressions: vrmExpressions })
 })
 
@@ -157,29 +161,37 @@ const live2dView = useL2dViewControl()
 const live2dExpressions = computed(() => live2d.expressions.enabled.value.map(expression => expression.name))
 
 watch(live2dState, (state) => {
-  if (query?.format !== 'live2d' || state !== 'mounted' || !modelSrc.value || readySent)
+  if (query?.format !== 'live2d' || state !== 'mounted' || !modelSrc.value || lifecycle !== 'loading')
     return
   frameLive2d('full')
-  readySent = true
+  lifecycle = 'ready'
   send({ type: 'ready', expressions: live2dExpressions.value })
 })
 
 watch(live2dExpressions, (expressions) => {
-  if (readySent)
+  if (lifecycle === 'ready')
     send({ type: 'expressions', expressions })
 })
+
+/** Where the app starts the model centre, as a share of the canvas height. Narrow canvases start higher (`fit-model.ts`). */
+const { width: canvasWidth, height: canvasHeight } = useWindowSize()
+const live2dFit = useFitModel(() => ({ width: canvasWidth.value, height: canvasHeight.value }), { width: 1, height: 1 })
+const live2dStart = computed(() => canvasHeight.value ? live2dFit.value.y / canvasHeight.value : 1)
 
 /**
  * Frames the model with the view controls of the app.
  *
- * At scale 1 the app fits the model to twice the canvas height and shows the upper half (`fit-model.ts`).
+ * At scale `s` the app fits the model to `2s` canvas heights, centred at `live2dStart` of the height (`fit-model.ts`).
  * `y` is a percentage of the canvas height. A positive value moves the model up.
+ * The face sits about 21% down the model box, measured on the default upper-half view.
  */
 function frameLive2d(framing: ModelViewerFraming) {
+  const start = live2dStart.value
+  const faceScale = 2.2
   const framings: Record<ModelViewerFraming, { y: number, scale: number }> = {
-    full: { y: 50, scale: 0.48 },
+    full: { y: (start - 0.5) * 100, scale: 0.48 },
     half: { y: 0, scale: 1 },
-    face: { y: -75, scale: 2.2 },
+    face: { y: -(faceScale * (1 - 2 * 0.215) + 0.5 - start) * 100, scale: faceScale },
   }
   const next = framings[framing]
   live2dView.set('x', 0)
