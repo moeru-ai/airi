@@ -260,15 +260,16 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
   /**
    * Imports a model file. A file that this device already holds gives back that model, so a second import does not
    * make a second model of the same bytes. Each character would otherwise point at its own copy, and the market would
-   * publish each copy as a separate item.
+   * publish each copy as a separate item. `name` names a new model, and the file name is the default. A model that is
+   * given back keeps its name.
    */
-  async function addDisplayModel(format: DisplayModelFormat, file: File) {
+  async function addDisplayModel(format: DisplayModelFormat, file: File, name = file.name) {
     await until(displayModelsFromIndexedDBLoading).toBe(false)
     const existing = await findSameFile(format, file)
     if (existing)
       return existing
 
-    const newDisplayModel: DisplayModelFile = { id: `display-model-${nanoid()}`, format, type: 'file', file, name: file.name, importedAt: Date.now() }
+    const newDisplayModel: DisplayModelFile = { id: `display-model-${nanoid()}`, format, type: 'file', file, name, importedAt: Date.now() }
 
     newDisplayModel.previewImage = await generatePreview(format, file)
 

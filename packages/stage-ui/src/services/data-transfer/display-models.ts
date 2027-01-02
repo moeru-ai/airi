@@ -63,8 +63,8 @@ export function createDisplayModelImportAdapter(): DataImportAdapter<ValidatedDi
       }
     },
     apply: async (value) => {
-      const imported = await store.addDisplayModel(value.format, new File([copyArrayBuffer(value.fileBytes)], value.fileName))
-      await store.renameDisplayModel(imported.id, value.name)
+      // A model of the same file that this device already holds keeps its name.
+      await store.addDisplayModel(value.format, new File([copyArrayBuffer(value.fileBytes)], value.fileName), value.name)
     },
   }
 }
