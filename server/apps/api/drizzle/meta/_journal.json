@@ -337,6 +337,13 @@
       "when": 1798883219462,
       "tag": "0047_market_usage_terms",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798898873010,
+      "tag": "0048_account_username",
+      "breakpoints": true
     }
   ]
 }
