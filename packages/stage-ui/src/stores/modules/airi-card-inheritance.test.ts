@@ -286,6 +286,35 @@ describe('card inheritance with real module stores', () => {
     expect(artistry.providerOptions).toEqual({ workflow: 'global-workflow' })
   })
 
+  // https://github.com/moeru-ai/airi/pull/3464#discussion_r5054972217
+  // ROOT CAUSE:
+  // The active card kept a copy of the previous provider's model.
+  // Keeping only card overrides lets widgets follow changes to the provider defaults.
+  it('keeps the active OpenAI image model independent of a saved ComfyUI workflow', async () => {
+    const artistry = useArtistryStore()
+    const cards = useAiriCardStore()
+    artistry.globalProvider = 'comfyui'
+    artistry.globalModel = 'workflow-id'
+    artistry.openaiImageModel = 'gateway-image-model'
+    await cards.initialize()
+    const inherited = starterCardId(cards)
+    artistry.globalProvider = 'openai-image'
+    await nextTick()
+    expect(artistry.activeModel).toBe('gateway-image-model')
+
+    const custom = card()
+    custom.extensions.airi.modules.artistry = { provider: 'openai-image', model: 'card-image-model' }
+    await cards.activateCard(await cards.addCard(custom, 'import'))
+    artistry.openaiImageModel = 'updated-image-model'
+    await nextTick()
+    expect(artistry.activeModel).toBe('card-image-model')
+    await cards.activateCard(inherited)
+    expect(artistry.activeModel).toBe('updated-image-model')
+    artistry.globalProvider = 'comfyui'
+    await nextTick()
+    expect(artistry.activeModel).toBe('workflow-id')
+  })
+
   it('keeps the defaults of a follower unchanged after a card snapshot', async () => {
     const leader = createPinia()
     createApp({}).use(leader).use(PiniaColada)
