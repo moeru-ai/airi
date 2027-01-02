@@ -11,7 +11,7 @@ import type {
   ChatRequestOptions,
   EmbedProvider,
   GenerationRequest,
-  HostedTool,
+  HostedWebSearch,
   ModelProvider,
   SpeechProvider,
   TranscriptionProvider,
@@ -47,8 +47,13 @@ export interface CatalogProviderOptions {
   /** The fields of a request that names no choice, for a provider with a thinking setting of its own. */
   reasoningDefault?: ReasoningFields
   variables?: Record<string, string>
-  /** Returns the hosted search tool for a request endpoint, or `undefined` when the request gets no search. */
-  webSearch?: (baseURL: string | URL) => HostedTool | undefined
+  /** Returns the hosted search for a request endpoint, or `undefined` when the request gets no search. */
+  webSearch?: (baseURL: string | URL) => HostedWebSearch | undefined
+}
+
+/** Adds the Chat Completions search fields of a provider to the extra body of one request. */
+function withChatSearch(extraBody: Record<string, unknown> | undefined, search: HostedWebSearch | undefined) {
+  return search?.chatBody ? { ...extraBody, ...search.chatBody } : extraBody
 }
 
 /**
@@ -106,8 +111,9 @@ export function createCatalogProvider(
     const protocol = options.protocol ?? 'chat-completions'
     const wireProtocol = protocol === 'chat-completions' ? 'chat' : protocol
     const baseURL = resolveBaseURL(wireProtocol, model)
+    const search = options.webSearch?.(baseURL)
     const { extraBody, reasoningEffort } = fieldsOf(options, model, chatOptions)
-    const languageModel = bound.text(model, { protocol: wireProtocol, extraBody })
+    const languageModel = bound.text(model, { protocol: wireProtocol, extraBody: protocol === 'chat-completions' ? withChatSearch(extraBody, search) : extraBody })
     const config = {
       apiKey: options.apiKey,
       baseURL,
@@ -116,20 +122,11 @@ export function createCatalogProvider(
       ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
     }
 
-    if (protocol === 'responses') {
-      return {
-        config,
-        model: languageModel,
-        protocol: 'responses',
-        webSearch: options.webSearch?.(baseURL),
-      }
-    }
-
-    return {
-      config,
-      model: languageModel,
-      protocol,
-    }
+    if (protocol === 'responses')
+      return { config, model: languageModel, protocol, webSearch: search?.tools?.responses }
+    if (protocol === 'messages')
+      return { config, model: languageModel, protocol, webSearch: search?.tools?.messages }
+    return { config, model: languageModel, protocol }
   }
 
   return {
@@ -154,8 +151,8 @@ export interface OpenAICompatibleProviderOptions {
   /** The fields of a request that names no choice, for a provider with a thinking setting of its own. */
   reasoningDefault?: ReasoningFields
   streamingTranscription?: boolean
-  /** Returns the hosted search tool for a request endpoint, or `undefined` when the request gets no search. */
-  webSearch?: (baseURL: string | URL) => HostedTool | undefined
+  /** Returns the hosted search for the endpoint, or `undefined` when requests get no search. */
+  webSearch?: (baseURL: string | URL) => HostedWebSearch | undefined
 }
 
 /**
@@ -168,11 +165,12 @@ export function createOpenAICompatibleProvider(
 } {
   const generation = (model: string, chatOptions?: ChatRequestOptions): GenerationRequest => {
     const protocol = options.protocol ?? 'chat-completions'
+    const search = options.webSearch?.(options.baseURL)
     const { extraBody, reasoningEffort } = fieldsOf(options, model, chatOptions)
     const httpOptions: HttpOptions = {
       apiKey: options.apiKey,
       baseURL: options.baseURL,
-      extraBody,
+      extraBody: protocol === 'chat-completions' ? withChatSearch(extraBody, search) : extraBody,
       fetch: options.fetch,
       headers: options.headers,
       model,
@@ -190,7 +188,7 @@ export function createOpenAICompatibleProvider(
         config,
         model: responses(httpOptions),
         protocol: 'responses',
-        webSearch: options.webSearch?.(options.baseURL),
+        webSearch: search?.tools?.responses,
       }
     }
 

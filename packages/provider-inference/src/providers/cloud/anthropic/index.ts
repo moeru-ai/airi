@@ -9,7 +9,8 @@ import anthropicData from '@xsai-ext/providers-data/anthropic'
 import { errorMessageFrom } from '@moeru/std'
 import { z } from 'zod'
 
-import { anthropicProtocols, generationProtocolOptions } from '../../../generation'
+import { anthropicProtocols, resolveWebSearch } from '../../../generation'
+import { generationConfigFields, generationConfigSchema } from '../../../generation-fields'
 import { withCatalogDetails } from '../../../model-catalog'
 import { catalogReasoning, resolveReasoning } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
@@ -20,8 +21,7 @@ import { retryWrittenCalls } from './text-call-retry'
 
 const OFFICIAL_BASE_URL = 'https://api.anthropic.com/v1/'
 
-const anthropicConfigSchema = z.object({
-  api: z.enum(anthropicProtocols.supportedProtocols).default(anthropicProtocols.defaultProtocol),
+const anthropicConfigSchema = generationConfigSchema(anthropicProtocols).extend({
   apiKey: z
     .string('API Key'),
   baseUrl: z
@@ -279,6 +279,7 @@ export function createAnthropic(config: Partial<AnthropicConfig>) {
     // The window of the app is a browser, and the API serves a browser only with this header.
     headers: { 'anthropic-dangerous-direct-browser-access': 'true' },
     protocol: config.api ?? anthropicProtocols.defaultProtocol,
+    webSearch: baseURL => resolveWebSearch(anthropicProtocols, config.webSearch, baseURL),
   })
 
   const generation = (model: string, options?: ChatRequestOptions): GenerationRequest => {
@@ -328,13 +329,8 @@ export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
   icon: 'i-lobe-icons:claude',
   iconColor: 'i-lobe-icons:claude-color',
 
-  createProviderConfig: ({ t }) => anthropicConfigSchema.extend({
-    api: anthropicConfigSchema.shape.api.meta({
-      type: 'select',
-      options: generationProtocolOptions(anthropicProtocols),
-      labelLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.api-protocol.label'),
-      descriptionLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.api-protocol.description'),
-    }),
+  createProviderConfig: ({ t, config }) => anthropicConfigSchema.extend({
+    ...generationConfigFields(anthropicProtocols, { t, config }, OFFICIAL_BASE_URL),
     apiKey: anthropicConfigSchema.shape.apiKey.meta({
       labelLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.api-key.label'),
       descriptionLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.api-key.description'),

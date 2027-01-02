@@ -2180,7 +2180,7 @@ export const useChatStore = defineStore('chat', () => {
 
     if (scoped) {
       const requested = chatProvider.generation(modelId)
-      if (requested.protocol === 'responses' && requested.webSearch)
+      if (requested.protocol !== 'chat-completions' && requested.webSearch)
         throw new TaskContextError('provider-tools', 'Task-scoped Responses cannot resume provider-managed tools')
     }
 

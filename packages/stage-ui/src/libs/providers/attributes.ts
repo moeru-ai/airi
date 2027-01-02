@@ -40,6 +40,8 @@ const providerAttributesById = {
   '302-ai': paidCloud,
   'aihubmix': paidCloud,
   'aivis-speech': freeLocal,
+  'alibaba-bailian': paidCloud,
+  'alibaba-bailian-intl': paidCloud,
   'alibaba-cloud-model-studio': paidCloud,
   'aliyun-nls-transcription': paidCloud,
   'amazon-bedrock': paidCloud,

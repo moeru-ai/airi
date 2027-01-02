@@ -3,6 +3,7 @@ import { z } from 'zod'
 
 import { compatibleProtocols, generationProtocolOptions, openAIProtocols } from '../generation'
 import { getGenerationProvider, isGenerationProvider, withReasoning } from '../types'
+import { providerAnthropic } from './cloud/anthropic'
 import { providerOpenAI } from './cloud/openai'
 import { providerOpenAICompatible } from './cloud/openai-compatible'
 import { providerOpenRouterAI } from './cloud/openrouter-ai'
@@ -34,6 +35,11 @@ describe('generation selection', () => {
 
     const openRouter = getGenerationProvider(await providerOpenRouterAI.createProvider({ apiKey: 'test', api: 'responses' }))
     expect(openRouter?.generation('openai/gpt-5.1')).toMatchObject({ protocol: 'responses', webSearch: { type: 'openrouter:web_search' } })
+
+    const claude = getGenerationProvider(await providerAnthropic.createProvider({ apiKey: 'test' }))
+    expect(claude?.generation('claude-opus-5-5')).toMatchObject({ protocol: 'messages', webSearch: { type: 'web_search_20250305', name: 'web_search' } })
+    const claudeOff = getGenerationProvider(await providerAnthropic.createProvider({ apiKey: 'test', webSearch: false }))
+    expect(claudeOff?.generation('claude-opus-5-5')).not.toHaveProperty('webSearch', expect.anything())
 
     // Other endpoints do not speak these tool names, so a proxy gets no search.
     const proxied = getGenerationProvider(await providerXAI.createProvider({ apiKey: 'test', baseUrl: 'https://proxy.example.com/v1' }))

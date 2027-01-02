@@ -20,14 +20,20 @@ export interface GenerationRequestConfig {
 /** Request configuration for the Responses protocol. */
 export type ResponsesConfig = GenerationRequestConfig
 
-/** A Responses tool declaration that the provider runs on its own servers, for example `{ type: 'web_search' }`. */
+/** A tool that the provider runs on its own servers, for example `{ type: 'web_search' }`. */
 export type HostedTool = ResponsesProviderTool
 
-/** The hosted web search of a provider. Only its own endpoint receives the tool. */
+/**
+ * The hosted web search of a provider. Only its own endpoints receive the declaration.
+ * Each protocol declares search in its own way. A protocol without an entry has no hosted search.
+ */
 export interface HostedWebSearch {
-  tool: HostedTool
-  /** The base URL of the provider's own Responses endpoint. Proxies and custom endpoints do not inherit the tool. */
-  endpoint: string
+  /** Base URLs of the provider's own endpoints. Proxies and custom endpoints do not inherit the declaration. */
+  endpoints: readonly string[]
+  /** Server tools that Responses and Messages requests declare. */
+  tools?: { readonly responses?: HostedTool, readonly messages?: HostedTool }
+  /** Body fields that turn on search in a Chat Completions request, for example `{ enable_search: true }`. */
+  chatBody?: Readonly<Record<string, unknown>>
 }
 
 /** A resolved request selects exactly one wire protocol before context projection. */
@@ -40,7 +46,13 @@ export type GenerationRequest
       /** The hosted search tool to declare. Absent when search is off or the endpoint has no search. */
       webSearch?: HostedTool
     }
-    | { protocol: 'messages', model: LanguageModel, config: GenerationRequestConfig }
+    | {
+      protocol: 'messages'
+      model: LanguageModel
+      config: GenerationRequestConfig
+      /** The hosted search tool to declare. Absent when search is off or the endpoint has no search. */
+      webSearch?: HostedTool
+    }
 
 /** A provider that owns protocol selection and model capabilities. */
 export interface GenerationProvider {
@@ -78,7 +90,7 @@ export type GenerationCapabilities = {
     /** The preferred protocol is first in the selector. */
     supportedProtocols: readonly [Protocol, ...GenerationRequest['protocol'][]]
     defaultProtocol: Protocol
-    /** Hosted search on the Responses protocol. It is on by default, and the user can turn it off. */
+    /** Hosted search of the provider. It is on by default, and the user can turn it off. */
     webSearch?: HostedWebSearch
   }
 }[GenerationRequest['protocol']]

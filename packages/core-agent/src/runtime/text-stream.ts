@@ -28,7 +28,18 @@ function buildProviderOptions(request: GenerationRequest, webSearch: HostedTool 
       },
     }
   }
+  if (request.protocol === 'messages' && webSearch) {
+    return {
+      ...request.config.providerOptions,
+      messages: { ...request.config.providerOptions?.messages, tools: [webSearch] },
+    }
+  }
   return request.config.providerOptions
+}
+
+/** The hosted search tool of a request. Chat Completions turns search on with body fields instead of a tool. */
+export function hostedSearchOf(request: GenerationRequest): HostedTool | undefined {
+  return request.protocol === 'chat-completions' ? undefined : request.webSearch
 }
 
 function toStepResult(event: StepEndDoneEvent): StepResult {
@@ -89,7 +100,7 @@ export function streamTextProtocol(input: {
   tools?: Tool[]
   initialStep?: ResolvedStep
 }): StreamTextProtocolResult {
-  const initialWebSearch = input.request.protocol === 'responses' ? input.webSearch : undefined
+  const initialWebSearch = input.request.protocol === 'chat-completions' ? undefined : input.webSearch
   const initialMessages = input.options?.prepareConversation
     ? []
     : conversationToV1Messages(input.conversation, {
@@ -167,8 +178,8 @@ export function streamTextProtocol(input: {
         stepHeaders = next.headers
         const toolsSupported = supportsTools(next.model, nextRequest, input.options)
         stepTools = toolsSupported && next.tools?.length ? trackLocalToolExecutors(next.tools, input.options) : undefined
-        stepWebSearch = nextRequest.protocol === 'responses' && toolsSupported && input.options?.providerTools !== false
-          ? nextRequest.webSearch
+        stepWebSearch = toolsSupported && input.options?.providerTools !== false
+          ? hostedSearchOf(nextRequest)
           : undefined
         contentArraySupported = supportsContentArray(next.model, nextRequest, input.options)
         stepTemperature = next.temperature

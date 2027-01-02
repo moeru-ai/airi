@@ -2535,6 +2535,12 @@ pages:
         title: 浏览器内（本地）
       browser-local-audio-speech:
         title: 浏览器内（本地）
+      alibaba-bailian:
+        description: bailian.console.aliyun.com
+        title: 阿里云百炼（中国内地）
+      alibaba-bailian-intl:
+        description: modelstudio.console.alibabacloud.com
+        title: 阿里云百炼（国际站）
       alibaba-cloud-model-studio:
         fields:
           field:

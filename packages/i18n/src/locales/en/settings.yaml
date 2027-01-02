@@ -2617,6 +2617,12 @@ pages:
       browser-local-audio-speech:
         title: Browser (Local)
         description: https://github.com/moeru-ai/xsai-transformers
+      alibaba-bailian:
+        description: bailian.console.aliyun.com
+        title: Alibaba Cloud Bailian (China)
+      alibaba-bailian-intl:
+        description: modelstudio.console.alibabacloud.com
+        title: Alibaba Cloud Model Studio (International)
       alibaba-cloud-model-studio:
         description: bailian.console.aliyun.com
         fields:
