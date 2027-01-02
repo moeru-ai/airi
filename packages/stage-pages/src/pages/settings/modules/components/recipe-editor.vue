@@ -40,6 +40,8 @@ const props = defineProps<{
   recipe?: Recipe
   /** Recipes that an answer can point to. */
   targets: readonly Recipe[]
+  /** The recipe is harmful, so it takes no approval. */
+  blocked?: boolean
   /**
    * Saves the fields that the owner changed on a stored recipe, with the code that the form shows, which the session
    * lanes hold for, and the switches that the owner changed. The form moves onto the stored version only after this
@@ -243,7 +245,7 @@ onBeforeUnmount(() => {
  * the owner saves or discards the edits first.
  */
 const waiting = computed(() => {
-  if (!props.recipe || props.recipe.approved)
+  if (!props.recipe || props.recipe.approved || props.blocked)
     return undefined
   return props.recipe.replaces ? 'version' : 'proposal'
 })
@@ -262,8 +264,9 @@ const sessionModeShown = computed(() => isStageTamagotchi() && Boolean(props.rec
 const recipeStorage = useRecipeStorageStore()
 /** The storage that the saved code declares. The cards read the storage with the saved code, so a draft does not change it. */
 const declaredStorage = ref<CardStorageDeclaration>()
-watch(() => props.recipe?.module, async (module) => {
-  declaredStorage.value = await storageOf(module)
+// `storageOf` runs the module, so a blocked recipe declares nothing. What its cards stored still shows.
+watch(() => props.blocked ? undefined : props.recipe?.module, async (module) => {
+  declaredStorage.value = await storageOf(module, () => !props.blocked)
 }, { immediate: true })
 /**
  * What the cards of the recipe stored for the account that is signed in. A change that waits for approval has no
@@ -535,24 +538,28 @@ function discard() {
 
 <template>
   <div :class="['flex flex-col', 'gap-6']">
-    <div v-if="waiting" :class="['flex flex-wrap items-center', 'gap-3', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900/60', 'px-3 py-2.5']">
-      <span
-        :class="['i-mingcute:shield-shape-line', 'shrink-0 text-base', waiting === 'version' ? 'text-red-600 dark:text-red-400' : 'text-neutral-500 dark:text-neutral-400']"
-        aria-hidden="true"
-      />
-      <div :class="['min-w-0 flex-1 basis-40', 'flex flex-col', 'gap-0.5']">
-        <p :class="['text-balance text-xs font-medium', waiting === 'version' ? 'text-red-600 dark:text-red-400' : 'text-neutral-700 dark:text-neutral-300']">
-          {{ waiting === 'version' ? t('settings.pages.modules.memory-long-term.recipes.new_version_note') : t('settings.pages.modules.memory-long-term.recipes.pending_short') }}
-        </p>
-        <p v-if="dirty" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-          {{ t('settings.pages.modules.memory-long-term.recipes.approve_unsaved') }}
-        </p>
+    <div v-if="waiting || $slots.notice" :class="['flex flex-col', 'gap-3']">
+      <div v-if="waiting" :class="['flex flex-wrap items-center', 'gap-3', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900/60', 'px-3 py-2.5']">
+        <span
+          :class="['i-mingcute:shield-shape-line', 'shrink-0 text-base', waiting === 'version' ? 'text-red-600 dark:text-red-400' : 'text-neutral-500 dark:text-neutral-400']"
+          aria-hidden="true"
+        />
+        <div :class="['min-w-0 flex-1 basis-40', 'flex flex-col', 'gap-0.5']">
+          <p :class="['text-balance text-xs font-medium', waiting === 'version' ? 'text-red-600 dark:text-red-400' : 'text-neutral-700 dark:text-neutral-300']">
+            {{ waiting === 'version' ? t('settings.pages.modules.memory-long-term.recipes.new_version_note') : t('settings.pages.modules.memory-long-term.recipes.pending_short') }}
+          </p>
+          <p v-if="dirty" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+            {{ t('settings.pages.modules.memory-long-term.recipes.approve_unsaved') }}
+          </p>
+        </div>
+        <div :class="['ms-auto flex items-center', 'gap-2']">
+          <Button v-if="waiting === 'version'" size="sm" icon="i-mingcute:history-line" :label="t('settings.pages.modules.memory-long-term.recipes.history.view_changes')" @click="emit('history', 'change')" />
+          <Button size="sm" icon="i-mingcute:close-line" :label="t('settings.pages.modules.memory-long-term.recipes.reject')" @click="emit('reject')" />
+          <Button size="sm" variant="primary" icon="i-mingcute:check-line" :label="t('settings.pages.modules.memory-long-term.recipes.approve')" :disabled="dirty || saving" @click="base && emit('approve', cloneDeep(recipeContentOf(base)))" />
+        </div>
       </div>
-      <div :class="['ms-auto flex items-center', 'gap-2']">
-        <Button v-if="waiting === 'version'" size="sm" icon="i-mingcute:history-line" :label="t('settings.pages.modules.memory-long-term.recipes.history.view_changes')" @click="emit('history', 'change')" />
-        <Button size="sm" icon="i-mingcute:close-line" :label="t('settings.pages.modules.memory-long-term.recipes.reject')" @click="emit('reject')" />
-        <Button size="sm" variant="primary" icon="i-mingcute:check-line" :label="t('settings.pages.modules.memory-long-term.recipes.approve')" :disabled="dirty || saving" @click="base && emit('approve', cloneDeep(recipeContentOf(base)))" />
-      </div>
+      <!-- A message about the whole recipe, for example a block. -->
+      <slot name="notice" />
     </div>
     <!--
       Two columns on a wide page: the fields on the left, and the body of the recipe on the right. The body is the code
@@ -561,6 +568,8 @@ function discard() {
     -->
     <div :class="['grid items-start', 'gap-x-8 gap-y-4', 'grid-cols-1 lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)]', hasCode ? 'lg:grid-rows-[auto_auto_1fr]' : 'lg:grid-rows-[auto_1fr]']">
       <div :class="['flex flex-col', 'gap-4', 'lg:col-start-1']">
+        <!-- Who made the recipe. It is as wide as the fields, so its two ends stay close on a wide page. -->
+        <slot name="author" />
         <FieldInput v-model="form.name" :label="t('settings.pages.modules.memory-long-term.recipes.add.name')" />
         <p v-if="recipeNameTaken" :class="['-mt-2 text-xs', 'text-neutral-500 dark:text-neutral-400']">
           {{ t('settings.pages.modules.memory-long-term.recipes.add.name_taken') }}

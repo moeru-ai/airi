@@ -3,6 +3,7 @@ import type { RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+// @unocss-include UnoCSS does not read the TypeScript files of this package, so the icons need this mark.
 export const RECIPE_PERMISSION_ICONS: Record<RecipePermission['kind'], string> = {
   network: 'i-mingcute:world-2-line',
   files: 'i-mingcute:folder-open-line',

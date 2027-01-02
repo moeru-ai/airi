@@ -65,9 +65,9 @@ export const showPartContent: ToolContent = { kind: 'part', contentOf: partOf }
  * model when to show its parts, and the example of each card shows the model the shape of its data. `onShown` gets each
  * part that the reply shows, so the model can send it events before the reply is stored. `read` reads the new part as
  * it draws, with the storage of its recipe (see `readCardNow`): what keeps it from drawing, and the actions that the
- * model can send before its first event.
+ * model can send before its first event. `runs` tells whether a recipe still runs with its code.
  */
-export async function createShowPartTool(recipes: readonly Recipe[], onShown: (partId: string, kind: string) => Promise<void>, read: (recipe: Recipe, card: string, data: unknown) => Promise<{ problems: string[], advice: string[], actions: CardAction[] }>): Promise<ExecutableTool[]> {
+export async function createShowPartTool(recipes: readonly Recipe[], onShown: (partId: string, kind: string) => Promise<void>, read: (recipe: Recipe, card: string, data: unknown) => Promise<{ problems: string[], advice: string[], actions: CardAction[] }>, runs: (recipe: Recipe) => boolean): Promise<ExecutableTool[]> {
   const cards = recipes.flatMap(recipe => (recipe.cards ?? []).map(card => ({ recipe, card, kind: recipeCardKind(recipe.id, card.name) })))
   if (cards.length === 0)
     return []
@@ -103,7 +103,7 @@ export async function createShowPartTool(recipes: readonly Recipe[], onShown: (p
         // The code runs on the example of the card, as at the approval of the recipe. A finding there needs a change of
         // the code, so the card shows, and the model reads the finding as advice.
         const advice = [...now.advice]
-        advice.push(...await problemsOfRecipeCards(entry.recipe.module, [{ name: entry.card.name, data: entry.card.example.data }], entry.recipe.permissions?.map(permission => permission.kind), { advice }))
+        advice.push(...await problemsOfRecipeCards(entry.recipe.module, [{ name: entry.card.name, data: entry.card.example.data }], entry.recipe.permissions?.map(permission => permission.kind) ?? [], { advice, mayRun: () => runs(entry.recipe) }))
         const { actions } = now
         // The call names the part now, so the model can send its events to this part later.
         const part = nanoid()

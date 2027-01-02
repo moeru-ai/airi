@@ -107,6 +107,11 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
   const previewRequestIds = new Map<string, string>()
   /** Increases after a local file changes. Each window reads the files again. */
   const localRevision = ref(0)
+  /**
+   * How often each model lost its local copy because the account holds other bytes, by id. It is state, so every
+   * window sees it and its stage loads the model again. A copy that the user removed does not count.
+   */
+  const outdatedCopies = ref<Record<string, number>>({})
   /** Increases after each run that reached the server. A window retries a model that it could not load. */
   const completedRuns = ref(0)
   /**
@@ -278,6 +283,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
 
   async function reconcileLocalCopies(owner: string, deletedIds: Set<string>) {
     let changed = false
+    const outdatedIds: string[] = []
     const records = await displayModelsRepo.list()
     // A model removed from this device has no preview left to send. Its retry must not keep the sync pending.
     const keptIds = new Set(records.filter(record => record.cloudOwnerId === owner && !deletedIds.has(record.id)).map(record => record.id))
@@ -297,12 +303,23 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       }
 
       const cloud = models.value.find(model => model.id === record.id)
+      // The account holds other bytes under this ID now, for example a new version from the market. The model lists as
+      // cloud-only and downloads again when the user or a character needs it. Its settings and references stay.
+      if (cloud && record.sha256 && record.sha256 !== cloud.sha256) {
+        await transferQueue.cancel(record.id)
+        await displayModelsRepo.remove(record.id)
+        outdatedIds.push(record.id)
+        changed = true
+        continue
+      }
       if (cloud && await reconcileName(record, cloud))
         changed = true
       await reconcilePreview(record)
     }
     if (changed)
       localRevision.value++
+    if (outdatedIds.length > 0)
+      outdatedCopies.value = { ...outdatedCopies.value, ...Object.fromEntries(outdatedIds.map(id => [id, (outdatedCopies.value[id] ?? 0) + 1])) }
   }
 
   /** Returns true when the local record changed. */
@@ -477,7 +494,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     const latest = await displayModelsRepo.get(modelId)
     if (!latest)
       return
-    await displayModelsRepo.save({ ...latest, cloudOwnerId: task.ownerId, syncedName })
+    await displayModelsRepo.save({ ...latest, cloudOwnerId: task.ownerId, syncedName, sha256 })
     localRevision.value++
     clearError(modelId)
     await runner.request()
@@ -582,6 +599,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     uploadProgress,
     errors,
     localRevision,
+    outdatedCopies,
     completedRuns,
     accountSyncPending,
 

@@ -1,24 +1,26 @@
 <script setup lang="ts">
 // 角色卡编辑页的核心表单，路由壳只负责把卡片 ID 和当前分区传进来。
 import type { Card } from '@proj-airi/ccc'
+import type { AccountVoice } from '@proj-airi/stage-ui/libs/account-voices'
 import type { AiriExtension } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import type { VoiceInfo } from '@proj-airi/stage-ui/stores/providers/provider'
 import type { Ref } from 'vue'
 
 import { errorMessageFrom } from '@moeru/std'
 import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
+import { useListedDisplayModels } from '@proj-airi/stage-ui/components/scenarios/dialogs/model-selector/use-listed-display-models'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useSettingsSearchReveal } from '@proj-airi/stage-ui/composables/use-settings-search'
 import { DEFAULT_ARTISTRY_WIDGET_INSTRUCTION } from '@proj-airi/stage-ui/constants/prompts/artistry-instruction'
 import { applyAiriCardEditorModules, getAiriCardEditorModuleSettings, safeParseAiriCardDraft } from '@proj-airi/stage-ui/services/airi-card-editor'
 import { resolveModuleSelection, SPEECH_NOOP_PROVIDER_ID } from '@proj-airi/stage-ui/services/airi-card-modules'
-import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
+import { useAccountVoicesStore } from '@proj-airi/stage-ui/stores/account-voices'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
 import { useVisionStore } from '@proj-airi/stage-ui/stores/modules/vision'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { Alert, Button, FieldInput, FieldValues, GhostButton, IconButton, Input } from '@proj-airi/ui'
-import { ComboboxSelect } from '@proj-airi/ui/components/form'
+import { Combobox, ComboboxSelect } from '@proj-airi/ui/components/form'
 import { isEqual } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
@@ -81,12 +83,14 @@ const cardStore = useAiriCardStore()
 const consciousnessStore = useConsciousnessStore()
 const visionStore = useVisionStore()
 const providersStore = useProviderStore()
-const displayModelsStore = useDisplayModelsStore()
+const { voices: accountVoices } = storeToRefs(useAccountVoicesStore())
 
 const consciousnessProvider = computed(() => cardStore.moduleDefaults?.consciousness.provider ?? '')
 const visionProvider = computed(() => cardStore.moduleDefaults?.vision.provider ?? '')
 const speechProvider = computed(() => cardStore.moduleDefaults?.speech.provider ?? '')
-const { displayModels } = storeToRefs(displayModelsStore)
+// The same list as the model library: models on this device, then the ones that only the account holds, which
+// download when the character shows.
+const { listedModels } = useListedDisplayModels()
 
 // Determine if we're in edit mode
 const isEditMode = computed(() => !!props.cardId)
@@ -169,7 +173,7 @@ function withInheritGlobalSetting(options: ModuleSelectOption[], selected = '', 
 
 // Computed: available display model options
 const displayModelOptions = computed(() =>
-  withInheritGlobalSetting(displayModels.value.map(model => ({
+  withInheritGlobalSetting(listedModels.value.map(model => ({
     value: model.id,
     label: model.name,
   })), selectedDisplayModelId.value, t('settings.pages.card.creation.no_model')),
@@ -254,6 +258,54 @@ const speechVoiceOptions = computed(() => {
     value: voice.id,
     label: voice.name || voice.id,
   })), selectedSpeechVoiceId.value)
+})
+
+/** The voice of the account that the editor selects now: the same provider, model, and voice id. */
+function accountVoiceOfSelection(): AccountVoice | undefined {
+  const provider = selectedSpeechProvider.value || speechProvider.value
+  return accountVoices.value.find(voice => voice.voice.provider === provider
+    && (voice.voice.model ?? '') === selectedSpeechModel.value
+    && voice.voice.voiceId === selectedSpeechVoiceId.value)
+}
+
+/**
+ * Selects a voice of the account. It names its own provider and model, so all three change together, without the
+ * resets that a change of provider or model does.
+ */
+function selectAccountVoice(voice: AccountVoice) {
+  isInitializingModuleSelections = true
+  selectedSpeechProvider.value = voice.voice.provider
+  selectedSpeechModel.value = voice.voice.model ?? ''
+  selectedSpeechVoiceId.value = voice.voice.voiceId
+  isInitializingModuleSelections = false
+  if (providersStore.supportsModelListing(voice.voice.provider))
+    void providersStore.fetchModelsForProvider(voice.voice.provider)
+}
+
+// The voices from the market come first, as their own group. Each one is a whole speech selection.
+const speechVoiceChoice = computed({
+  get: () => accountVoiceOfSelection()?.id ?? speechVoiceSelection.value,
+  set: (value: string) => {
+    const voice = accountVoices.value.find(candidate => candidate.id === value)
+    if (voice) {
+      selectAccountVoice(voice)
+      return
+    }
+    speechVoiceSelection.value = value
+  },
+})
+
+// The select of the other fields takes flat options. The voice field uses the grouped combobox under it.
+const speechVoiceChoiceOptions = computed(() => {
+  if (accountVoices.value.length === 0)
+    return [{ groupLabel: '', children: speechVoiceOptions.value }]
+  return [
+    {
+      groupLabel: t('settings.pages.card.speech.market_voices'),
+      children: accountVoices.value.map(voice => ({ value: voice.id, label: voice.name })),
+    },
+    { groupLabel: t('settings.pages.card.speech.provider_voices'), children: speechVoiceOptions.value },
+  ]
 })
 
 // Computed: available artistry provider options
@@ -1091,9 +1143,9 @@ function handleBack() {
                     <label :class="moduleFieldLabelClasses">
                       {{ t('settings.pages.card.speech.voice') }}
                     </label>
-                    <ComboboxSelect
-                      v-model="speechVoiceSelection"
-                      :options="speechVoiceOptions"
+                    <Combobox
+                      v-model="speechVoiceChoice"
+                      :options="speechVoiceChoiceOptions"
                       :placeholder="getDefaultPlaceholder()"
                       class="w-full"
                     />

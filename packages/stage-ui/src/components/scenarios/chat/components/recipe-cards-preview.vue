@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { BubblePart } from '../../../../libs/bubble-cards'
 import type { RecipeCard } from '../../../../stores/recipes'
-import type { LoadedRecipeCards } from '../recipe-cards'
+import type { LoadedRecipeCards, RecipeCardSource } from '../recipe-cards'
 
 import { isEqual } from 'es-toolkit'
 import { computed } from 'vue'
@@ -22,6 +22,8 @@ const props = withDefaults(defineProps<{
     id: string
     module?: string
     cards: RecipeCard[]
+    shown?: RecipeCardSource['shown']
+    waits?: boolean
   }
   /**
    * Whether the cards take presses.

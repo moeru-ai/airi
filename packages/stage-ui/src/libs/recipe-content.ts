@@ -48,6 +48,27 @@ export function recipeContentOf(recipe: RecipeContent): RecipeContent {
   return { name, description, instructions, decision, keywords, background, module, cards, permissions }
 }
 
+/** What a recipe does, without the grants of the owner. A new version starts from it. */
+export function declaredContentOf(recipe: RecipeContent): RecipeContent {
+  const content = recipeContentOf(recipe)
+  return { ...content, permissions: declaredPermissions(content.permissions) }
+}
+
+/**
+ * What a recipe file holds: what the recipe does, without its empty fields. A field that the owner fills and empties
+ * again leaves the same file, so the signature of the recipe holds again.
+ */
+export function sharedContentOf(recipe: RecipeContent): RecipeContent {
+  const content = declaredContentOf(recipe)
+  return {
+    ...content,
+    background: content.background || undefined,
+    module: content.module || undefined,
+    cards: content.cards?.length ? content.cards : undefined,
+    permissions: content.permissions?.length ? content.permissions : undefined,
+  }
+}
+
 /**
  * What a recipe does after an approval of `change`. Only the fields that the change changed since its `base` move, so a
  * field that the owner changed meanwhile stays. A field that the change emptied empties.
@@ -124,6 +145,45 @@ export function uniqueRecipeName(name: string, taken: ReadonlySet<string>): stri
   for (let count = 2; taken.has(recipeNameKeyOf(candidate)); count++)
     candidate = `${base} ${count}`
   return candidate
+}
+
+/** The change `change` as its page and its card show it, with what `current` is outside this device. */
+export function shownRecipeOf(current: Recipe | undefined, change: Recipe): Recipe {
+  const { replaces: _replaces, base: _base, ...own } = change
+  return current ? recipeWith(current, recipeContentOf(change)) : own
+}
+
+/**
+ * The recipe that an approval of `change` saves over `current`, without the grants and the session lanes of the owner. A
+ * change whose recipe is gone becomes a recipe of its own.
+ */
+export function approvedRecipeOf(current: Recipe | undefined, change: Recipe): Recipe {
+  return current ? recipeWith(current, approvedContentOf(current, change)) : shownRecipeOf(current, change)
+}
+
+/**
+ * The versions that a block of a change can name. The change starts from the code of `current` and uses its grants. Its page
+ * and its card run the code of the version that they show. An approval saves another version after the owner edited
+ * `current` meanwhile.
+ */
+export function versionsOfChange(current: Recipe | undefined, change: Recipe): Recipe[] {
+  return current ? [current, shownRecipeOf(current, change), approvedRecipeOf(current, change)] : [approvedRecipeOf(current, change)]
+}
+
+/**
+ * A recipe with other fields, for example after an edit, an approval, or a restore. A name that someone writes is the
+ * name of the recipe everywhere, so the one before it goes.
+ */
+export function recipeWith(recipe: Recipe, fields: Partial<Recipe>): Recipe {
+  const next = { ...recipe, ...fields }
+  if (next.name !== recipe.name)
+    delete next.publishedName
+  return next
+}
+
+/** A recipe under a name that this device gives it, because another recipe has its name. */
+export function renamedRecipe(recipe: Recipe, name: string): Recipe {
+  return name === recipe.name ? recipe : { ...recipe, name, publishedName: recipe.publishedName ?? recipe.name }
 }
 
 /**

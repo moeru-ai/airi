@@ -1,5 +1,8 @@
+import type { MarketSource } from '@proj-airi/server-sdk-shared/v2'
+
 import type { AccountFilesChange } from './account-files'
 
+import { BACKGROUND_LOCAL_ID_PREFIX } from '@proj-airi/server-sdk-shared/v2'
 import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
@@ -11,7 +14,6 @@ import cuteStreamingRoomWithPastelDecorUrl from '../assets/backgrounds/cute-stre
 
 import { listRawItems, storage } from '../database/storage'
 import { ACCOUNT_FILES_CHANNEL, useAccountFilesStore } from './account-files'
-import { BACKGROUND_ID_PREFIX } from './account-files/backgrounds'
 import { useAiriCardStore } from './modules/airi-card'
 
 /** A journal image that an earlier release stored under the `image-journal-` prefix. */
@@ -32,6 +34,13 @@ export interface BackgroundEntry {
   createdAt: number
   /** The account that the background came from, or that took it. Another account never takes or removes it. */
   accountOwnerId?: string
+  /**
+   * The SHA-256 of `blob` when it came from the account. Bytes of another checksum in the account download again.
+   * Absent for a background that this device added, because the account holds these same bytes.
+   */
+  sha256?: string
+  /** The market item that the background came from, as the account holds it. Absent for one that the user added. */
+  market?: MarketSource
 }
 
 const BUILTIN_BACKGROUNDS = [
@@ -59,7 +68,7 @@ const BUILTIN_BACKGROUNDS = [
 // Removal condition: when this store is merged with stage-layouts' store, or
 // the string id collision is enforced at the type level.
 export const useBackgroundStore = defineStore('background-entries', () => {
-  const STORAGE_PREFIX = BACKGROUND_ID_PREFIX
+  const STORAGE_PREFIX = BACKGROUND_LOCAL_ID_PREFIX
   const accountFiles = useAccountFilesStore()
 
   const entries = ref<Map<string, BackgroundEntry>>(new Map())
@@ -69,9 +78,17 @@ export const useBackgroundStore = defineStore('background-entries', () => {
   const blobRefs = new Map<string, any>()
   const backgroundUrls = reactive<Record<string, string | null>>({})
 
-  function ensureObjectUrl(id: string, blob: Blob) {
-    if (backgroundUrls[id])
+  /** The checksum of the bytes behind each object URL. New bytes of a market background get a new URL. */
+  const urlVersions = new Map<string, string | undefined>()
+
+  function ensureObjectUrl(id: string, blob: Blob, version?: string) {
+    if (backgroundUrls[id] && urlVersions.get(id) === version)
       return backgroundUrls[id]
+    if (backgroundUrls[id]) {
+      URL.revokeObjectURL(backgroundUrls[id]!)
+      delete backgroundUrls[id]
+    }
+    urlVersions.set(id, version)
 
     try {
       const url = URL.createObjectURL(blob)
@@ -116,7 +133,7 @@ export const useBackgroundStore = defineStore('background-entries', () => {
       for (const [key, val] of storedEntries) {
         const entry = { ...val, id: key }
         if (entry.blob instanceof Blob) {
-          ensureObjectUrl(key, entry.blob)
+          ensureObjectUrl(key, entry.blob, entry.sha256)
         }
         loadedEntries.set(key, entry)
       }
@@ -183,12 +200,7 @@ export const useBackgroundStore = defineStore('background-entries', () => {
 
       entries.value = loadedEntries
 
-      // A background that another device added arrives without its bytes. They download now, and the change message
-      // of the download reads the store again.
-      for (const entry of loadedEntries.values()) {
-        if (!(entry.blob instanceof Blob))
-          void accountFiles.fetchBytes('background', entry.id)
-      }
+      fetchMissingBytes()
 
       // Reconciliation: Purge stale URLs from the reactive map and revoke them to prevent leaks
       Object.keys(backgroundUrls).forEach((id) => {
@@ -208,6 +220,24 @@ export const useBackgroundStore = defineStore('background-entries', () => {
       loading.value = false
     }
   }
+
+  /**
+   * A background that another device or the market added arrives without its bytes. They download now, and the change
+   * message of the download reads the store again. Without an account, nothing downloads, so the account watch below
+   * asks again once the account is ready.
+   */
+  function fetchMissingBytes() {
+    for (const entry of entries.value.values()) {
+      if (!(entry.blob instanceof Blob))
+        void accountFiles.fetchBytes('background', entry.id)
+    }
+  }
+
+  // At startup the store reads its entries before the session and the flags are ready.
+  watch(() => accountFiles.ownerId, (ownerId) => {
+    if (ownerId)
+      fetchMissingBytes()
+  })
 
   // Cross-window synchronization
   const { data: syncSignal, post: broadcastSync } = useCrossWindowChannel<number>('airi:background-sync')

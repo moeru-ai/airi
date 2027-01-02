@@ -38,7 +38,6 @@ import { useVisionInference } from '../composables/vision/use-vision-inference'
 import { chatSessionsRepo } from '../database/repos/chat-sessions.repo'
 import { storedFor } from '../libs/bubble-cards/card-storage'
 import { readCardNow } from '../libs/bubble-cards/recipe-card-check'
-import { recipeScriptOf } from '../libs/bubble-cards/recipe-scripts'
 import { inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
@@ -100,6 +99,7 @@ import { useConsciousnessStore } from './modules/consciousness'
 import { useHearingStore } from './modules/hearing'
 import { useStickersStore } from './modules/stickers'
 import { useWebSearchStore } from './modules/web-search'
+import { useRecipeSignaturesStore } from './recipe-signatures'
 import { useRecipeStorageStore } from './recipe-storage'
 import { useRecipesStore } from './recipes'
 import { executeToolCallRerun } from './tool-call-rerun'
@@ -469,6 +469,7 @@ export const useChatStore = defineStore('chat', () => {
     await chatSession.initialize()
     // The account sync reads the sessions, so its triggers start after they load. Without the feature it does nothing.
     useAccountSyncStore().start()
+    useRecipeSignaturesStore().start(() => syncedPinia.isLeader())
     // The leadership callback can run before the session index loads, so the leader checks again once it has loaded.
     if (syncedPinia.isLeader()) {
       await interruptOrphanedTasks()
@@ -859,7 +860,7 @@ export const useChatStore = defineStore('chat', () => {
    * conversation registers the tools of every usable recipe, and a task's own session those of its recipe.
    */
   function manualOf(recipe: Recipe, registered: readonly Recipe[]) {
-    return recipeManualOf(recipe, registered, () => recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID))
+    return recipeManualOf(recipe, registered, () => recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID), recipes.scriptOf)
   }
 
   /**
@@ -907,7 +908,7 @@ export const useChatStore = defineStore('chat', () => {
       const now = recipes.usable.find(entry => entry.id === recipe.id)
       if (!now || (now.module ?? '') !== (recipe.module ?? ''))
         return { problems: [`The recipe "${recipe.name}" changed its code or turned off after this reply began. Its cards come with the next message.`], advice: [], actions: [] }
-      const script = await recipeScriptOf(now)
+      const script = await recipes.scriptOf(now)
       return readCardNow(script, card, data, state, storedFor(script, stored))
     }
     /**
@@ -916,7 +917,7 @@ export const useChatStore = defineStore('chat', () => {
      */
     const recipeTools = async (usable: readonly Recipe[], ownRecipe?: string) => [
       // A new part has no state yet.
-      ...await createShowPartTool(usable, (partId, kind) => cardRuntime.showInReply(turnId, partId, kind), (recipe, card, data) => readCard(recipe, card, data, null)),
+      ...await createShowPartTool(usable, (partId, kind) => cardRuntime.showInReply(turnId, partId, kind), (recipe, card, data) => readCard(recipe, card, data, null), recipes.runs),
       ...await createCardEventTool({
         recipes: usable,
         sessionId,
@@ -927,7 +928,7 @@ export const useChatStore = defineStore('chat', () => {
         partsInReply: () => cardRuntime.partsInReply(turnId),
         dispatchAfterReply: (partId, event) => cardRuntime.dispatchAfterReply(turnId, partId, event),
       }),
-      ...await createRecipeTools(usable, id => recipes.usable.find(recipe => recipe.id === id), async (recipe, script) => storedFor(script, await recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID))),
+      ...await createRecipeTools(usable, recipes.scriptOf, id => recipes.usable.find(recipe => recipe.id === id), async (recipe, script) => storedFor(script, await recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID))),
       // Only cards set timers, so the timers of every conversation come with the cards of usable recipes. The context
       // that runs the timers checks the recipe of a stop again.
       ...usable.some(recipe => recipe.module && recipe.cards?.length)
@@ -967,6 +968,8 @@ export const useChatStore = defineStore('chat', () => {
         ? await createProposeRecipeTool({
             turnId,
             recipes: () => recipes.recipes,
+            blockOf: recipe => recipes.blocked.get(recipe.id),
+            blockOfVersion: recipes.blockOfVersion,
             propose: recipe => recipes.propose(recipe, 'model'),
             proposeChange: (targetId, fields) => recipes.proposeChange(targetId, fields),
             approve: (id, shown) => recipes.accept(id, shown),
@@ -2277,6 +2280,7 @@ export const useChatStore = defineStore('chat', () => {
             ? await createUseRecipeTool({
                 startable: recipeScope.startable,
                 recipes: () => recipes.recipes,
+                blockOf: recipe => recipes.blocked.get(recipe.id),
                 start: (recipe, task) => startForMessage(starts, recipe, { parentSessionId: payload.sessionId, task, sentByCard: card() }, 'tool'),
                 load: recipe => manualOf(recipe, recipes.usable),
                 show: showDecision,

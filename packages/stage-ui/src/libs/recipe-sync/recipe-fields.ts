@@ -3,18 +3,19 @@ import type { Recipe } from '@proj-airi/core-agent'
 import type { RecipeRecord } from '../../database/repos/recipes.repo'
 import type { DocumentFields } from '../document-sync'
 
+import { decodeAccountId, encodeAccountId } from '@proj-airi/server-sdk-shared/v2'
 import { nanoid } from 'nanoid'
 
 import * as v from 'valibot'
 
-import { decodeAccountId, encodeAccountId } from '../account-sync/account-ids'
+import { keptRecipeEntries } from '../../composables/data-maintenance-schemas'
 
 /**
  * The fields of a recipe document.
  *
  * `content` holds what the recipe does together with its approval: the steps, the code, its cards, the grants of its
- * capabilities, and `approved`. The owner approves one version of all of them, so two devices never mix the approval of
- * one version with the code of another. A recipe that two devices changed at once gets a conflict copy.
+ * capabilities, its signature, and `approved`. The owner approves one version of all of them, so two devices never mix
+ * the approval of one version with the code of another. A recipe that two devices changed at once gets a conflict copy.
  */
 export const RECIPE_FIELDS = {
   content: '/content',
@@ -31,6 +32,10 @@ const RecipeContentSchema = v.looseObject({
   keywords: v.array(v.string()),
   source: v.picklist(['user', 'model', 'imported']),
   approved: v.boolean(),
+  // A value that this version cannot read goes, for example a signature. The recipe itself stays.
+  signed: v.fallback(keptRecipeEntries.signed, undefined),
+  publishedName: v.fallback(keptRecipeEntries.publishedName, undefined),
+  file: v.fallback(keptRecipeEntries.file, undefined),
 })
 
 /** The document id of the API takes 64 characters at most. */

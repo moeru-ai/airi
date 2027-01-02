@@ -1,7 +1,11 @@
 import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
+import type { RecipeRevocation } from '@proj-airi/server-sdk-shared'
 
-import type { RecipeAcceptResult, RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord, RecipeRestoreResult } from '../database/repos/recipes.repo'
+import type { RecipeHistoryEntry } from '../database/repos/recipe-history.repo'
+import type { RecipeAcceptResult, RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord, RecipeRestoreResult, RecipeSigning, RecipeHistory as StoredRecipeHistory } from '../database/repos/recipes.repo'
 import type { DocumentCollection } from '../libs/account-sync/document-collection'
+import type { RunningRecipe } from '../libs/bubble-cards/recipe-scripts'
+import type { RecipeTrust, RecipeVersionMark, VerifiedTrust } from '../libs/recipe-signature'
 
 import { errorMessageFrom } from '@moeru/std'
 import { isStartableRecipe, usableRecipes } from '@proj-airi/core-agent'
@@ -9,21 +13,45 @@ import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 
 import { documentSyncRepo } from '../database/repos/document-sync.repo'
+import { recipeTrustRepo } from '../database/repos/recipe-trust.repo'
 import { recipesRepo } from '../database/repos/recipes.repo'
 import { RECIPES_FEED } from '../libs/account-sync/document-feed'
+import { RecipeScripts } from '../libs/bubble-cards/recipe-scripts'
+import { recipeWith, versionsOfChange } from '../libs/recipe-content'
+import { blockOf, revocationOf, verifiedTrustOf } from '../libs/recipe-signature'
 import { joinRecipe, recipeConflictCopy, recipeDocumentId, recipeIdOfDocument, splitRecipe } from '../libs/recipe-sync/recipe-fields'
 import { useRecipeStorageStore } from './recipe-storage'
 
 export type { RecipeHistoryEntry } from '../database/repos/recipe-history.repo'
-export type { RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeHistory } from '../database/repos/recipes.repo'
+export type { RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult } from '../database/repos/recipes.repo'
 
 /** The fields that the owner writes in the recipe editor. */
 export type RecipeFields = RecipeContent
 
 export type { DecisionAction, Recipe, RecipeCard, RecipePermission } from '@proj-airi/core-agent'
+
+/** An entry of the history of a recipe, with the block that the recipe has after a restore of it. */
+export type RecipeVersion = RecipeHistoryEntry & { block?: RecipeRevocation }
+
+/**
+ * The recipe whose cards a preview draws. Without `shown`, the cards belong to the stored recipe `id` and follow its block.
+ *
+ * An approval card outlives the change that it shows, so it brings the version that it showed in `shown`. A card from before
+ * the app kept versions has `unknown`. While the change `id` waits for the owner, `waits` adds the blocks of the change.
+ */
+export interface PreviewedCards {
+  id: string
+  shown?: RecipeVersionMark & { recipeId: string } | 'unknown'
+  waits?: boolean
+}
+
+/** See `recipesRepo.history`. */
+export interface RecipeHistory extends Pick<StoredRecipeHistory, 'waiting'> {
+  entries: RecipeVersion[]
+}
 
 /**
  * Recipes the owner keeps: the owner's own and model proposals.
@@ -42,8 +70,27 @@ export const useRecipesStore = defineStore('recipes', () => {
   const { data: changed, post } = useCrossWindowChannel<string[]>('airi:recipes')
   let pendingLoad: Promise<void> = Promise.resolve()
 
+  /** The last answers of Cloud about signatures, as this device stored them. */
+  const trust = shallowRef<RecipeTrust>()
+  /** The keys that this client trusts now. */
+  const verified = shallowRef(verifiedTrustOf(undefined))
+  const keyRing = computed(() => verified.value.keyRing)
+  /** The harmful recipes that the stored list names. The list holds offline and after a sign-out. */
+  const revocations = computed(() => verified.value.revocations)
+  /** The recipes of this device that the list covers, by recipe id. */
+  const blocked = shallowRef<ReadonlyMap<string, RecipeRevocation>>(new Map())
+
   const recipes = computed(() => records.value.map(record => record.recipe))
-  const usable = computed(() => usableRecipes(recipes.value))
+  /** The recipes that run. A blocked recipe keeps its switch, so it runs again after the end of the block. */
+  const usable = computed(() => usableRecipes(recipes.value).filter(recipe => !blocked.value.has(recipe.id)))
+
+  /** Whether a recipe runs with this code now. Each run of its code asks it, so no caller runs a version of before. */
+  function runs({ id, module }: RunningRecipe) {
+    return usable.value.some(recipe => recipe.id === id && (recipe.module ?? '') === (module ?? ''))
+  }
+  const scripts = new RecipeScripts(runs)
+  watch(usable, list => scripts.keep(new Set(list.map(recipe => recipe.id))))
+
   /**
    * The usable recipes that a conversation can start (see `isStartableRecipe`). The `/` menu, the code words of a
    * message, and the recipe tool read this list, and the host narrows it for each turn.
@@ -55,13 +102,57 @@ export const useRecipesStore = defineStore('recipes', () => {
    */
   const decisionTargets = computed(() => recipes.value.filter(recipe => !recipe.replaces && isStartableRecipe(recipe)))
 
+  /**
+   * The block of a version that no record holds any more, for example one that an old card of the chat shows. A block of the
+   * whole recipe or of its author covers each of its versions, also one from before the signature.
+   */
+  function blockOfVersion({ recipeId, ...mark }: RecipeVersionMark & { recipeId?: string }): RecipeRevocation | undefined {
+    const block = blocked.value.get(recipeId ?? '')
+    return block && block.scope !== 'release' ? block : revocationOf(verified.value, mark)
+  }
+
+  function isPreviewBlocked({ id, shown, waits }: PreviewedCards): boolean {
+    if ((!shown || waits) && blocked.value.has(id))
+      return true
+    // Nothing tells whether a list covers an unknown version, so its cards show their text as soon as there is a list.
+    return shown === 'unknown' ? revocations.value.length > 0 : shown !== undefined && blockOfVersion(shown) !== undefined
+  }
+
+  /**
+   * The blocks of the stored recipes, by recipe id. The pages read them to show a block. An approval looks again at the
+   * stored records (see `recipesRepo.accept`).
+   */
+  async function blocksOf(live: readonly RecipeRecord[], proven: VerifiedTrust) {
+    const blocks = new Map<string, RecipeRevocation>()
+    if (!proven.revocations.length)
+      return blocks
+    const byId = new Map(live.map(({ id, recipe }) => [id, recipe]))
+    await Promise.all(live.map(async ({ id, recipe }) => {
+      const target = recipe.replaces ? byId.get(recipe.replaces) : undefined
+      const block = await blockOf(proven, versionsOfChange(target, recipe))
+      if (block)
+        blocks.set(id, block)
+    }))
+    return blocks
+  }
+
   /** Reads the recipes again, after the reads that started before. */
   function load() {
     pendingLoad = pendingLoad.catch(() => {}).then(async () => {
-      let [live, removals] = await Promise.all([recipesRepo.list(), recipesRepo.listRemoved()])
+      let [live, removals, stored] = await Promise.all([recipesRepo.list(), recipesRepo.listRemoved(), recipeTrustRepo.read()])
       // No two recipes share a name, also when the account sync or a restored backup brought one (see `renameSharedNames`).
       if (await recipesRepo.renameSharedNames(live, Date.now()))
         live = await recipesRepo.list()
+      const proven = isEqual(stored, trust.value) ? verified.value : verifiedTrustOf(stored)
+      const covered = await blocksOf(live, proven)
+      // The list, its blocks, and the recipes change together, with no await between. So no recipe runs while the list
+      // already names it, and a blocked recipe of another device never runs in between.
+      if (proven !== verified.value) {
+        trust.value = stored
+        verified.value = proven
+      }
+      if (!isEqual(covered, blocked.value))
+        blocked.value = covered
       // A new array starts the account sync again, so keep the array when nothing changed.
       if (!isEqual(live, records.value))
         records.value = live
@@ -125,10 +216,24 @@ export const useRecipesStore = defineStore('recipes', () => {
   /**
    * Stores a recipe that the owner did not write: a proposal of the model, or a recipe from a file. It waits
    * unapproved and disabled until the owner reviews it. A recipe from a file takes the next free name, for example
-   * `Water 2`. A proposal keeps its name, and resolves to `undefined` when another recipe has it.
+   * `Water 2`, and keeps `kept` of its file (see `importedFieldsOf`). A proposal keeps its name, and resolves to `undefined` when
+   * another recipe has it.
    */
-  async function propose(recipe: RecipeFields, source: 'model' | 'imported') {
-    return insert({ ...recipe, id: `${source}:${nanoid()}`, source, approved: false, enabled: false }, { freeNames: source === 'imported' })
+  async function propose(recipe: RecipeFields, source: 'model' | 'imported', kept?: Pick<Recipe, 'signed' | 'file'>) {
+    return insert({ ...recipe, id: `${source}:${nanoid()}`, source, approved: false, enabled: false, ...kept }, { freeNames: source === 'imported' })
+  }
+
+  /** Stores signatures of Cloud. Resolves to the ids of the recipes that took theirs. See `recipesRepo.sign`. */
+  async function setSignatures(signatures: readonly RecipeSigning[]) {
+    const took = await recipesRepo.sign(signatures, Date.now())
+    await publish(took)
+    return took
+  }
+
+  /** Stores the answers of Cloud about signatures. Every window reads its recipes again with the new blocks. */
+  async function setTrust(answer: RecipeTrust) {
+    await recipeTrustRepo.write(answer)
+    await publish([])
   }
 
   /**
@@ -216,8 +321,10 @@ export const useRecipesStore = defineStore('recipes', () => {
   }
 
   /** What an approved recipe did over time. See `recipesRepo.history`. */
-  function historyOf(id: string) {
-    return recipesRepo.history(id)
+  async function historyOf(id: string): Promise<RecipeHistory> {
+    const { entries, waiting } = await recipesRepo.history(id)
+    const recipe = recipes.value.find(item => item.id === id)
+    return { entries: await Promise.all(entries.map(async entry => ({ ...entry, block: recipe && await blockOf(verified.value, [recipeWith(recipe, entry.content)]) }))), waiting }
   }
 
   /** Gives a recipe the content that it had at `at`, the time of an entry of its history. See `recipesRepo.restore`. */
@@ -318,6 +425,14 @@ export const useRecipesStore = defineStore('recipes', () => {
 
   return {
     recipes,
+    trust,
+    keyRing,
+    revocations,
+    blocked,
+    blockOfVersion,
+    isPreviewBlocked,
+    runs,
+    scriptOf: (recipe: RunningRecipe) => scripts.of(recipe),
     usable,
     startable,
     decisionTargets,
@@ -327,6 +442,8 @@ export const useRecipesStore = defineStore('recipes', () => {
     approve,
     add,
     propose,
+    setSignatures,
+    setTrust,
     proposeChange,
     accept,
     onDecided,
