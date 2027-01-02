@@ -39,9 +39,12 @@ export function useRecipeAuthors() {
 
   const ownAvatar = computed(() => ({ src: auth.user?.image, seed: auth.user?.id }))
 
-  /** An own signature has the avatar of the account, so the avatar of a draft stays when the owner signs it. */
+  /**
+   * An own signature has the avatar of the account, so the avatar of a draft stays when the owner signs it. An author
+   * without a picture gets a generated one from the author id.
+   */
   function avatarOf(author: Author, own = signatures.authors.get(author.id)?.own) {
-    return own ? ownAvatar.value : { seed: author.id }
+    return own ? ownAvatar.value : { src: signatures.authors.get(author.id)?.image, seed: author.id }
   }
 
   return { nameOf, ownershipOf, isOwn, avatarOf, ownAvatar }

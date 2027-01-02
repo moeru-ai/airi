@@ -5,9 +5,10 @@ import { isEqual } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
 import { computed, h, inject, onErrorCaptured, provide, shallowReactive, shallowRef, watch } from 'vue'
 
+import CardRunRecord from './card-run-record.vue'
 import CardWindowPlace from './card-window-place.vue'
 
-import { bubbleCardContextKey, cardKeyOf } from '../../../../libs/bubble-cards'
+import { bubbleCardContextKey, cardKeyOf, NO_CALLS } from '../../../../libs/bubble-cards'
 import { cardWindowsKey } from '../../../../libs/bubble-cards/card-windows'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
 import { chatBubbleCards } from '../bubble-cards'
@@ -116,11 +117,12 @@ onErrorCaptured((error) => {
 
 const cardWindows = inject(cardWindowsKey, undefined)
 /**
- * The place stays once a card that can leave drew the part. A recipe that turns off takes the card away, and its window
- * closes. The place then closes the gap between the frame and the text of the part.
+ * A card that works on its own drew the part in a reply, so it can leave for a window, and the record of its scripts
+ * shows under it. A part with a record keeps it while its recipe is off. The place stays once it did. A recipe that turns off takes the card away, and its window closes. The
+ * place then closes the gap between the frame and the text of the part.
  */
-const leavable = shallowRef(false)
-watch(() => Boolean(props.inReply && cardWindows && drawn.value?.card.standalone), can => leavable.value ||= can, { immediate: true, flush: 'sync' })
+const standalone = shallowRef(false)
+watch(() => Boolean(props.inReply && (drawn.value?.card.standalone || shown.value.calls?.length)), can => standalone.value ||= can, { immediate: true, flush: 'sync' })
 
 /** The card, or the text of a part that no card draws. */
 function Content() {
@@ -141,8 +143,15 @@ defineExpose({
 </script>
 
 <template>
-  <CardWindowPlace v-if="cardWindows && leavable" :windows="cardWindows" :part="shown" :place="place" :drawn="drawn !== undefined" :streaming="streaming">
+  <CardWindowPlace v-if="cardWindows && standalone" :windows="cardWindows" :part="shown" :place="place" :drawn="drawn !== undefined" :streaming="streaming">
     <Content />
   </CardWindowPlace>
+  <div v-else-if="standalone" :class="['max-w-xl w-full']">
+    <!-- The card stays above the record, also while the record opens from under it. -->
+    <div :class="['relative z-1']">
+      <Content />
+    </div>
+    <CardRunRecord :calls="shown.calls ?? NO_CALLS" :place="place" :alone="!drawn" />
+  </div>
   <Content v-else />
 </template>

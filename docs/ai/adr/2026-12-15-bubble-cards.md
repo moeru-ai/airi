@@ -190,12 +190,13 @@ A part never runs code. Code runs in two places:
 
 ### A recipe declares the capabilities that its code uses
 
-A recipe lists each capability that its code uses: `model` to ask the character, `network` to fetch, `files` to open a file that the owner picks or to give the owner a file to save, and `timers` to set a repeating timer. Each entry carries one sentence of purpose, written by the recipe. A recipe declares each capability once, so the owner allows the one purpose that the questions and the settings show. A proposal, an import, and a backup with a capability twice fail.
+A recipe lists each capability that its code uses: `model` to ask the character, `network` to fetch, `files` to open a file that the owner picks, to give the owner a file to save, or to use the folder of the recipe, `timers` to set a repeating timer, and `tools` to call the tools of this computer from a script. Each entry carries one sentence of purpose, written by the recipe. A recipe declares each capability once, so the owner allows the one purpose that the questions and the settings show. A proposal, an import, and a backup with a capability twice fail.
 
 - The edit page of the recipe lists every capability with its purpose. The list of recipes shows none of them.
 - An approval of the recipe does not grant them. A use of `model`, `network`, or `timers` asks the owner at the moment it happens, with the purpose, unless the owner turned on "no more asking" for that capability on the edit page. An ask of an event that the model sends in its turn is no use of `model`: it goes back to that model and makes no call. That switch waits for Save like every other field.
 - A preview asks the same way, before an approval too: the approval card, the row in Settings, and the edit page. The app only asks, as a prompt of the system asks before a program acts. "Always allow" in the preview of the edit page turns on the switch of that capability.
-- A file opens only through the file picker, and a file saves only through the save of the browser, so the owner acts each time. The row of `files` on the edit page has no switch for that reason. `CARD_HELD_KINDS` in `card-ledger.ts` names the capabilities that have one.
+- The effects `open` and `save` use the file picker and the save of the browser, so the owner acts each time. The scripts read and write only the folder of their own recipe. The row of `files` on the edit page has no switch for that reason.
+- A call of `tools` takes the approval of the host, so the capability names a purpose and has no switch of its own.
 - A repeating timer runs while the owner is away, so it waits for `timers`. A one-shot timer needs no capability, because it fires once, mostly soon after the owner asked for it.
 - A next time that waits for the owner is a question in the ledger of the timers. A restart shows the question again without the event. A refusal removes it.
 - A part that a recipe shows draws also when its recipe sets a repeating timer without `timers` or `every`, for example a recipe from before that rule. The result of `builtIn_showPart` gives the model that as `advice`, so the model proposes the change. A proposal must meet both rules.
@@ -257,6 +258,57 @@ interface CardEvent { name: string, value?: unknown }
 
 The check of a recipe runs `view` with the example of each card and reports every element, attribute, and style that drops. It also runs `on` once for each different event that the elements name, and once for each action. The events of the elements and the timers stop at 64. A note says when the limit left events unchecked, and the recipe still saves. Each element and each action is a way into a new part, so each one runs from the state `null` and the same storage. Only the events that follow from it read what it left: a wake that it sets, and the end of a drag or a pinch after its move. A field sends the text that it shows. The event of a timer that an event sets runs too. Its clock reads the time that the timer fires, because a card that computes its next time from `Date.now()` sets it again only then. `Date.now()`, `new Date()`, and `Date()` read that one clock, also when a module keeps `Date.now` in a variable. A key that `on` returns and that is no effect, also inside `update`, is reported, because the host drops it without a sign. The model reads the report and fixes the card before the owner sees it.
 
+### A script does a job of several steps
+
+A press, a code word, or a timer starts a script, and the card then does the job without a turn of the character. A module exports its scripts in `runs`, and `on` starts one with the effect `run`.
+
+```ts
+export declare const runs: Record<string, (helpers: ScriptHelpers) => Promise<unknown>>
+/** What each step of this computer does, with the fields of its input and its result. The code of a step is not in the module. */
+export declare const locals: Record<string, string>
+/** The card that a code word shows. It then gets the event `start`. */
+export declare const start: { card: string, data: unknown, text: string }
+
+interface ScriptHelpers {
+  value: unknown
+  data: unknown
+  state: unknown
+  stored: unknown
+  show: (patch: object, text?: string) => Promise<unknown>
+  ask: (prompt: string) => Promise<unknown>
+  fetch: (request: string | object) => Promise<{ status: number, ok: boolean, body: unknown }>
+  files: { write: (name: string, content: string | Uint8Array) => Promise<string>, read: (name: string) => Promise<string | null>, follow: (name: string, onText: (text: string) => void) => Promise<string> }
+  local: (name: string, input: unknown, onStart?: () => void) => Promise<unknown>
+}
+```
+
+- Each script runs in a QuickJS of its own, in a web worker, with no limit of time or memory. A stop ends the worker.
+- At the end of a script, `on` gets the event `name:done` with the value or `{}`, `{ error }`, or `{ refused: true, reason }`. A quit of the app and a new version of the code end a script with the reason `replaced`.
+- `view` and `on` get the scripts that run now as their last argument. A flag in the state is wrong after a quit.
+- The check of a proposal runs no script. It runs `on` with an error and a stop of each script. It also runs the event `start` with the data that a code word shows, once for each code word of the recipe.
+- The module goes to other people with the recipe, and it works the same for them. Commands, programs, paths, and the names of MCP tools differ between computers, so they stay out of it.
+- `local` runs a step of this computer. Its code lives in a table of this device, and no recipe file or signature holds it. Another device of the account has no code for the step, because the table does not sync. The chat in which the character wrote the code syncs as every chat does, with the commands in it.
+- The host can ask the owner for each command. So work that goes on is one step, which starts once. It keeps its latest state in a file of the recipe, and `files.follow` gives the script the latest text of that file, about once a second. It is no stream of events, because texts between two looks do not come. The card shows this state and no count of its own, because a step can wait for the owner and can start slowly.
+- When the code of a step is missing or fails, the script waits. The character gets the step in the chat, with the code of the script that waits. The character answers with code, or with the reason why this computer cannot do the step. One answer serves each script that waits for the step. The first use, another computer, and a broken command take this one path.
+- The code of an answer runs at once. The owner started the script, and each command and each desktop action asks by the rules of the host, with the command itself. A card before the run adds nothing: an owner who understands the code reads it in those questions.
+- The result of `builtIn_answerCardStep` says how the code ran: its error or its value, and what each call gave. So the character repairs the code in the same turn. Its wait ends early when another message of the chat needs it. The code runs on, and a later error sends the step to the character again.
+- A program can end without an error and still do nothing. So this device keeps new code as not confirmed. At the end of a run, the card asks once whether the run worked, for all new steps together. A yes confirms them. A no goes to the character with the words of the owner.
+- A run that the owner stops counts as one that ended, because a script can go on until then. The question lives in the ledger with the other questions of the cards, so it outlives a restart.
+- A step belongs to the turn that reads its message. When the chat does not take the message, or that turn ends without an answer, the step fails, and the record under the card says so. A command of that turn can wait for the owner, and its result starts a new turn. The step then waits for that turn too. The next press gives the step to the character again.
+- A device without the tools for `local` fails the step at once.
+- Code belongs to the sentence in `locals` that it was written for. When the recipe gets another sentence, the code does not run any more, and the step goes to the character again. The owner can also notice later that a step does nothing. The character then takes the code back with `builtIn_redoCardStep`. It repairs the code with edits, as it changes the module of a recipe. The owner can change the code in Settings too. This device keeps the code of before, and the history page of the recipe compares it and brings it back. A recipe that goes back to an earlier sentence runs the code of that time again.
+- A recipe with steps goes to people with other systems. Before a proposal reaches the owner, a model reads its name, its description, its manual, and the sentences of its steps. A text that names a system, a program, or a path goes back to the character once in a turn.
+- A call of a tool takes the approval of the host, as a call of the character does. The switches of the recipe for the approval of the chat hold for it. A command that Auto refuses fails, and the character can take another way, as in the chat.
+- A script runs only while the ledger holds its work. A stop of the owner, a stop of its timer, the end of its recipe, and the end of its card all end it. A card that leaves the chat ends its scripts at once: a deleted message, a retry, an archive, or a deletion on another device.
+- Three things stop a whole script, and the card gets the reason. `owner` is a no or a stop of the owner. `replaced` is a change of the code or the purpose while the script waits. `unknown` is a call without a known result. No other call of the script starts after that.
+- A call without a known result sends no request for new code, because new code runs the same action again. The character reads that nobody knows the result, and checks what the call did.
+- A caller that waits for its action gets the result in the same call (`chatRequestSchema.waits`). The question for the owner stays as long as the caller waits, and its command runs beside the commands of the chat. A script is such a caller.
+- The end of a script also ends the calls that it did not wait for, because the card then has no stop button for them.
+- The host writes a record of every call and draws it under the card, so the code of a recipe cannot hide or change it. The names and the states of the calls stay in the message. Their arguments and results stay on this device, and they leave with their message. The calls of code that the character wrote in the turn are different. The character reads them and their results in the chat, so they sync with it. A recipe that is turned off keeps the record of its card.
+- The folder of a recipe moves to the trash when the recipe is deleted.
+
+Scripts run in every app. Only the desktop app has the tools for `local`, so only there does the character learn to write scripts.
+
 ### A card lists what the character can do on it
 
 The owner asks the character to work a card, by voice or in text, for example "I drank a cup" on a water log, or "turn the cube half a round". The model needs the events of the card and the shape of their values. A card script tells it with `actions`, in the shape of a tool of a recipe:
@@ -307,7 +359,7 @@ The owner can change every part of a recipe, its code included. The editor shows
 What the owner can import, the owner can export.
 
 - Every recipe of the owner or the character exports as one file: its fields, its module, and the name and the example of each card.
-- An export holds no part of the history.
+- An export holds no part of the history, and no code of the steps of this computer.
 - An import reads the same file. Its review previews each card with its example.
 - An imported recipe waits for the approval of the owner, like a proposal of the character.
 
@@ -460,7 +512,7 @@ The state of a part belongs to that part. Some cards need data across parts and 
 
 ### Settings put each thing in one place
 
-- The Recipes page lists the built-in recipes and the recipes of the owner and the character in one list. Each row shows its switch and draws its cards with their examples. A recipe of the owner or the character also shows its source and its export. The page imports a recipe file.
+- The Recipes page has its own entry on the settings home. It lists the built-in recipes and the recipes of the owner and the character in one list. Each row shows its switch and draws its cards with their examples. A recipe of the owner or the character also shows its author, its signature, and its export. The page imports a recipe file.
 - The Tool Cards module keeps only the templates of tool result cards and their switch.
 - The Chat Extensions module goes, because the Recipes page shows the same things.
 

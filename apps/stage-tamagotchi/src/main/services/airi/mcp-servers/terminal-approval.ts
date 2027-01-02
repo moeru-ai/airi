@@ -22,6 +22,8 @@ import { consultAuto } from '../computer-use/auto-review'
 export interface TerminalApprovalOptions {
   actions: PendingActionManager
   present: (actionId: string) => Promise<boolean>
+  /** A command whose caller waits starts to run. */
+  started?: (turnId: string) => void
   executeInSlot: ReturnType<typeof createComputerUseRuntime>['executeInSlot']
   notify: (notice: TerminalNotice) => Promise<{ status: 'stored' | 'suppressed', sessionId: string, messageId: string }>
   presentComputerUse: (request: ComputerUseApprovalRequest, signal?: AbortSignal) => Promise<boolean>
@@ -40,7 +42,8 @@ interface TerminalConnection {
 
 /**
  * Connects a prepared response to the existing Main action owner and private approval UI.
- * Manual approval returns preparation only. Terminal Turbo waits for the private commit and returns its result in the same tool call.
+ * Manual approval of a call of the chat returns preparation only, and a notice brings the result in a later turn. Terminal
+ * Turbo, and each call whose caller waits, wait for the private commit and return the result in the same tool call.
  */
 export async function bindTerminalApproval(params: {
   options: TerminalApprovalOptions
@@ -57,7 +60,9 @@ export async function bindTerminalApproval(params: {
     throw new Error('Terminal approval requires the original Host request.')
   const action = options.actions.createTerminalAction({ requestId: payload.requestId, attribution, serverName: connection.serverName, snapshot, arguments: payload.arguments ?? {} })
   const actionId = action.id
-  let inlineApproval: 'turbo' | 'auto' | 'ask' | undefined
+  const callerWaits = options.actions.callerWaits(payload.requestId)
+  /** How the result goes back in this tool call, and which approval it reports. Undefined sends a notice instead. */
+  let inlineApproval: 'turbo' | 'auto' | 'ask' | 'manual' | undefined = callerWaits ? 'manual' : undefined
   let inlineSignal: AbortSignal | undefined
   let inlineReason: string | undefined
   const log = useLogg('main/terminal-approval').useGlobalConfig()
@@ -90,11 +95,12 @@ export async function bindTerminalApproval(params: {
     return {
       isError: status !== 'executed' || result?.isError,
       content: [{ type: 'text', text: [guidance, terminalNoticeText(notice, { includeOutcomeGuidance: false })].filter(Boolean).join('\n') }],
-      structuredContent: { status, approval: inlineApproval ?? 'turbo', hostActionId: actionId, ...(inlineReason ? { reason: inlineReason } : {}) },
+      // A caller that waits reads the output of its command, and a model reads it in the text.
+      structuredContent: { status, approval: inlineApproval ?? 'turbo', hostActionId: actionId, ...(inlineReason ? { reason: inlineReason } : {}), ...(callerWaits ? { backendResult: result?.structuredContent?.backendResult } : {}) },
     }
   }
   function notify(status: TerminalNotice['status'], result?: Record<string, unknown>, error?: string) {
-    // An inline grant returns the settlement through the active tool call, so a second notice turn would interrupt the same task.
+    // An inline result goes back through the active tool call, and a second notice turn interrupts the same task.
     if (inlineApproval)
       return
     const notice = createNotice(status, result, error)
@@ -200,7 +206,7 @@ export async function bindTerminalApproval(params: {
   async function execute(): Promise<ElectronMcpCallToolResult | undefined> {
     let expiryTimer: ReturnType<typeof setTimeout> | undefined
     try {
-      const approved = inlineApproval !== undefined || await options.present(actionId)
+      const approved = (inlineApproval !== undefined && inlineApproval !== 'manual') || await options.present(actionId)
       const current = options.actions.get(actionId)
       if (!current)
         return inlineApproval ? turboResult('cancelled', undefined, 'The Terminal action closed before dispatch.') : undefined
@@ -215,11 +221,22 @@ export async function bindTerminalApproval(params: {
         options.actions.reject(actionId)
         trace('rejected')
         notify('rejected')
-        return
+        return callerWaits ? turboResult('rejected') : undefined
       }
       options.actions.approve(actionId)
       trace('approved', { source: inlineApproval === 'turbo' ? 'turbo' : inlineApproval === 'auto' ? 'auto' : inlineApproval === 'ask' ? 'ask-readonly' : 'approval-window' })
       const requestSignal = options.actions.requestSignal(snapshot.requestId, attribution)
+      // A caller that waits orders its commands itself, so they run beside the ones of the chat. Its stop ends the command.
+      if (callerWaits) {
+        return await options.executeInSlot((lifetime, retainMutationRisk) => {
+          options.started?.(attribution.turnId!)
+          return commit(AbortSignal.any([lifetime, requestSignal]), () => {
+            // The stop of the caller ends the command, so its missing result blocks no later one.
+            if (!requestSignal.aborted)
+              retainMutationRisk()
+          })
+        }, requestSignal, true)
+      }
       const expiry = new AbortController()
       expiryTimer = setTimeout(() => expiry.abort(new Error('The Terminal approval expired while waiting for dispatch.')), Math.max(0, action.expiresAt - Date.now()))
       return await options.executeInSlot((lifetime, retainMutationRisk) => {
@@ -298,7 +315,7 @@ export async function bindTerminalApproval(params: {
       structuredContent: { status: 'rejected', approval: 'auto', hostActionId: actionId, reason, executorInvoked: false },
     }
   }
-  if (admission === 'commit') {
+  if (admission === 'commit' || callerWaits) {
     return execute().catch((error) => {
       trace('turbo_result_unavailable', { error: errorMessageFrom(error) })
       return turboResult('unknown', undefined, errorMessageFrom(error))

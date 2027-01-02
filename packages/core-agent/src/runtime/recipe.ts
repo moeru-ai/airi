@@ -56,7 +56,7 @@ export interface RecipeCard {
  * The capabilities that the code of a recipe can declare. The schemas of proposals, imports, and backups read this one
  * list, so a new capability reaches all of them.
  */
-export const RECIPE_PERMISSION_KINDS = ['model', 'network', 'files', 'timers'] as const
+export const RECIPE_PERMISSION_KINDS = ['model', 'network', 'files', 'timers', 'tools'] as const
 
 /**
  * The capabilities that a list of permissions declares more than once. A recipe gives each capability one purpose, so
@@ -81,8 +81,10 @@ export function repeatedPermissionKinds(permissions: readonly { kind: string }[]
  */
 export interface RecipePermission {
   /**
-   * `network` fetches from the web. `files` reads a file that the owner gives in the chat. `model` asks the model.
-   * `timers` sets a repeating timer, which runs while the owner is away.
+   * `network` fetches from the web. `files` reads and saves files that the owner picks, and lets a script use the folder
+   * of the recipe. `model` asks the model.
+   * `timers` sets a repeating timer, which runs while the owner is away. `tools` calls the tools of this computer from a
+   * script: connected MCP servers, commands, and Computer Use.
    */
   kind: typeof RECIPE_PERMISSION_KINDS[number]
   /** What the recipe uses it for, in one sentence. The edit page and each request in the chat show it. */

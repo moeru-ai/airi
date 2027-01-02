@@ -5,7 +5,6 @@ import type { RecipeFile } from '@proj-airi/stage-ui/libs/recipe-file'
 import type { RecipeCase } from '@proj-airi/stage-ui/libs/recipe-signing-cloud'
 import type { DecisionAction, Recipe } from '@proj-airi/stage-ui/stores/recipes'
 
-import { commandWordsOf } from '@proj-airi/core-agent'
 import { CardWall, ChatBubblePart, ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
 import { loadRecipeCards } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useDownload } from '@proj-airi/stage-ui/composables/download'
@@ -31,10 +30,10 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+import RecipeFacts from '../components/recipe-facts.vue'
+
 import { usePageViewHeight } from '../../../../composables/use-page-view-height'
 import { useRecipeApproval } from '../../../../composables/use-recipe-approval'
-import { useRecipeAuthors } from '../../../../composables/use-recipe-authors'
-import { useRecipeStandings } from '../components/recipe-standings'
 import { BUILTIN_RECIPES, recipeSearchKey } from '../memory-long-term-recipes.search'
 
 /** Recipe types that the owner can write. */
@@ -50,15 +49,6 @@ const typeTitles = computed(() => ({
   instructions: t('settings.pages.modules.memory-long-term.recipes.types.instructions.title'),
   decision: t('settings.pages.modules.memory-long-term.recipes.types.decision.title'),
 }))
-const sourceLabels = computed(() => ({
-  user: t('settings.pages.modules.memory-long-term.recipes.sources.user'),
-  model: t('settings.pages.modules.memory-long-term.recipes.sources.model'),
-  imported: t('settings.pages.modules.memory-long-term.recipes.sources.imported'),
-}))
-const styleLabels = computed(() => ({
-  instructions: t('settings.pages.modules.memory-long-term.recipes.styles.instructions'),
-  decision: t('settings.pages.modules.memory-long-term.recipes.styles.decision'),
-}))
 const frequencyLabels = computed(() => ({
   low: t('settings.pages.modules.memory-long-term.recipes.builtin.reply-cards.frequency-options.low'),
   medium: t('settings.pages.modules.memory-long-term.recipes.builtin.reply-cards.frequency-options.medium'),
@@ -70,8 +60,6 @@ const { trackMemoryItemManaged, trackSettingsChanged } = useAnalytics()
 const { recipes, blocked } = storeToRefs(recipesStore)
 const signatures = useRecipeSignaturesStore()
 const signatureViews = useRecipeSignatures(() => recipes.value)
-const { nameOf, isOwn } = useRecipeAuthors()
-const { labels: standingLabels } = useRecipeStandings()
 const toolCards = useToolCardsStore()
 const { replyCardsEnabled, replyCardFrequency, askQuestionsEnabled } = storeToRefs(toolCards)
 const stickers = useStickersStore()
@@ -79,7 +67,6 @@ const { timers } = storeToRefs(useCardRuntimeStore())
 const reducedMotion = usePreferredReducedMotion()
 
 const addableTypes: RecipeType[] = ['instructions', 'decision']
-const KEYWORDS_SHOWN = 3
 /** The list motions of the page move an edge as `TransitionVertical` does. */
 const EDGE_MOTION = { duration: TRANSITION_VERTICAL_DURATION, easing: TRANSITION_VERTICAL_EASING }
 
@@ -144,40 +131,6 @@ const choosingType = ref(false)
 
 function typeOf(recipe: Recipe): RecipeType {
   return recipe.decision ? 'decision' : 'instructions'
-}
-
-/** Who made a signed recipe, with its version, and what the owner must know about the signature. */
-function originOf(recipe: Recipe) {
-  const view = signatureViews.value?.get(recipe.id)
-  if (!view?.release)
-    return [sourceLabels.value[recipe.source], ...(view?.standing === 'newer' ? [standingLabels.value.newer] : [])]
-  const author = isOwn(recipe, view) ? sourceLabels.value.user : nameOf(view.release.author)
-  const version = t('settings.pages.modules.memory-long-term.recipes.signature.version', { version: view.release.version })
-  return [author, version, ...(view.standing === 'valid' ? [] : [standingLabels.value[view.standing]])]
-}
-
-/** The line in red under the facts: the recipe is blocked, or its signature is false. */
-function dangerOf(recipe: Recipe) {
-  const block = blocked.value.get(recipe.id)
-  if (block)
-    return t('settings.pages.modules.memory-long-term.recipes.blocked', { reason: block.reason })
-  return signatureViews.value?.get(recipe.id)?.standing === 'invalid' ? standingLabels.value.invalid : undefined
-}
-
-/** One line of facts: type, source, background, and the keywords. */
-function metaOf(recipe: Recipe) {
-  const parts = [styleLabels.value[typeOf(recipe)]]
-  parts.push(...originOf(recipe))
-  if (recipe.background)
-    parts.push(t('settings.pages.modules.memory-long-term.recipes.background.tag'))
-  // The list counts and shows the code words that the owner can type, so a repeat or an empty word of an older version
-  // shows as nothing.
-  const words = commandWordsOf(recipe.keywords)
-  if (words.length) {
-    const extra = words.length - KEYWORDS_SHOWN
-    parts.push(t('settings.pages.modules.memory-long-term.recipes.keywords_summary', { words: words.slice(0, KEYWORDS_SHOWN).join(', ') }) + (extra > 0 ? ` +${extra}` : ''))
-  }
-  return parts.join(' · ')
 }
 
 /** What one answer of a decision does, in the words of the editor. */
@@ -521,16 +474,10 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
                 />
               </button>
             </div>
-            <span :class="['-mt-1.5 flex items-center gap-1', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
-              <template v-if="!blocked.has(item) && !recipeOf(item)!.approved">
-                <span :class="['i-mingcute:shield-shape-line', 'shrink-0 text-xs']" aria-hidden="true" />
-                <span :class="['shrink-0']">{{ t('settings.pages.modules.memory-long-term.recipes.pending_short') }} ·</span>
-              </template>
-              <span :class="['min-w-0 truncate']">{{ metaOf(recipeOf(item)!) }}</span>
-            </span>
-            <span v-if="dangerOf(recipeOf(item)!)" :class="['-mt-1 flex items-start gap-1', 'text-xs font-medium', 'text-red-600 dark:text-red-400']">
+            <RecipeFacts :class="['-mt-1.5']" :recipe="recipeOf(item)!" :view="signatureViews?.get(item)" :blocked="blocked.has(item)" />
+            <span v-if="blocked.get(item)" :class="['-mt-1 flex items-start gap-1', 'text-xs font-medium', 'text-red-600 dark:text-red-400']">
               <span :class="['i-mingcute:close-circle-fill', 'mt-px shrink-0 text-sm']" aria-hidden="true" />
-              <span :class="['min-w-0 break-words']">{{ dangerOf(recipeOf(item)!) }}</span>
+              <span :class="['min-w-0 break-words']">{{ t('settings.pages.modules.memory-long-term.recipes.blocked', { reason: blocked.get(item)!.reason }) }}</span>
             </span>
             <!-- The new version opens on its edit page, where the owner reads it and approves it. -->
             <button
@@ -591,7 +538,11 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
 meta:
   layout: settings
   titleKey: settings.pages.modules.memory-long-term.recipes.title
-  subtitleKey: settings.pages.memory.title
+  subtitleKey: settings.title
+  descriptionKey: settings.pages.modules.memory-long-term.recipes.entry.description
+  icon: i-solar:book-bookmark-bold-duotone
+  settingsEntry: true
+  order: 6
   stageTransition:
     name: slide
 </route>

@@ -95,6 +95,7 @@ const confirmationApprovalViewSchema = v.strictObject({
   toolCallId: v.optional(v.string()),
   serverName: v.optional(v.string()),
   toolName: v.optional(v.string()),
+  origin: chatRequestSchema.entries.origin,
 })
 
 export const terminalApprovalViewSchema = v.union([terminalCommandApprovalViewSchema, confirmationApprovalViewSchema])
@@ -110,5 +111,7 @@ export const hostApprovalList = defineInvokeEventa<TerminalApprovalView[]>('even
 export const hostApprovalDecide = defineInvokeEventa<void, { actionId: string, approved: boolean }>('eventa:invoke:host-approval:decide')
 export const hostApprovalPresented = defineEventa<TerminalApprovalView>('eventa:event:host-approval:presented')
 export const hostApprovalSettled = defineEventa<{ actionId: string, outcome: HostApprovalOutcome }>('eventa:event:host-approval:settled')
+/** A command whose caller waits starts to run, with a question or without one. The turn names its call. */
+export const hostCommandStarted = defineEventa<{ turnId: string }>('eventa:event:host-approval:command-started')
 /** The owner opened the notification of an action, so the chat shows its card. */
 export const hostApprovalReveal = defineEventa<{ actionId: string }>('eventa:event:host-approval:reveal')

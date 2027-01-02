@@ -1,8 +1,13 @@
 import type { ChatAttachment } from '@proj-airi/core-agent'
 
-import type { ChatHistoryItem } from '../../types/chat'
+import type { ChatHistoryItem, ChatPartCall } from '../../types/chat'
 
 import { chatAssetIdFrom } from '../../libs/chat-assets'
+
+/** Whether a call of a card script sent input to the desktop. */
+export function actedOnDesktop(call: ChatPartCall) {
+  return call.tool.endsWith('::computer_act')
+}
 
 /** Retry discards the entire suffix. Even an interrupted call without a result may already have sent input. */
 export function retrySource(messages: readonly ChatHistoryItem[], index: number) {
@@ -22,6 +27,7 @@ export function retrySource(messages: readonly ChatHistoryItem[], index: number)
     if (message?.role !== 'assistant')
       continue
     if (message.slices.some(slice => slice.type === 'tool-call' && slice.toolCall.toolName === 'computer_act')
+      || message.slices.some(slice => slice.type === 'part' && slice.calls?.some(actedOnDesktop))
       || message.generationTranscript?.rounds.some(round => round.toolInvocations.some(call => call.name === 'computer_act'))
       || message.tool_calls?.some(call => call.function.name === 'computer_act')
       || message.providerTranscript?.some(part => part.role === 'assistant' && part.tool_calls?.some(call => call.function.name === 'computer_act'))) {

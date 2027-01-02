@@ -506,6 +506,30 @@ chat:
       hint: 'Reply with this in mind: {hint}'
       goto: 'Go to the recipe {name}'
       storage-lost: The change gives the stored data of this recipe a new shape and does not convert the old data. After approval, its cards no longer read what they stored.
+  card-check:
+    title: Did this run work?
+    works: It worked
+    broken: It did not work
+    placeholder: Describe the problem with the result
+    send: Send
+    back: Back
+  card-run:
+    called: 'Ran: {names}'
+    count: '{count} step | {count} steps'
+    stop: Stop
+    stopped: '{name}, stopped'
+    state-stopped: Stopped
+    waiting-step: Waiting for the character
+    unanswered: The character did not handle this step
+    no-device: Only the desktop app can do this
+    error: Error
+    tools:
+      ask: Ask the character
+      fetch: Load from the network
+      write-file: Write a file
+      read-file: Read a file
+      step: Handled by the character
+      script: Script
   reply-choices:
     label: Questions
     other: Or write your own answer

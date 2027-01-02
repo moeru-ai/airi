@@ -17,6 +17,7 @@ import { createJsonDataExportAdapter, decodeJsonFile } from '../libs/data-transf
 import { clearSherpawModelAssets } from '../libs/providers/providers/sherpaw/model-assets'
 import { declaredPermissions } from '../libs/recipe-content'
 import { useChatStore } from '../stores/chat'
+import { useCardRuntimeStore } from '../stores/chat/card-runtime'
 import { useChatSessionStore } from '../stores/chat/session-store'
 import { useDisplayModelsStore } from '../stores/display-models'
 import { useMcpStore } from '../stores/mcp'
@@ -120,6 +121,7 @@ export function useDataMaintenance() {
   const airiCardStore = useAiriCardStore()
   const memoryStore = useMemoryStore()
   const recipesStore = useRecipesStore()
+  const cardRuntimeStore = useCardRuntimeStore()
   const voiceprintStore = useVoiceprintStore()
   const trashStore = useTrashStore()
 
@@ -187,6 +189,8 @@ export function useDataMaintenance() {
     await trashStore.resetState()
     await clearSherpawModelAssets()
     await clearActiveProfileSettings()
+    // The reset of the recipes above reaches the folders of this profile only.
+    await cardRuntimeStore.removeAllFiles()
     await profilesStore.resetAllProfiles()
     // The records of the earlier storage layout stay after the upgrade. They hold the same chats, cards, and API keys.
     await purgeLegacyV0Storage()

@@ -11,6 +11,7 @@ import { chatAssetIdsOf, extractInlineChatAssets } from '../../libs/chat-assets'
 import { sha256Hex } from '../../libs/file-transfer/transfer'
 import { sessionTaskContextKey, taskScopeMarkerSchema } from '../../libs/task-context-storage'
 import { storage } from '../storage'
+import { cardCallsRepo } from './card-calls.repo'
 import { chatAssetsRepo } from './chat-assets.repo'
 
 const tombstoneKey = (userId: string) => `local:chat/tombstones/${userId}`
@@ -181,6 +182,7 @@ export const chatSessionsRepo = {
     await storage.removeItem(recordKey)
     await storage.removeItem(taskScopeKey(sessionId))
     await storage.removeItem(contextCompositionKey(sessionId))
+    await cardCallsRepo.deleteSession(sessionId)
     ownedAssets.delete(sessionId)
     await chatAssetsRepo.releaseOwner(sessionId)
   },

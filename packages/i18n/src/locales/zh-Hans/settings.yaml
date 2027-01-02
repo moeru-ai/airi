@@ -1419,7 +1419,7 @@ pages:
           imported: 导入的
         approve: 批准
         reject: 拒绝
-        pending_short: 等你批准
+        pending_short: 待批准
         new_version: 有新版本等你批准
         session_mode:
           title: 卡片沿用聊天审批
@@ -1458,6 +1458,7 @@ pages:
           'off': 关闭
           restore: 恢复
           restore_unsaved: 先保存或放弃修改，再恢复。
+          steps: 这台设备上的步骤
           restore_name_taken: 已存在同名配方「{name}」，请将其改名后重试。
           storage_lost: 恢复后，卡片将无法读取已保存的数据。
           load_failed: 历史读取失败，请重试。
@@ -1479,12 +1480,13 @@ pages:
           approved_note: 开启的能力直接使用。关闭的能力每次使用前都会在对话中询问。
           pending_note: 批准后，每次使用这些能力前都会在对话中询问。
           always: '不再问：{name}'
-          files_note: 配方只能打开你选择的文件，导出的文件由你保存。
+          files_note: 可读写你选择的文件和配方自己的文件夹。
           kinds:
             network: 联网
-            files: 读取文件
+            files: 读写文件
             model: 使用 AI
             timers: 重复定时器
+            tools: 使用工具
         remove: 删除
         add:
           name: 名称
@@ -1519,8 +1521,7 @@ pages:
           'yes': 是
           'no': 否
         entry:
-          title: 配方
-          description: 角色的配方、它们画的卡片、启动它们的契机，和等你批准的提议。
+          description: 查看和管理角色的配方
         add_button: 添加配方
         import_button: 导入配方
         export: 导出
@@ -1604,6 +1605,17 @@ pages:
         code:
           module: 代码
           module_description: 卡片脚本的模块，在 QuickJS 中运行。
+          local_steps:
+            title: 这台设备上的步骤
+            description: 不随配方分享、同步或备份。
+            code: '{name} 的代码'
+            empty: 首次运行时由角色编写。
+            outdated: 已失效，下次运行时由角色重写。
+            unconfirmed: 尚未确认运行结果。
+            stopped: 已停用，原因：{problem}
+            delete: 删除
+            delete_confirm: 再次点击删除
+            delete_failed: 代码未删除，请重试。
           cards: 卡片
           card_name: 名称
           name_taken: 这个配方里已有一张卡片用了这个名字。
@@ -2071,12 +2083,12 @@ pages:
         title: 随包 Terminal
         description: 连接应用随附的 Terminal 工具。命令默认需要审批。可在聊天输入框为当前会话开启 Turbo。保存并重启后生效。
         result:
-          executed: 命令已完成，请继续核对目标结果。
-          failed: 命令失败，之前可能已产生副作用。再次执行前请检查执行报告。
-          unknown: 结果未知，命令可能已产生副作用。再次执行前请核对当前状态。
-          rejected: 已拒绝。
-          cancelled: 命令执行前已取消。
-          expired: 授权在命令执行前已过期。
+          executed: 命令已完成
+          failed: 命令失败
+          unknown: 结果未知，命令可能已执行
+          rejected: 已拒绝
+          cancelled: 已取消，命令未执行
+          expired: 批准已过期，命令未执行
       description: 配置其他 MCP 服务器并将能力拓展至 AIRI
       config-path: 配置文件
       runtime-title: 运行状态

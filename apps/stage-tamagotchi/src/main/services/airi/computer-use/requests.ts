@@ -78,7 +78,7 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
     if (!runtime || request.attribution.senderWebContentsId !== runtime.webContents.id)
       return false
 
-    actions.validateRequest(request.requestId, request.attribution, { allowClosed: true })
+    const { origin } = actions.validateRequest(request.requestId, request.attribution, { allowClosed: true })
     const requestSignal = actions.requestSignal(request.requestId, request.attribution)
     const approvalSignal = AbortSignal.any([requestSignal, documents.signal(runtime.webContents), ...(signal ? [signal] : [])])
     let approved: boolean
@@ -92,6 +92,7 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
         toolCallId: request.attribution.toolCallId,
         serverName: request.serverName,
         toolName: request.toolName,
+        origin,
       }, approvalSignal)
     }
     catch (error) {

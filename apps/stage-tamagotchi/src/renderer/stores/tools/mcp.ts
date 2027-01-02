@@ -64,6 +64,8 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
       signal: options?.abortController?.signal,
       continueFrom: { turnId: notice.turnId, tools: artistryToolReferences },
     })
+    // The turn ends also when its end does not read.
+    runtime.noticeArrived(notice.actionId, receipt && chat.replyOf(receipt).then(() => receipt.messageId, () => receipt.messageId))
     if (!receipt)
       throw new Error('The original Terminal conversation cannot accept this notice.')
     return { status: 'stored' as const, sessionId: receipt.sessionId, messageId: receipt.messageId }

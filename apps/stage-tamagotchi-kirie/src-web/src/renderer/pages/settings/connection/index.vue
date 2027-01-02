@@ -134,7 +134,7 @@ meta:
   descriptionKey: settings.pages.connection.description
   icon: i-solar:wi-fi-router-bold-duotone
   settingsEntry: true
-  order: 8
+  order: 9
   stageTransition:
     name: slide
 </route>

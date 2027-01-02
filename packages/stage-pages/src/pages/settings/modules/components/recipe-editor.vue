@@ -14,7 +14,7 @@ import { HOST_LANES } from '@proj-airi/stage-shared/terminal-approval'
 import { CardTimerList, ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
 import { CARD_HELD_KINDS } from '@proj-airi/stage-ui/libs/bubble-cards/card-ledger'
 import { readsStorage } from '@proj-airi/stage-ui/libs/bubble-cards/card-storage'
-import { storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
+import { localsOf, storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
 import { formatBytes } from '@proj-airi/stage-ui/libs/inference'
 import { recipeContentOf, recipeWithName } from '@proj-airi/stage-ui/libs/recipe-content'
 import { timerRepeats, useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
@@ -27,6 +27,9 @@ import { cloneDeep, isEqual } from 'es-toolkit'
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
+
+import RecipeCodeField from './recipe-code-field.vue'
+import RecipeLocalSteps from './recipe-local-steps.vue'
 
 import { recipeDrafts as drafts } from './recipe-drafts'
 import { RECIPE_PERMISSION_ICONS, useRecipePermissionLabels } from './recipe-permissions'
@@ -133,6 +136,7 @@ function formOf(recipe: Recipe | undefined): RecipeForm {
     answers: decision ? rowsFrom(decision) : [emptyRow(), emptyRow()],
     permissions: (recipe?.permissions ?? []).map(permission => ({ kind: permission.kind, purpose: permission.purpose, allowed: permission.allowed ?? false, stored: permission.allowed ?? false })),
     keepsSessionMode: { terminal: recipe?.keepsSessionMode?.includes('terminal') ?? false, computer_use: recipe?.keepsSessionMode?.includes('computer_use') ?? false },
+    steps: {},
   }
 }
 
@@ -183,6 +187,7 @@ function hasEdits() {
   return editedKeys().length > 0
     || form.permissions.some(permission => permission.allowed !== permission.stored)
     || !isEqual(form.keepsSessionMode, baseForm.value.keepsSessionMode)
+    || Object.keys(form.steps).length > 0
 }
 const edited = computed(editedKeys)
 const lanesEdited = computed(() => !isEqual(form.keepsSessionMode, baseForm.value.keepsSessionMode))
@@ -422,14 +427,6 @@ const previewSource = computed(() => ({
 }))
 const preview = refDebounced(previewSource, PREVIEW_DEBOUNCE_MS)
 
-const codeLines = computed(() => Array.from({ length: form.module.split('\n').length }, (_, index) => index + 1).join('\n'))
-const gutter = ref<HTMLElement>()
-
-function syncGutter(event: Event) {
-  if (gutter.value)
-    gutter.value.scrollTop = (event.target as HTMLTextAreaElement).scrollTop
-}
-
 function lanesOf(): Pick<Recipe, 'keepsSessionMode'> {
   const lanes = LANES.filter(lane => form.keepsSessionMode[lane])
   return sessionModeShown.value ? { keepsSessionMode: lanes.length ? lanes : undefined } : {}
@@ -477,6 +474,25 @@ function contentOf(): RecipeFields {
   }
 }
 
+/** Keeps the code of the steps that the owner changed, for the sentences of the code that was saved with them. */
+async function saveSteps({ steps, module }: RecipeForm) {
+  const edits = Object.entries(steps)
+  if (!edits.length || !props.recipe)
+    return
+  const recipeId = props.recipe.replaces ?? props.recipe.id
+  const sentences = await localsOf(module, () => !props.blocked)
+  for (const [name, code] of edits) {
+    // An empty field is a step without code.
+    if (code.trim())
+      await cardRuntime.saveStep(recipeId, name, code, sentences[name] ?? '')
+    else
+      await cardRuntime.removeStep(recipeId, name)
+    // An edit that came while the save ran stays an edit.
+    if (form.steps[name] === code)
+      delete form.steps[name]
+  }
+}
+
 async function save() {
   if (!canSave.value || saving.value)
     return
@@ -500,6 +516,8 @@ async function save() {
   let result: RecipeEditResult | undefined
   try {
     result = await props.onChange?.(changes, 'module' in changes ? changes.module : base.value?.module, grantsOf())
+    if (result === 'saved' || result === 'lanes-left')
+      await saveSteps(submitted)
   }
   catch (error) {
     console.warn('[recipes] The recipe did not save:', error)
@@ -645,14 +663,17 @@ function discard() {
                 <div :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
                   {{ permission.purpose }}
                 </div>
-                <!-- The owner picks each file to open and saves each file, so files have no switch. -->
-                <div v-if="!HELD_KINDS.has(permission.kind)" :class="['text-xs', 'text-neutral-400 dark:text-neutral-500']">
+                <!--
+                  Files have no switch. The owner picks each file, and the folder of the recipe holds only its own files.
+                  Tools have none either, because the lanes below say whether a call of a card asks.
+                -->
+                <div v-if="permission.kind === 'files'" :class="['text-xs', 'text-neutral-400 dark:text-neutral-500']">
                   {{ t('settings.pages.modules.memory-long-term.recipes.permissions.files_note') }}
                 </div>
               </div>
               <Checkbox v-if="recipe?.approved && HELD_KINDS.has(permission.kind)" v-model="permission.allowed" :aria-label="t('settings.pages.modules.memory-long-term.recipes.permissions.always', { name: permissionLabels[permission.kind] })" />
             </div>
-            <p :class="['px-2 pb-1', 'text-xs', 'text-neutral-400 dark:text-neutral-500']">
+            <p v-if="form.permissions.some(permission => HELD_KINDS.has(permission.kind))" :class="['px-2 pb-1', 'text-xs', 'text-neutral-400 dark:text-neutral-500']">
               {{ recipe?.approved ? t('settings.pages.modules.memory-long-term.recipes.permissions.approved_note') : t('settings.pages.modules.memory-long-term.recipes.permissions.pending_note') }}
             </p>
           </div>
@@ -709,19 +730,11 @@ function discard() {
               {{ t('settings.pages.modules.memory-long-term.recipes.code.module_description') }}
             </p>
           </div>
-          <!-- The lines do not wrap, so the numbers in the gutter stay beside their lines. The gutter follows the scroll. -->
-          <div :class="['grid grid-cols-[auto_minmax(0,1fr)]', 'h-[32rem]', 'overflow-hidden', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900/60', 'font-mono text-xs leading-relaxed', 'focus-within:ring-2 focus-within:ring-primary-300/60']">
-            <pre ref="gutter" :class="['m-0', 'overflow-hidden', 'select-none', 'py-2.5 pl-3 pr-2', 'text-right', 'text-neutral-400 dark:text-neutral-500']" aria-hidden="true">{{ codeLines }}</pre>
-            <textarea
-              v-model="form.module"
-              spellcheck="false"
-              wrap="off"
-              :aria-label="t('settings.pages.modules.memory-long-term.recipes.code.module')"
-              :class="['resize-none', 'border-none bg-transparent outline-none', 'py-2.5 px-3', 'whitespace-pre', 'text-neutral-800 dark:text-neutral-100']"
-              @scroll="syncGutter"
-            />
-          </div>
+          <RecipeCodeField v-model="form.module" :label="t('settings.pages.modules.memory-long-term.recipes.code.module')" :class="['h-[32rem]', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900/60']" />
         </section>
+
+        <!-- Only the desktop app runs code of its own device. A waiting change shows the steps of the recipe that it replaces. -->
+        <RecipeLocalSteps v-if="recipe && isStageTamagotchi()" v-model="form.steps" :recipe-id="recipe.replaces ?? recipe.id" :module="preview.module" :blocked="blocked" />
 
         <section :class="['flex flex-col', 'gap-2']">
           <div>

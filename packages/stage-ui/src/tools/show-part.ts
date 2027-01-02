@@ -4,6 +4,7 @@ import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 import type { CardAction } from '../libs/bubble-cards/script'
 
 import { errorMessageFrom } from '@moeru/std'
+import { commandWordsOf } from '@proj-airi/core-agent'
 import { tool } from '@xsai/text'
 import { nanoid } from 'nanoid'
 import { array, description, literal, minLength, object, parseJson, pipe, safeParse, strictObject, string, union } from 'valibot'
@@ -103,7 +104,7 @@ export async function createShowPartTool(recipes: readonly Recipe[], onShown: (p
         // The code runs on the example of the card, as at the approval of the recipe. A finding there needs a change of
         // the code, so the card shows, and the model reads the finding as advice.
         const advice = [...now.advice]
-        advice.push(...await problemsOfRecipeCards(entry.recipe.module, [{ name: entry.card.name, data: entry.card.example.data }], entry.recipe.permissions?.map(permission => permission.kind) ?? [], { advice, mayRun: () => runs(entry.recipe) }))
+        advice.push(...await problemsOfRecipeCards(entry.recipe.module, [{ name: entry.card.name, data: entry.card.example.data }], entry.recipe.permissions?.map(permission => permission.kind) ?? [], { advice, names: entry.recipe.cards?.map(card => card.name), words: commandWordsOf(entry.recipe.keywords), mayRun: () => runs(entry.recipe) }))
         const { actions } = now
         // The call names the part now, so the model can send its events to this part later.
         const part = nanoid()

@@ -1,3 +1,4 @@
+import type { ChatPartCall } from '@proj-airi/core-agent'
 import type { GenericSchema } from 'valibot'
 import type { Component, InjectionKey, Ref } from 'vue'
 
@@ -21,7 +22,12 @@ export interface BubblePart {
   text: string
   /** True after the card said that its activity is over. */
   ended?: true
+  /** The calls that the scripts of the card made. */
+  calls?: ChatPartCall[]
 }
+
+/** The calls of a part whose card ran no script, as one value, so a view of it does not draw again. */
+export const NO_CALLS: readonly ChatPartCall[] = Object.freeze([])
 
 /** Where a part sits. The actions of a card go to this session, message, and part. */
 export interface BubblePartPlace {

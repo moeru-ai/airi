@@ -220,7 +220,7 @@ export class PendingActionManager {
       id: `req_${randomUUID().replace(/-/g, '')}`,
       senderWebContentsId,
       createdAt: now,
-      expiresAt: now + 15 * 60_000,
+      expiresAt: submitted.waits ? Number.POSITIVE_INFINITY : now + 15 * 60_000,
       closed: false,
       cancelled: false,
     }
@@ -272,6 +272,11 @@ export class PendingActionManager {
     if (origin?.kind === 'card' && !origin.keeps?.includes(lane))
       return 'ask'
     return this.grantMode(lane, sessionId, senderWebContentsId)
+  }
+
+  /** Whether the caller waits for the actions of the request. See `chatRequestSchema.waits`. */
+  callerWaits(requestId: string): boolean {
+    return this.requests.get(requestId)?.record.waits === true
   }
 
   /** Auto returns to Ask at `expiresAt`. */
@@ -416,6 +421,15 @@ export class PendingActionManager {
     const entry = this.requests.get(id)
     if (!entry || entry.record.senderWebContentsId !== senderWebContentsId)
       throw new Error('Host request source does not match.')
+    // A caller that waited has its result now, so nothing else reads the request or its actions.
+    if (entry.record.waits) {
+      this.requests.delete(id)
+      for (const [actionId, action] of this.actions) {
+        if (action.terminal?.snapshot.requestId === id)
+          this.actions.delete(actionId)
+      }
+      return
+    }
     // Terminal actions keep the source for approval and Notice delivery until expiry.
     if (this.hasTerminalAction(id))
       entry.record.closed = true
@@ -534,7 +548,8 @@ export class PendingActionManager {
       command: 'terminal_exec',
       status: 'pending',
       createdAt: now,
-      expiresAt: Math.min(now + this.defaultTtlMs, request.expiresAt),
+      // The question stays as long as its caller waits. The time limit starts with the yes (see `approve`).
+      expiresAt: request.waits ? Number.POSITIVE_INFINITY : Math.min(now + this.defaultTtlMs, request.expiresAt),
       terminal: { serverName: params.serverName, snapshot },
     }
     this.actions.set(action.id, action)
@@ -582,6 +597,8 @@ export class PendingActionManager {
     }
 
     action.status = 'approved'
+    if (!Number.isFinite(action.expiresAt))
+      action.expiresAt = Date.now() + this.defaultTtlMs
     return structuredClone(action)
   }
 

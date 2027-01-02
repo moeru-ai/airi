@@ -208,16 +208,15 @@ const verdict = computed<{ tone: Tone, title: string, text: string, note?: strin
 const asksSignIn = computed(() => !signedIn.value && !props.block && (props.view.standing === 'unchecked' || signable.value))
 
 /** Who signs under the verdict: the owner while a signature is in preparation, otherwise the author of the signature. */
-const signer = computed<{ id?: string, name: string, src?: string | null, seed?: string, edition: string } | undefined>(() => {
+const signer = computed<{ name: string, src?: string | null, seed?: string, edition: string } | undefined>(() => {
   if (drafting.value)
     return { name: auth.user?.name ?? '', ...ownAvatar.value, edition: versionOf(nextVersion.value) }
   if (!release.value)
     return undefined
   const { author, version, issuedAt } = release.value
   const time = intlFormat(issuedAt, { dateStyle: 'long', timeStyle: 'short' }, { locale: locale.value })
-  return { id: author.id, name: nameOf(author), ...avatarOf(author, isOwn(props.recipe, props.view)), edition: `${versionOf(version)} · ${time}` }
+  return { name: nameOf(author), ...avatarOf(author, isOwn(props.recipe, props.view)), edition: `${versionOf(version)} · ${time}` }
 })
-const shortId = (id: string) => `#${id.slice(0, 8)}`
 
 const terms = computed(() => {
   if (drafting.value)
@@ -368,7 +367,6 @@ const LABEL = 'm-0 text-xs font-normal text-neutral-500 dark:text-neutral-400'
               <div :class="['min-w-0 flex flex-1 flex-col']">
                 <span :class="['flex items-center gap-1.5', 'text-sm font-semibold']">
                   <span :class="['truncate']">{{ signer.name }}</span>
-                  <span v-if="signer.id" :class="['shrink-0', 'font-mono text-xs font-normal', 'text-neutral-600 dark:text-neutral-300']">{{ shortId(signer.id) }}</span>
                   <RouterLink
                     v-if="drafting"
                     to="/settings/account"

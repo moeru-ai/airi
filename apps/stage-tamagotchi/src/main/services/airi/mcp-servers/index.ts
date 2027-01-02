@@ -560,10 +560,11 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
 
     const capturesWaylandDisplay = isBundledWaylandSession(session)
       && (toolName === 'computer_observe' || (toolName === 'computer_verify' && payload.arguments?.check === 'screenshot_ready'))
+    const callerWaits = requestId !== undefined && terminalApproval?.actions.callerWaits(requestId) === true
     const result = await session.client.callTool({
       name: toolName,
       arguments: payload.arguments ?? {},
-      ...(terminalNonce ? { _meta: { [terminalOriginMetaKey]: { nonce: terminalNonce, requestId, toolCallId: attribution?.toolCallId } } } : {}),
+      ...(terminalNonce ? { _meta: { [terminalOriginMetaKey]: { nonce: terminalNonce, requestId, toolCallId: attribution?.toolCallId, ...(callerWaits ? { waits: true as const } : {}) } } } : {}),
     }, undefined, {
       timeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestTimeoutMsec,
       maxTotalTimeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestMaxTotalTimeoutMsec,

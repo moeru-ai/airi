@@ -133,6 +133,7 @@ docs:
     approval-card-command-reject: Reject
     approval-card-cwd-argument: Command argument
     approval-card-cwd-runner-state: Current Terminal directory
+    approval-card-recipe: 'Recipe {name}'
     approval-card-field-directory-source: Directory source
     approval-card-field-executor: Executor
     approval-card-field-expires: Expires

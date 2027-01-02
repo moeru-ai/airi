@@ -192,8 +192,28 @@ export interface ChatSlicesPart {
    * that its event read, and the chat takes it only on that version, so an older write never lands after a newer one.
    */
   rev?: string
+  /** The calls that the scripts of the card made last, the oldest first. AIRI writes them, and the card cannot. */
+  calls?: ChatPartCall[]
   /** A timer of the card that the part keeps. The card runtime reads it once into the timers of the device, where new timers live. */
   wake?: ChatPartWake
+}
+
+/**
+ * A call that a script of a card made, as AIRI ran it. The part holds its name and its state, which follow the chat to
+ * other devices. Its arguments and its result stay on the device that ran it.
+ */
+export interface ChatPartCall {
+  id: string
+  /**
+   * The name of a tool with its server, for example `mail::list_unread`, or a helper of the scripts: `ask`, `fetch`,
+   * `writeFile`, and `readFile`. `step` is a step that went to the character, and `script` is the script itself, which
+   * failed outside its calls.
+   */
+  tool: string
+  /** `waiting` waits for the owner or the character. `unknown` was cut off, for example by a quit. */
+  state: 'running' | 'waiting' | 'done' | 'error' | 'stopped' | 'unknown'
+  /** When the run of the script started, in milliseconds. The record groups the calls of one run by it. */
+  run: number
 }
 
 /** A part of a reply as its card showed it at a moment. */
@@ -334,6 +354,11 @@ export type ChatHistoryItem = (ChatMessage | ErrorMessage) & {
    * recipe again, so another recipe with the code word never takes its place. `invoked` holds only what started.
    */
   commandRecipeId?: string
+  /**
+   * The text that the card of `commandRecipeId` got: what the owner wrote after the code word, without the name that told
+   * the recipe apart. A retry gives the card the same text, also when the names or the code words changed since then.
+   */
+  commandText?: string
   /**
    * The recipes that the owner invoked with this message, in the field that messages stored before `invoked` keep.
    * `invocationsOf` reads both. New messages store `invoked`.

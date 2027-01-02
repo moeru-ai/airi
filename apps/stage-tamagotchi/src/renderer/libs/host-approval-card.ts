@@ -1,4 +1,4 @@
-import type { ApprovalDecision, ApprovalRequest } from '@proj-airi/stage-ui/tools/approval'
+import type { ApprovalDecision, ApprovalRequest, ApprovalText } from '@proj-airi/stage-ui/tools/approval'
 
 import type { HostApprovalOutcome, TerminalApprovalView } from '../../shared/eventa/terminal-approval'
 
@@ -10,6 +10,14 @@ import { requestLocalApproval, settleApproval } from '@proj-airi/stage-ui/tools/
  */
 export const cardIdOf = (actionId: string) => `host-approval:${actionId}`
 
+/** Names the recipe whose card asks, so the owner tells it apart from an action of the character. */
+function recipeMeta(name: string | undefined): ApprovalText[] {
+  return name ? [{ textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-recipe', params: { name } }] : []
+}
+
+/** Who started the action, when a card did. */
+const originOf = (view: TerminalApprovalView) => view.kind === 'terminal' ? view.submission.origin : view.origin
+
 function commandRequest(view: Extract<TerminalApprovalView, { kind: 'terminal' }>): ApprovalRequest {
   const { snapshot } = view
   return {
@@ -17,12 +25,12 @@ function commandRequest(view: Extract<TerminalApprovalView, { kind: 'terminal' }
     labels: { titleKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-command-title', approveKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-command-allow', rejectKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-command-reject' },
     units: [{
       rows: [
-        { inset: true, text: snapshot.command, meta: [snapshot.effectiveCwd, snapshot.shell] },
+        { inset: true, text: snapshot.command, meta: [...recipeMeta(originOf(view)?.recipeName), snapshot.effectiveCwd, snapshot.shell] },
         {
           fields: [
             { label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-directory-source' }, value: { textKey: snapshot.cwdSource === 'argument' ? 'tamagotchi.stage.chat-window.computer-tools.approval-card-cwd-argument' : 'tamagotchi.stage.chat-window.computer-tools.approval-card-cwd-runner-state' } },
             { label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-executor' }, value: `${view.serverName} · ${snapshot.executorPlatform} · PID ${snapshot.executorPid}` },
-            { label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-expires' }, value: { time: view.expiresAt } },
+            ...(Number.isFinite(view.expiresAt) ? [{ label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-expires' }, value: { time: view.expiresAt } }] : []),
             { label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-arguments' }, value: JSON.stringify(snapshot.argv) },
             ...(view.submission.turnId ? [{ label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-turn' }, value: view.submission.turnId }] : []),
             { label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-call' }, value: snapshot.toolCallId },
@@ -42,7 +50,7 @@ function computerUseRequest(view: Extract<TerminalApprovalView, { kind: 'confirm
     units: [{
       rows: [{
         body: view.summary,
-        meta: [view.serverName, view.toolName].filter((part): part is string => Boolean(part)),
+        meta: [...recipeMeta(originOf(view)?.recipeName), ...[view.serverName, view.toolName].filter((part): part is string => Boolean(part))],
         fields: [
           ...(view.turnId ? [{ label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-turn' }, value: view.turnId }] : []),
           ...(view.toolCallId ? [{ label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-field-call' }, value: view.toolCallId }] : []),

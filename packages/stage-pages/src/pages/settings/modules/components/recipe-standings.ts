@@ -17,6 +17,14 @@ const TONES: Record<RecipeStanding, RecipeStandingTone> = {
   invalid: 'danger',
 }
 
+// @unocss-include UnoCSS does not read the TypeScript files of this package, so the icons need this mark.
+/** The look of each tone. The neutral one takes the text color of its place. */
+export const STANDING_TONES: Record<RecipeStandingTone, { text: string, icon: string }> = {
+  neutral: { text: '', icon: '' },
+  warning: { text: 'text-amber-700 dark:text-amber-300', icon: 'i-mingcute:warning-fill text-amber-500 dark:text-amber-400' },
+  danger: { text: 'text-red-700 dark:text-red-300', icon: 'i-mingcute:close-circle-fill text-red-500 dark:text-red-400' },
+}
+
 /** It leaves out the sign-in, because the page offers a signed-out owner the way to sign in for such a recipe. */
 export function isSignable(recipe: Recipe, standing: RecipeStanding, blocked: boolean) {
   return recipe.approved && !blocked && ['unsigned', 'changed', 'invalid'].includes(standing)

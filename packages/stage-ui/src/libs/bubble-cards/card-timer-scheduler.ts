@@ -1,9 +1,9 @@
-import type { CardCall, CardHeldKind, CardLedger, CardPartSnapshot, CardPartWrite, CardPlace, CardQuestion, CardQuestionShows, CardStoreWrite, CardTimerEntry, CardTimerStall } from './card-ledger'
+import type { CardCall, CardLedger, CardPartSnapshot, CardPartWrite, CardPlace, CardQuestion, CardQuestionShows, CardStoreWrite, CardTimerEntry, CardTimerStall, CardUse } from './card-ledger'
 import type { CardPartChange, CardPartRuntime } from './part-runtime'
 
 import { nanoid } from 'nanoid'
 
-import { addQuestion, answerQuestion, applyTimers, cardPlaceKey, cardTimerKey, dropQuestionsOf, keepPartWrite, newWork, placeOf, pruneBudgets, sourceOf, takeCall, workAlive } from './card-ledger'
+import { addQuestion, answerQuestion, applyTimers, cardPlaceKey, cardTimerKey, dropQuestionsOf, endWork, keepPartWrite, newWork, placeOf, pruneBudgets, sourceOf, takeCall, workAlive } from './card-ledger'
 import { CardTimerClock } from './card-timers'
 import { timerEvent } from './part-runtime'
 
@@ -34,7 +34,8 @@ export type CardNamedTimer = CardTimerEntry & { name: string }
 export interface CardSchedulerHost {
   /** The id of this context in the work of the ledger. */
   context: string
-  runtime: (place: CardPlace) => CardPartRuntime
+  /** The runtime of a part, or the one that runs the script on the work `run`. */
+  runtime: (place: CardPlace, run?: string) => CardPartRuntime
   /** Whether a due timer fires: `fire`, `drop` for a timer that its recipe does not run any more, or why it stalls. */
   firable: (timer: CardNamedTimer) => 'fire' | 'drop' | CardTimerStall
   /**
@@ -80,21 +81,23 @@ export function applyPartChange(ledger: CardLedger, place: CardPlace, change: Ca
   // The write of the part waits here until the chat stored it, so a start completes a write that a quit cut off.
   if (part)
     keepPartWrite(ledger, part)
-  const waits: Array<{ kind: CardHeldKind, name: string }> = []
+  const waits: Array<{ kind: CardUse['kind'], name: string }> = []
   if (!alive)
     return { stopped, works: [], timers, waits }
   for (const held of change.holds ?? []) {
     const shows = uses.shows?.[held.use.kind]
     if (!shows)
       continue
-    addQuestion(ledger, { id: nanoid(), ...placeOf(place), ...snapshot, event: held.event, ...shows, ...(held.from ? { from: held.from } : {}), use: held.use, askedAt: Date.now() })
+    addQuestion(ledger, { id: nanoid(), ...placeOf(place), ...snapshot, event: held.event, ...shows, ...(held.from ? { from: held.from } : {}), ...(held.run ? { run: held.run } : {}), use: held.use, askedAt: Date.now() })
     waits.push({ kind: held.use.kind, name: held.event })
     if (held.use.kind === 'timers')
       timers = true
   }
   const works = (change.calls ?? []).map((call) => {
-    // The call runs at once, so a question of the same kind and event that waits for the owner goes.
-    dropQuestionsOf(ledger, place, call.operation === 'ask' ? 'model' : 'network', call.event)
+    // The call runs at once, so a question of the same kind and event that waits for the owner goes. A script asks for
+    // each use on its own, so its start answers no question.
+    if (call.operation !== 'run')
+      dropQuestionsOf(ledger, place, call.operation === 'ask' ? 'model' : 'network', call.event)
     const id = nanoid()
     ledger.work = [...(ledger.work ?? []), newWork(place, call.operation, { id, event: call.event, ...(call.from ? { from: call.from } : {}), ...(change.budget ? { budget: change.budget.id } : {}), context: uses.context })]
     return id
@@ -189,7 +192,7 @@ export class CardTimerScheduler {
   /** Ends a piece of work: a call after its answer ran, or a use that the owner allowed. */
   async end(work: string) {
     const ran = await this.change((ledger) => {
-      ledger.work = (ledger.work ?? []).filter(record => record.id !== work)
+      endWork(ledger, work)
     })
     return ran === 'stale' ? ran : undefined
   }
@@ -204,9 +207,10 @@ export class CardTimerScheduler {
    * The answer of the owner to the question `id`. The ledger gives the question once, so a second answer to it, for
    * example from another window, decides nothing. An answer runs the use only while `current` says that the recipe
    * still declares the capability with the purpose and the code that the question showed. Otherwise the card gets
-   * `replaced`. The use runs as work, so a stop of its chain before it writes drops what it sets.
+   * `replaced`. The use runs as work, so a stop of its chain before it writes drops what it sets. `words` is what the
+   * owner wrote with a no.
    */
-  async decide(choice: 'once' | 'always' | 'deny', id: string, current: (question: CardQuestion) => Promise<boolean>) {
+  async decide(choice: 'once' | 'always' | 'deny', id: string, current: (question: CardQuestion) => Promise<boolean>, words?: string) {
     const answer = nanoid()
     const allows = choice !== 'deny'
     const ran = await this.change(ledger => answerQuestion(ledger, id, allows, answer, this.host.context))
@@ -217,7 +221,7 @@ export class CardTimerScheduler {
       return undefined
     const place = placeOf(question)
     try {
-      await this.host.runtime(place).decide(question, choice, allows && await current(question), allows ? answer : undefined)
+      await this.host.runtime(place, question.run).decide(question, choice, allows && await current(question), allows ? answer : undefined, words)
     }
     finally {
       if (allows)

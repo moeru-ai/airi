@@ -5,7 +5,7 @@ import type { ChatSendOutboxEntry } from '../../database/repos/chat-sessions.rep
 import type { ChatWsClient, CloudChatMapper } from '../../libs/chat-sync'
 import type { ChatSessionChange, ChatSyncHost } from '../../libs/chat-sync/sync-kind'
 import type { TaskContextOwner } from '../../libs/task-context-storage'
-import type { ChatHistoryItem } from '../../types/chat'
+import type { ChatHistoryItem, ChatPartCall } from '../../types/chat'
 import type { ChatSessionImportOrigin, ChatSessionMeta, ChatSessionRecord, ChatSessionsExport, ChatSessionsIndex, ChatSessionTask, StoredVoiceInterruption } from '../../types/chat-session'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -16,6 +16,7 @@ import { defineStore, getActivePinia, storeToRefs } from 'pinia'
 import { computed, ref, toRaw, watch } from 'vue'
 
 import { accountSyncRepo } from '../../database/repos/account-sync.repo'
+import { cardCallsRepo } from '../../database/repos/card-calls.repo'
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
 import { authedFetch } from '../../libs/auth-fetch'
 import { chatAssetIdsOf, inlineChatAssets } from '../../libs/chat-assets'
@@ -42,6 +43,7 @@ import { useFeatureFlagsStore } from '../feature-flags'
 import { useAiriCardStore } from '../modules/airi-card'
 import { useProfilesStore } from '../profiles'
 import { useSyncPreferencesStore } from '../sync-preferences'
+import { actedOnDesktop } from './retry'
 import { staysLocal, staysOnDevice } from './session-locality'
 import { characterMembersOfMeta } from './session-members'
 import { mergeLoadedSessionMessages } from './session-message-merge'
@@ -79,6 +81,12 @@ const useChatSessionSelectionStore = defineStore('chat-session-selection', () =>
 
   return { activeSessionId }
 })
+
+/**
+ * A part keeps its newest calls up to this number. The account sync drops the cards of a message over 64 KB (see
+ * `messageExtraOf`), and a card can run its scripts again and again.
+ */
+const PART_CALLS_KEPT = 100
 
 export const useChatSessionStore = defineStore('chat-session', () => {
   // A watcher or an await runs outside the setup of this store. The active
@@ -428,8 +436,12 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     ])
   }
 
-  /** Acknowledge a user message only after storage succeeds. Retries use its stable identity. */
-  async function commitUserMessage(sessionId: string, message: Extract<ChatHistoryItem, { role: 'user' }> & { id: string }) {
+  /**
+   * Acknowledge a user message only after storage succeeds. Retries use its stable identity. `reply` is a reply that is
+   * there at once, for example the card of a code word. Both go in with one write, so no other message comes between
+   * them, and a write that fails leaves neither.
+   */
+  async function commitUserMessage(sessionId: string, message: Extract<ChatHistoryItem, { role: 'user' }> & { id: string }, reply?: ChatHistoryItem & { id: string }) {
     if (!sessionMetas.value[sessionId])
       throw new Error('Cannot commit a message to an unknown session')
     const generation = getSessionGeneration(sessionId)
@@ -437,8 +449,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const existing = messages.find(item => item.id === message.id)
     if (existing && existing.role !== 'user')
       throw new Error('Message identity belongs to another message type')
-    if (!existing)
-      replaceSessionMessages(sessionId, [...messages, message], { persist: false })
+    const added = existing ? [] : reply ? [message, reply] : [message]
+    if (added.length)
+      replaceSessionMessages(sessionId, [...messages, ...added], { persist: false })
     try {
       await persistSession(sessionId)
       if (getSessionGeneration(sessionId) !== generation || !sessionMetas.value[sessionId]
@@ -447,10 +460,10 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       }
     }
     catch (error) {
-      if (!existing) {
+      if (added.length) {
         const current = sessionMessages.value[sessionId]
         if (current)
-          replaceSessionMessages(sessionId, current.filter(item => item.id !== message.id), { persist: false })
+          replaceSessionMessages(sessionId, current.filter(item => !added.some(entry => entry.id === item.id)), { persist: false })
       }
       throw error
     }
@@ -536,6 +549,51 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   }
 
   /**
+   * The provisional cut of each session, until it settles: the messages before it, and the calls of cards that came while
+   * their message was out.
+   */
+  const provisionalCuts = new Map<string, { messages: readonly ChatHistoryItem[], late: Array<{ messageId: string, partId: string, calls: ChatPartCall[] }> }>()
+
+  /**
+   * Stores calls of the scripts of a card in its part: a call that the part has takes its new state, and another one goes
+   * to the end. A part keeps its newest {@link PART_CALLS_KEPT} calls. The details of the others leave this device. A part that is gone takes none.
+   */
+  async function storePartCalls(sessionId: string, messageId: string, partId: string, calls: ChatPartCall[]) {
+    const messages = sessionMessages.value[sessionId]
+    const index = messages?.findIndex(message => message.id === messageId) ?? -1
+    const message = messages?.[index]
+    if (message?.role !== 'assistant' || !message.slices?.some(slice => slice.type === 'part' && slice.id === partId)) {
+      // The message can still come back, so the calls wait for the end of the cut.
+      const cut = provisionalCuts.get(sessionId)
+      if (cut?.messages.some(message => message.id === messageId)) {
+        cut.late.push({ messageId, partId, calls })
+        return
+      }
+      // The message or its chat left while the call ran, so nothing shows its details any more.
+      if (messages || !sessionMetas.value[sessionId])
+        await cardCallsRepo.delete(sessionId, calls.map(call => call.id))
+      return
+    }
+    const dropped: string[] = []
+    const slices = toRaw(message.slices).map((slice) => {
+      if (slice.type !== 'part' || slice.id !== partId)
+        return slice
+      const known = new Map(toRaw(slice).calls?.map(call => [call.id, toRaw(call)]))
+      calls.forEach(call => known.set(call.id, call))
+      const all = [...known.values()]
+      // A retry reads from the calls whether the card acted on the desktop, so the last such call stays too.
+      const acted = all.findLast(actedOnDesktop)
+      const kept = all.filter((call, index) => index >= all.length - PART_CALLS_KEPT || call === acted)
+      kept.forEach(call => known.delete(call.id))
+      dropped.push(...known.keys())
+      return { ...toRaw(slice), calls: kept }
+    })
+    replaceSessionMessages(sessionId, toRaw(messages).with(index, { ...toRaw(message), slices }), { persist: false })
+    await persistSession(sessionId)
+    await cardCallsRepo.delete(sessionId, dropped)
+  }
+
+  /**
    * Replaces the history of a loaded session. Resolves after durable storage.
    *
    * `provisional` marks the removed messages as a cut that the caller can still undo, for example a retry before the
@@ -544,20 +602,30 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   async function replaceSessionHistory(sessionId: string, next: ChatHistoryItem[], options?: { provisional?: boolean }) {
     if (!sessionMetas.value[sessionId])
       throw new Error('Cannot replace the history of an unknown session')
-    recordMessageDeletions(sessionId, sessionMessages.value[sessionId] ?? [], next, options?.provisional ? 'provisional' : 'final')
+    const previous = sessionMessages.value[sessionId] ?? []
+    if (options?.provisional)
+      provisionalCuts.set(sessionId, { messages: previous, late: [] })
+    recordMessageDeletions(sessionId, previous, next, options?.provisional ? 'provisional' : 'final')
     replaceSessionMessages(sessionId, next, { persist: false })
     await persistSession(sessionId)
   }
 
   /**
    * Ends a provisional cut of `replaceSessionHistory`. A message that the history still lacks becomes a deletion that
-   * the account sync sends. A message that the caller restored is no deletion.
+   * the account sync sends, and the details of its calls leave this device. A message that the caller restored is no
+   * deletion.
    */
   async function settleProvisionalDeletions(sessionId: string) {
+    const cut = provisionalCuts.get(sessionId)
+    provisionalCuts.delete(sessionId)
+    // The calls go in before the first wait below, so a state that comes during the wait stays the newest one.
+    const late = Promise.all(cut?.late.map(({ messageId, partId, calls }) => storePartCalls(sessionId, messageId, partId, calls)) ?? [])
     const meta = sessionMetas.value[sessionId]
     const provisional = meta?.provisionalDeletedMessageIds
-    if (!meta || !provisional)
+    if (!meta || !provisional) {
+      await late
       return
+    }
     const kept = new Set((sessionMessages.value[sessionId] ?? []).flatMap(message => message.id ? [message.id] : []))
     const removed = provisional.filter(id => !kept.has(id))
     const next: ChatSessionMeta = { ...meta }
@@ -566,6 +634,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       next.deletedMessageIds = [...new Set([...meta.deletedMessageIds ?? [], ...removed])]
     sessionMetas.value[sessionId] = next
     await persistSessionMeta(sessionId)
+    await late
+    if (cut)
+      await releaseRemovedCalls(sessionId, cut.messages, sessionMessages.value[sessionId] ?? cut.messages)
   }
 
   /** Persists a control event under its turn's session. Retries retain the original event identity. */
@@ -620,7 +691,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   }
 
   /**
-   * Releases the images and recordings that `previous` referenced and `next` no longer does.
+   * Releases the images, the recordings, and the details of calls that `previous` referenced and `next` no longer does.
    * The release queues after the save of `next`, so a stored message never references a deleted asset.
    */
   async function releaseRemovedAssets(sessionId: string, previous: readonly ChatHistoryItem[], next: readonly ChatHistoryItem[]) {
@@ -628,6 +699,16 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const removed = [...chatAssetIdsOf(previous)].filter(id => !kept.has(id))
     if (removed.length)
       await enqueuePersist(() => chatSessionsRepo.releaseAssets(sessionId, removed))
+    await releaseRemovedCalls(sessionId, previous, next)
+  }
+
+  /** Deletes what the card scripts of the removed messages sent and got. */
+  async function releaseRemovedCalls(sessionId: string, previous: readonly ChatHistoryItem[], next: readonly ChatHistoryItem[]) {
+    const idsOf = (messages: readonly ChatHistoryItem[]) => messages.flatMap(message => message.role === 'assistant' ? message.slices ?? [] : []).flatMap(slice => slice.type === 'part' ? slice.calls ?? [] : []).map(call => call.id)
+    const kept = new Set(idsOf(next))
+    const removed = idsOf(previous).filter(id => !kept.has(id))
+    if (removed.length)
+      await cardCallsRepo.delete(sessionId, removed)
   }
 
   /**
@@ -2817,6 +2898,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     commitUserMessage,
     storeMessage,
     storePartState,
+    storePartCalls,
     updateUserMessage,
     replaceSessionHistory,
     settleProvisionalDeletions,
@@ -2875,6 +2957,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       'settleProvisionalDeletions',
       'storeMessage',
       'storePartState',
+      'storePartCalls',
       'updateUserMessage',
       'recordInterruption',
       'createSession',

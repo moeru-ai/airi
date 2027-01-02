@@ -9,7 +9,7 @@ import { searchTablerIcons } from '../libs/tabler-icons'
 export const SEARCH_ICONS_TOOL_NAME = 'builtIn_searchIcons'
 
 const searchIconsParameters = strictObject({
-  query: pipe(string(), description('English words for what the icon draws, for example "cloud rain" or "device floppy".')),
+  query: pipe(string(), description('English words for what the icon draws.')),
 })
 
 /**

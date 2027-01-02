@@ -8,7 +8,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useRecipeAuthors } from '../../../../composables/use-recipe-authors'
-import { isSignable, useRecipeStandings } from './recipe-standings'
+import { isSignable, STANDING_TONES, useRecipeStandings } from './recipe-standings'
 
 /** The author, the version, and the signature of a recipe in one row of the edit page. A click opens the signature page. */
 const props = defineProps<{
@@ -25,12 +25,6 @@ const signatures = useRecipeSignaturesStore()
 const { nameOf, isOwn, avatarOf } = useRecipeAuthors()
 const { labels, tones } = useRecipeStandings()
 
-const TONE_CLASSES = {
-  neutral: { text: 'text-neutral-600 dark:text-neutral-300', icon: '' },
-  warning: { text: 'text-amber-700 dark:text-amber-300', icon: 'i-mingcute:warning-fill text-amber-500 dark:text-amber-400' },
-  danger: { text: 'text-red-700 dark:text-red-300', icon: 'i-mingcute:close-circle-fill text-red-500 dark:text-red-400' },
-}
-
 const author = computed(() => props.view.release?.author)
 const own = computed(() => isOwn(props.recipe, props.view))
 const name = computed(() => {
@@ -44,7 +38,7 @@ const name = computed(() => {
 /** The owner can sign the recipe now, so the row offers it, and the standing goes under the name. */
 const signable = computed(() => signatures.signedIn && isSignable(props.recipe, props.view.standing, props.blocked))
 const standing = computed(() => labels.value[props.view.standing])
-const tone = computed(() => TONE_CLASSES[signable.value ? 'neutral' : tones[props.view.standing]])
+const tone = computed(() => STANDING_TONES[signable.value ? 'neutral' : tones[props.view.standing]])
 const facts = computed(() => [
   props.view.release && t('settings.pages.modules.memory-long-term.recipes.signature.version', { version: props.view.release.version }),
   signable.value && standing.value,
@@ -67,7 +61,7 @@ const facts = computed(() => [
       <span :class="['truncate', 'text-sm font-medium']">{{ name }}</span>
       <span v-if="facts" :class="['truncate', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">{{ facts }}</span>
     </span>
-    <span :class="['shrink-0 flex items-center gap-1', 'text-sm font-medium', tone.text]">
+    <span :class="['shrink-0 flex items-center gap-1', 'text-sm font-medium', tone.text || 'text-neutral-600 dark:text-neutral-300']">
       <template v-if="!blocked">
         <span v-if="tone.icon" :class="['size-4.5', tone.icon]" aria-hidden="true" />
         {{ signable ? t('settings.pages.modules.memory-long-term.recipes.signature.sign') : standing }}

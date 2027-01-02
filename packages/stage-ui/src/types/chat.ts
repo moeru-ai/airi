@@ -3,6 +3,7 @@ export type {
   ChatChoice,
   ChatHistoryItem,
   ChatMessage,
+  ChatPartCall,
   ChatPartWake,
   ChatQuestion,
   ChatSlices,

@@ -3,14 +3,14 @@ import type { BubbleCardOwner, BubblePart } from '../../../../libs/bubble-cards'
 import type { CardLedger, CardPlace } from '../../../../libs/bubble-cards/card-ledger'
 import type { CardLedgerStore } from '../../../../libs/bubble-cards/card-timer-scheduler'
 import type { CardDispatchResult, CardHandEffects, CardHeldUse, CardPartHost } from '../../../../libs/bubble-cards/part-runtime'
-import type { CardEvent, CardScript } from '../../../../libs/bubble-cards/script'
+import type { CardEvent, CardRunning, CardScript } from '../../../../libs/bubble-cards/script'
 import type { CardEventPhase } from './card-node-view'
 
 import { Button, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
 import { useFileDialog, usePreferredReducedMotion } from '@vueuse/core'
 import { millisecondsInMinute, millisecondsInSecond } from 'date-fns/constants'
 import { nanoid } from 'nanoid'
-import { computed, inject, onBeforeUnmount, shallowRef, toRaw, useId, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CardNodeView from './card-node-view'
@@ -23,6 +23,7 @@ import { CARD_HELD_KINDS, placeOf, shownQuestions } from '../../../../libs/bubbl
 import { readCardNode } from '../../../../libs/bubble-cards/card-node'
 import { CardTimerScheduler } from '../../../../libs/bubble-cards/card-timer-scheduler'
 import { CardPartRuntime, heldUseOf, livePartOf } from '../../../../libs/bubble-cards/part-runtime'
+import { NO_RUNNING } from '../../../../libs/bubble-cards/script'
 import { capabilityOf } from '../../../../libs/recipe-content'
 import { useCardAsk } from '../../../../stores/chat/card-ask'
 import { cardNoticeSource, cardPlaceKey, useCardRuntimeStore } from '../../../../stores/chat/card-runtime'
@@ -72,7 +73,7 @@ const place = computed(() => {
 })
 
 /** The icon of the question of each capability, in the icons of the cards. */
-const HELD_ICONS: Record<CardHeldUse['kind'], string> = { model: 'i-tabler:sparkles', network: 'i-tabler:world', timers: 'i-tabler:alarm' }
+const HELD_ICONS: Record<CardHeldUse['kind'], string> = { model: 'i-tabler:sparkles', network: 'i-tabler:world', timers: 'i-tabler:alarm', check: 'i-tabler:clipboard-check' }
 
 // The question and the note below a card open and close on their bottom edge, as the rows of a tool group do.
 const reducedMotion = usePreferredReducedMotion()
@@ -120,11 +121,14 @@ const previewTouched = shallowRef(false)
 const declaresStorage = computed(() => Boolean(props.script.storage()))
 const stored = computed(() => previewStored.value ? previewStored.value.value : sharedStored.value)
 
+/** The scripts that the part runs now. A preview runs none. */
+const running = computed<CardRunning>(() => (place.value && runtimeStore.running[cardPlaceKey(place.value)]) ?? NO_RUNNING)
+
 /** Ticks while a card that counts time from `Date` shows, so it draws again. Nothing stores the ticks. */
 const clock = shallowRef(0)
 const node = computed(() => {
   void clock.value
-  const read = readCardNode(props.script.view(props.part.data, state.value, props.card, stored.value), idPrefix).node
+  const read = readCardNode(props.script.view(props.part.data, state.value, props.card, stored.value, running.value), idPrefix).node
   // A script can fail on a state that the card table did not see when it chose this card, for example under a drag or on
   // a tick of the clock. The error reaches the bubble, which draws the part with the card under this one, or its text.
   if (!read)
@@ -260,7 +264,7 @@ const held = computed<CardHeldUse | undefined>(() => {
 })
 
 /** Answers the question that this view shows, by its id, so a second answer to it decides nothing. */
-async function decide(choice: 'once' | 'always' | 'deny') {
+async function decide(choice: 'once' | 'always' | 'deny', words?: string) {
   const id = held.value?.id
   if (id === undefined)
     return
@@ -268,7 +272,31 @@ async function decide(choice: 'once' | 'always' | 'deny') {
   if (preview)
     await preview.scheduler.decide(choice, id, async question => purposeOf(question.use.kind) === question.purpose)
   else if (place.value)
-    await runtimeStore.decide(choice, id)
+    await runtimeStore.decide(choice, id, words)
+}
+
+/** What the owner writes about a run that did not work. Undefined until the owner says so. */
+const complaint = ref<string>()
+const complaintInput = useTemplateRef<HTMLTextAreaElement>('complaintInput')
+watch(() => held.value?.id, () => complaint.value = undefined)
+
+function complain() {
+  complaint.value = ''
+  void nextTick(() => complaintInput.value?.focus())
+}
+
+/** Enter sends the words, and Escape goes back. An input method takes both keys while it composes. */
+function onComplaintKey(event: KeyboardEvent) {
+  if (event.isComposing)
+    return
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault()
+    void decide('deny', complaint.value?.trim())
+  }
+  else if (event.key === 'Escape') {
+    event.preventDefault()
+    complaint.value = undefined
+  }
 }
 
 /**
@@ -354,7 +382,7 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
     previewTouched.value = true
   if (phase === 'move') {
     // A move only draws. Every other effect waits for the end, so a drag never sends on each frame.
-    const outcome = props.script.explainOn(event, props.part.data, state.value, props.card, stored.value)
+    const outcome = props.script.explainOn(event, props.part.data, state.value, props.card, stored.value, running.value)
     const update = 'effects' in outcome ? outcome.effects?.update : undefined
     if (update)
       moving.value = { state: update.state, text: update.text ?? props.part.text }
@@ -389,7 +417,7 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
       flow root, so the margin of the question stays inside it at rest as it does while it moves, and the edge starts
       where it rests. -->
     <TransitionVertical :duration="edgeDuration">
-      <div v-if="held && !locked" :class="['flow-root']">
+      <div v-if="held && (!locked || held.kind === 'check')" :class="['flow-root']">
         <div
           :class="[
             'mt-2 flex flex-col gap-2', 'rounded-xl', 'bg-white dark:bg-neutral-900', 'px-3 py-2.5',
@@ -398,9 +426,36 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
         >
           <div :class="['flex items-start gap-2']">
             <span :class="[HELD_ICONS[held.kind], 'shrink-0 text-base', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
-            <span :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ permissionLabels[held.kind]({ purpose: held.purpose, every: timerWords(held.timer) }) }}</span>
+            <span v-if="held.kind === 'check'" :class="['min-w-0 flex-1 flex flex-col gap-0.5 break-words', 'leading-4']">
+              <span>{{ t('stage.chat.card-check.title') }}</span>
+              <span v-for="step in held.steps" :key="step" :class="['line-clamp-2', 'text-neutral-500 dark:text-neutral-400']">{{ step }}</span>
+            </span>
+            <span v-else :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ permissionLabels[held.kind]({ purpose: held.purpose, every: timerWords(held.timer) }) }}</span>
           </div>
-          <div :class="['flex flex-wrap items-center gap-2']">
+          <form v-if="held.kind === 'check' && complaint !== undefined" :class="['flex flex-col gap-2']" @submit.prevent="decide('deny', complaint.trim())">
+            <textarea
+              ref="complaintInput"
+              v-model="complaint"
+              rows="2"
+              :placeholder="t('stage.chat.card-check.placeholder')"
+              :aria-label="t('stage.chat.card-check.placeholder')"
+              :class="[
+                'w-full resize-none rounded-md px-2 py-1.5 text-xs outline-none',
+                'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100',
+                'focus-visible:ring-2 focus-visible:ring-primary-400/60',
+              ]"
+              @keydown="onComplaintKey"
+            />
+            <div :class="['flex items-center gap-2']">
+              <Button size="sm" type="submit" :label="t('stage.chat.card-check.send')" />
+              <Button size="sm" variant="secondary" :label="t('stage.chat.card-check.back')" @click="complaint = undefined" />
+            </div>
+          </form>
+          <div v-else-if="held.kind === 'check'" :class="['flex flex-wrap items-center gap-2']">
+            <Button size="sm" :label="t('stage.chat.card-check.works')" @click="decide('once')" />
+            <Button size="sm" variant="secondary" :label="t('stage.chat.card-check.broken')" @click="complain" />
+          </div>
+          <div v-else :class="['flex flex-wrap items-center gap-2']">
             <Button size="sm" :label="t('stage.chat.card-permission.allow-once')" @click="decide('once')" />
             <Button size="sm" :label="t('stage.chat.card-permission.allow-always')" @click="decide('always')" />
             <Button size="sm" variant="secondary" :label="t('stage.chat.card-permission.deny')" @click="decide('deny')" />
@@ -484,6 +539,42 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
 
 .script-card :deep(:is(input, textarea):focus) {
   box-shadow: 0 0 0 2px var(--accent);
+}
+
+/*
+ * A slider has the track of a progress bar. The shadow of its thumb fills the track up to the value, and the track clips
+ * it. With `accent-color`, Chromium turns the rest of the track dark when the accent is light.
+ */
+.script-card :deep(input[type='range']) {
+  appearance: none;
+  width: 100%;
+  height: 1rem;
+  border-radius: 9999px;
+  padding: 0;
+  overflow: hidden;
+  background: color-mix(in oklab, var(--text) 8%, transparent);
+  cursor: pointer;
+}
+
+.script-card :deep(input[type='range']::-webkit-slider-thumb) {
+  appearance: none;
+  box-sizing: border-box;
+  width: 1rem;
+  height: 1rem;
+  border: 0.1875rem solid var(--accent);
+  border-radius: 9999px;
+  background: var(--on-accent);
+  box-shadow: -100vmax 0 0 calc(100vmax - 0.5rem) var(--accent);
+}
+
+.script-card :deep(input[type='range']::-moz-range-thumb) {
+  box-sizing: border-box;
+  width: 1rem;
+  height: 1rem;
+  border: 0.1875rem solid var(--accent);
+  border-radius: 9999px;
+  background: var(--on-accent);
+  box-shadow: -100vmax 0 0 calc(100vmax - 0.5rem) var(--accent);
 }
 
 .script-card :deep(:is(progress, meter)) {

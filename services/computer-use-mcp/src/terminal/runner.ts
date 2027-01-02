@@ -88,6 +88,11 @@ const PROCESS_GROUP_KILL_GRACE_MS = 5_000
 // An inherited pipe can outlive the shell. Bound the drain without certifying a forced close.
 const OUTPUT_DRAIN_MS = 1_000
 
+// NOTICE:
+// The limit of a command whose caller waits and stops it itself: the longest time that a timer of Node takes, less
+// the 30 seconds that the Host adds for its own limit.
+const LONGEST_TIMEOUT_MS = 2 ** 31 - 1 - 30_000
+
 /**
  * Signals the process group on POSIX systems.
  *
@@ -167,7 +172,7 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
     effectiveCwd: processCwd(),
   }
 
-  function prepare(input: TerminalExecActionInput): TerminalSpawnInput {
+  function prepare(input: TerminalExecActionInput, callerWaits = false): TerminalSpawnInput {
     const requestedCwd = input.cwd?.trim()
     const invocation = resolveShellInvocation(config.terminalShell, input.command)
     return {
@@ -177,7 +182,8 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
       effectiveCwd: resolve(requestedCwd || state.effectiveCwd || processCwd()),
       requestedCwd,
       cwdSource: requestedCwd ? 'argument' : 'runner-state',
-      timeoutMs: Math.max(1, input.timeoutMs ?? config.timeoutMs),
+      ...(callerWaits ? { waits: true as const } : {}),
+      timeoutMs: Math.max(1, input.timeoutMs ?? (callerWaits ? LONGEST_TIMEOUT_MS : config.timeoutMs)),
       executorPid: pid,
       executorPlatform: platform,
       executorCwd: processCwd(),
@@ -331,6 +337,9 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
       }
     })
     const result = execution.then((result) => {
+      // The command ran beside the chat, whose next command keeps its directory.
+      if (input.waits)
+        return result
       state.effectiveCwd = result.effectiveCwd
       state.lastExitCode = result.exitCode
       state.lastCommandSummary = summarizeCommand(result.command)

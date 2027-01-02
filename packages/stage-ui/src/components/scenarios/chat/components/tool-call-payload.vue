@@ -17,6 +17,8 @@ import { formatToolPayload, parseToolPayload } from './tool-call-group'
 const props = defineProps<{
   label: string
   payload: unknown
+  /** The list around the payload scrolls. The payload then shows in full, so no scroller stands inside another one. */
+  inScroller?: boolean
 }>()
 
 const node = computed(() => formatToolPayload(props.payload))
@@ -57,11 +59,11 @@ function copyRaw() {
       </IconButton>
     </div>
     <!-- The neutral panel of the group frames the details, so a payload has no box of its own. -->
-    <ToolCallScrollArea>
+    <component :is="inScroller ? 'div' : ToolCallScrollArea">
       <!-- The developer setting shows the payload as a JSON tree, in the look of the tree library. -->
       <VueJsonPretty v-if="showToolPayloadsAsJson" :data="jsonData" :theme="isDark ? 'dark' : 'light'" />
       <ToolCallPayloadNode v-else :node="node" />
-    </ToolCallScrollArea>
+    </component>
   </div>
 </template>
 

@@ -82,6 +82,8 @@ export function messageExtraOf(message: AccountSyncableMessage): Record<string, 
     // The recipe that the code word of the message named, so a retry on another device names the same one.
     if (message.commandRecipeId)
       extra.commandRecipeId = message.commandRecipeId
+    if (message.commandText !== undefined)
+      extra.commandText = message.commandText
   }
 
   if (Object.keys(extra).length === 0)
@@ -185,6 +187,8 @@ export function remoteMessageToLocal(remote: SyncMessage, attachmentRefs: Readon
     // A retry starts this recipe only while it is on and has the code word of the message (see `commandRecipeOf`).
     if (typeof extra.commandRecipeId === 'string' && extra.commandRecipeId)
       local.commandRecipeId = extra.commandRecipeId
+    if (typeof extra.commandText === 'string')
+      local.commandText = extra.commandText
   }
   return local
 }

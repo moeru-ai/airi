@@ -76,7 +76,7 @@ export async function createCardEventTool(options: {
   messages: () => readonly ChatHistoryItem[]
   dispatch: (place: CardPlace, event: CardEvent) => Promise<CardDispatchResult>
   /** Reads a part as it draws now, with the storage of its recipe (see `readCardNow`). */
-  read: (recipe: Recipe, card: string, part: ChatSlicesPart) => Promise<{ problems: string[], advice: string[], actions: CardAction[] }>
+  read: (recipe: Recipe, card: string, part: ChatSlicesPart, place: CardPlace) => Promise<{ problems: string[], advice: string[], actions: CardAction[] }>
   /** The ledger of the cards on this device, which runs the parts that record it (see `partTakesEvents`). */
   runner: () => string | undefined
   /** The parts that the reply of this turn shows, in order. */
@@ -90,12 +90,12 @@ export async function createCardEventTool(options: {
     tool({
       name: CARD_EVENT_TOOL_NAME,
       description: [
-        'Sends an event to a card that this conversation shows, as if the card got it, for example your move in a game that its card shows. The card changes in place, so do not show a new part for it.',
+        'Sends an event to a card that this conversation shows, as if the card got it. The card changes in place, so do not show a new part for it.',
         'Use it when the owner asks you to do something on a card, when the steps of a recipe say so, when a card sent you a message that needs your answer in that card, or to start a card that you showed.',
         'A card that lists actions takes them as events: the results of builtIn_showPart and of this tool list them, with the shape of their values. When you act for the owner, send only the actions that the card lists now. When none of them does what the owner asks, the owner does it on the card. Say so, and never say that you changed the card. A card that defines no actions takes the events that its recipe names: the steps of an instructions recipe, or the hint of an answer of a decision. When a result holds an ask, answer it with the event that `ask.name` names, also when the card lists no action.',
-        'To read a card without an event, for example after the owner used it in another chat, send the name null. Its actions then follow the card as it draws now. `lastText` is the text of its last event, which another chat can have made old.',
+        'To read a card without an event, also after the owner used it in another chat, send the name null. Its actions then follow the card as it draws now. `lastText` is the text of its last event, which another chat can have made old.',
         '`updated` means that the event changed what the card keeps: its state, its text, its storage, or its timers, or that it ended the card. `unchanged` means that it kept all of them, so never say that the card changed. An ask, a report, and a press come in their own fields of either result. A fetch answers later as an event of the card, so the card can change after an `unchanged` result.',
-        '`waits` names each use of the event that waits for the owner, for example a timer that repeats. It runs only after the owner approves it on the card, so say that it waits for the approval, never that it runs.',
+        '`waits` names each use of the event that waits for the owner. It runs only after the owner approves it on the card, so say that it waits for the approval, never that it runs.',
         'The event works as a press of the owner. The result gives back what the card asks you, which you answer with the event that `ask.name` names, and what it reports. A fetch of the event uses the call that the card makes without a press, at most once a minute.',
         'Nothing says the `line` of an answer that you send here, because your reply speaks. Say those words in your reply.',
         'An event that sends a message, opens a file, or saves a file changes nothing. `press` in the result names it, so ask the owner to press it on the card.',
@@ -133,6 +133,7 @@ export async function createCardEventTool(options: {
             : `This conversation shows no card of the kind "${entry.kind}" with the part "${parsed.output.part}". Give the part that builtIn_showPart returned, or null for the latest card.`
           return JSON.stringify({ status: 'problems', problems: [problem] } satisfies CardEventResult)
         }
+        const place = { sessionId: options.sessionId, messageId: found.messageId, partId: found.part.id, kind: entry.kind }
         // A card of another device shows its text here and takes no events, so it lists no actions either.
         const elsewhere = !found.part.ended && !partTakesEvents(found.part, options.runner())
         if (name === null) {
@@ -140,14 +141,14 @@ export async function createCardEventTool(options: {
             return JSON.stringify({ status: 'read', lastText: found.part.text, ended: true } satisfies CardEventResult)
           if (elsewhere)
             return JSON.stringify({ status: 'read', lastText: found.part.text, elsewhere: true } satisfies CardEventResult)
-          const now = await options.read(entry.recipe, entry.card.name, found.part)
+          const now = await options.read(entry.recipe, entry.card.name, found.part, place)
           if (now.problems.length)
             return JSON.stringify({ status: 'problems', problems: now.problems } satisfies CardEventResult)
           return JSON.stringify({ status: 'read', lastText: found.part.text, ...(now.actions.length ? { actions: now.actions } : {}), ...(now.advice.length ? { advice: now.advice } : {}) } satisfies CardEventResult)
         }
         if (elsewhere)
           return JSON.stringify({ status: 'problems', problems: ['The card runs on another device of the owner, so it takes no events here.'] } satisfies CardEventResult)
-        const result = await options.dispatch({ sessionId: options.sessionId, messageId: found.messageId, partId: found.part.id, kind: entry.kind }, { name, value })
+        const result = await options.dispatch(place, { name, value })
         if (result.status === 'problem')
           return JSON.stringify({ status: 'problems', problems: [result.problem] } satisfies CardEventResult)
         return JSON.stringify({ status: result.changed ? 'updated' : 'unchanged', text: result.text, ...result.model, ...(result.actions ? { actions: result.actions } : {}) } satisfies CardEventResult)

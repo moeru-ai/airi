@@ -17,8 +17,16 @@ export const chatRequestSchema = v.strictObject({
   origin: v.optional(v.strictObject({
     kind: v.literal('card'),
     recipeId: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
+    /** The name of the recipe, which the approval card shows. */
+    recipeName: v.optional(v.string()),
     keeps: v.optional(v.array(turboLaneSchema)),
   })),
+  /**
+   * The caller waits for each action and stops it itself, for example the script of a card. The Host then gives the result
+   * back in the same call, keeps the question for the owner as long as the caller waits, and runs a command beside the
+   * commands of the chat, which wait for each other.
+   */
+  waits: v.optional(v.literal(true)),
 })
 
 export type ChatRequestInput = v.InferOutput<typeof chatRequestSchema>

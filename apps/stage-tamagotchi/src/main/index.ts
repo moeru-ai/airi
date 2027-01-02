@@ -65,6 +65,7 @@ import { reviewAutoApproval } from './services/airi/mcp-servers/auto-review-clie
 import { deliverTerminalNotice } from './services/airi/mcp-servers/terminal-notice'
 import { setupExtensionHost } from './services/airi/plugins'
 import { createBuiltInExtensionKits } from './services/airi/plugins/kits'
+import { setupRecipeFiles } from './services/airi/recipe-files'
 import { setupArtistryBridge } from './services/airi/widgets/artistry-bridge'
 import { isExternallyUpdatedInstall, setupAutoUpdater } from './services/electron/auto-updater'
 import { setupSherpawModelAssetsProtocol } from './services/electron/bundled-sherpaw-assets'
@@ -377,8 +378,9 @@ app.whenReady().then(async () => {
       const manager = await setupMcpManager({
         actions: dependsOn.pendingActions,
         present: dependsOn.hostApprovals.present,
+        started: dependsOn.hostApprovals.started,
         presentComputerUse: (request, signal) => approvalDispatch.presentComputerUse?.(request, signal) ?? Promise.resolve(false),
-        executeInSlot: (operation, signal) => dependsOn.computerUse.getRuntime().executeInSlot(operation, signal),
+        executeInSlot: (operation, signal, beside) => dependsOn.computerUse.getRuntime().executeInSlot(operation, signal, beside),
         notify: notice => deliverTerminalNotice(dependsOn.pendingActions, notice),
         reviewAuto: reviewAutoApproval(() => userFacingMainWindow?.webContents),
       })
@@ -389,6 +391,7 @@ app.whenReady().then(async () => {
     dependsOn: { mcpManager, pendingActions, hostApprovals },
     build: ({ dependsOn }) => {
       const { context } = createContext(ipcMain)
+      setupRecipeFiles(context, () => userFacingMainWindow?.webContents)
       const handlers = setupChatRequests(context, dependsOn.pendingActions, {
         getRuntime: () => userFacingMainWindow?.webContents,
         isChatWindow: window => chatWindowManager?.owns(window) === true,
