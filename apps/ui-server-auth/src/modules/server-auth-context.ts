@@ -31,6 +31,30 @@ const TRUSTED_HTTPS_API_SERVER_HOSTS = new Map(
 
 let cachedContext: ServerAuthBootstrapContext | null | undefined
 
+/**
+ * Only the configured web app can receive the setup link. A callback can rule it out but cannot select a destination.
+ * Without a matching app, the user can still choose what to sync in account settings.
+ */
+export function resolveSyncSetupUrl(currentUrl: string, apiServerUrl: string, webAppUrl: string): string | undefined {
+  if (!URL.canParse(webAppUrl) || new URL(apiServerUrl).origin !== new URL(SERVER_URL).origin)
+    return
+
+  const webApp = new URL(webAppUrl)
+  if (webApp.protocol !== 'https:' && !isLoopbackUrl(webApp))
+    return
+
+  const params = new URL(currentUrl).searchParams
+  const callbacks = params.getAll('redirect_uri')
+  if (callbacks.length === 0) {
+    if (params.has('client_id') || params.has('bff') || params.has('redirect'))
+      return
+  }
+  else if (callbacks.length !== 1 || !URL.canParse(callbacks[0]) || new URL(callbacks[0]).origin !== webApp.origin) {
+    return
+  }
+  return new URL('/auth/sync', webApp.origin).href
+}
+
 export function getServerAuthBootstrapContext(): ServerAuthBootstrapContext | null {
   if (cachedContext !== undefined)
     return cachedContext
