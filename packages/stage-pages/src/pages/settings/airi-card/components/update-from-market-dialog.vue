@@ -45,20 +45,31 @@ function handleConfirm() {
 <template>
   <AlertDialogRoot :open="modelValue" @update:open="emit('update:modelValue', $event)">
     <AlertDialogPortal>
-      <AlertDialogOverlay class="fixed inset-0 z-100 bg-black/50 data-[state=closed]:animate-fadeOut data-[state=open]:animate-fadeIn" />
+      <AlertDialogOverlay
+        :class="[
+          'fixed inset-0 z-100',
+          'bg-black/50',
+          'data-[state=closed]:animate-fadeOut data-[state=open]:animate-fadeIn',
+        ]"
+      />
       <AlertDialogContent
-        class="fixed left-1/2 top-1/2 z-100 max-w-md w-[calc(100%-2rem)] border border-neutral-200 rounded-xl bg-white p-6 shadow-xl -translate-x-1/2 -translate-y-1/2 data-[state=closed]:animate-contentHide data-[state=open]:animate-contentShow dark:border-neutral-700 dark:bg-neutral-800"
+        :class="[
+          'fixed left-1/2 top-1/2 z-100 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2',
+          'rounded-xl p-6 shadow-xl',
+          'bg-white dark:bg-neutral-800',
+          'data-[state=closed]:animate-contentHide data-[state=open]:animate-contentShow',
+        ]"
         @interact-outside.prevent
       >
-        <AlertDialogTitle class="mb-4 text-xl font-normal">
+        <AlertDialogTitle :class="['mb-4 text-xl font-normal']">
           {{ t('settings.pages.card.market.update_confirm_title') }}
         </AlertDialogTitle>
-        <AlertDialogDescription class="mb-6 flex flex-col gap-2">
+        <AlertDialogDescription :class="['mb-6 flex flex-col gap-2']">
           <span>{{ t('settings.pages.card.market.update_confirm_body', { name: cardName || '' }) }}</span>
-          <span class="text-sm text-neutral-500 dark:text-neutral-400">{{ t('settings.pages.card.market.update_confirm_notice') }}</span>
+          <span :class="['text-sm text-neutral-500 dark:text-neutral-400']">{{ t('settings.pages.card.market.update_confirm_notice') }}</span>
         </AlertDialogDescription>
 
-        <div class="flex flex-row justify-end gap-3">
+        <div :class="['flex flex-row justify-end gap-3']">
           <AlertDialogCancel as-child>
             <Button
               :label="t('settings.pages.card.market.update_confirm_cancel')"
