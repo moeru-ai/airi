@@ -1062,6 +1062,61 @@ describe('createMcpManager', () => {
     expect(clientMocks.callTool.mock.lastCall?.[2]).toMatchObject({ timeout: 10_000, maxTotalTimeout: 15_000 })
   })
 
+  it('closes a server that is still connecting when shutdown starts', async () => {
+    const manager = await startServers('memory')
+    const connecting = Promise.withResolvers<void>()
+    const connected = Promise.withResolvers<void>()
+    clientMocks.connect.mockImplementationOnce(() => {
+      connecting.resolve()
+      return connected.promise
+    })
+
+    const restart = manager.applyAndRestart()
+    await connecting.promise
+    const shutdown = manager.stopAll()
+    connected.resolve()
+    await Promise.all([restart, shutdown])
+
+    expect(clientMocks.close).toHaveBeenCalledTimes(2)
+    expect(clientMocks.close.mock.contexts[1]).toBe(clientMocks.instances[1])
+    expect(manager.getRuntimeStatus().servers[0].state).toBe('stopped')
+  })
+
+  it('serializes overlapping restarts so an in-flight connection is not leaked', async () => {
+    const manager = await startServers('memory')
+    const connecting = Promise.withResolvers<void>()
+    const connected = Promise.withResolvers<void>()
+    clientMocks.connect.mockImplementationOnce(() => {
+      connecting.resolve()
+      return connected.promise
+    })
+
+    const firstRestart = manager.applyAndRestart()
+    await connecting.promise
+    const secondRestart = manager.applyAndRestart()
+    connected.resolve()
+    await Promise.all([firstRestart, secondRestart])
+
+    expect(clientMocks.close).toHaveBeenCalledTimes(2)
+    expect(clientMocks.close.mock.contexts[0]).toBe(clientMocks.instances[0])
+    expect(clientMocks.close.mock.contexts[1]).toBe(clientMocks.instances[1])
+    expect(manager.getRuntimeStatus().servers[0].state).toBe('running')
+  })
+
+  it('runs shutdown even after a failed restart rejects', async () => {
+    const manager = await startServers('memory')
+    await manager.writeConfigText(JSON.stringify({
+      terminalEnabled: true,
+      mcpServers: { 'airi-terminal': { command: 'test-mcp-server' } },
+    }))
+
+    await expect(manager.applyAndRestart()).rejects.toThrow('The server name "airi-terminal" is reserved for the bundled Terminal.')
+    await manager.stopAll()
+
+    expect(clientMocks.close).toHaveBeenCalledTimes(1)
+    expect(manager.getRuntimeStatus().servers[0].state).toBe('stopped')
+  })
+
   it('reports a closed current connection as stopped', async () => {
     const manager = await startServers('memory')
 
