@@ -266,8 +266,12 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
   async function addDisplayModel(format: DisplayModelFormat, file: File, name = file.name) {
     await until(displayModelsFromIndexedDBLoading).toBe(false)
     const existing = await findSameFile(format, file)
-    if (existing)
+    if (existing) {
+      // A model imported while signed out is still only on this device. The new import asks for the account too.
+      if (!isKeptByAccount(existing))
+        await uploadDisplayModel(existing.id).catch(err => console.error('[display-models] failed to queue cloud upload:', err))
       return existing
+    }
 
     const newDisplayModel: DisplayModelFile = { id: `display-model-${nanoid()}`, format, type: 'file', file, name, importedAt: Date.now() }
 
