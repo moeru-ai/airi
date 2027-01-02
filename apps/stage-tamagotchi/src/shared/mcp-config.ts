@@ -39,26 +39,19 @@ export function isHttpUrl(value: string) {
   }
 }
 
-/**
- * Shared runtime-safe schema for one MCP stdio server definition.
- *
- * Use when:
- * - Validating `mcp.json` in the main process
- * - Validating JSON drafts before the renderer loads them into the form
- *
- * Expects:
- * - `command` is a non-empty string
- * - Optional fields must already conform to the persisted wire format
- *
- * Returns:
- * - A strict Zod schema matching the persisted MCP server shape
- */
+export const MCP_SERVER_TIMEOUT_MIN_MS = 1_000
+export const MCP_SERVER_TIMEOUT_MAX_MS = 3_600_000
+
+const mcpServerTimeoutMsSchema = z.number().int().min(MCP_SERVER_TIMEOUT_MIN_MS).max(MCP_SERVER_TIMEOUT_MAX_MS).optional()
+
+/** Strict Zod schema for one persisted MCP stdio server definition. */
 export const electronMcpStdioServerConfigSchema = z.object({
   command: z.string().min(1),
   args: z.array(z.string()).optional(),
   env: z.record(z.string(), z.string()).optional(),
   cwd: z.string().optional(),
   enabled: z.boolean().optional(),
+  timeoutMs: mcpServerTimeoutMsSchema,
 }).strict() satisfies z.ZodType<ElectronMcpStdioServerConfig>
 
 /**
@@ -82,6 +75,7 @@ export const electronMcpHttpServerConfigSchema = z.object({
   url: z.string().min(1).refine(isHttpUrl, { message: 'must be an absolute http or https URL' }),
   headers: z.record(z.string(), z.string()).optional(),
   enabled: z.boolean().optional(),
+  timeoutMs: mcpServerTimeoutMsSchema,
 }).strict() satisfies z.ZodType<ElectronMcpHttpServerConfig>
 
 /**

@@ -587,22 +587,15 @@ export interface ElectronMcpStdioServerConfig {
   env?: Record<string, string>
   cwd?: string
   enabled?: boolean
+  timeoutMs?: number
 }
 
-/**
- * One remote MCP server that AIRI reaches over streamable HTTP.
- *
- * Use when:
- * - A server runs outside this machine and AIRI talks to it by URL
- *
- * Expects:
- * - `url` is an absolute `http` or `https` endpoint
- * - `headers` carries whatever the server expects, usually an `Authorization` entry
- */
+/** One remote MCP server that AIRI reaches over streamable HTTP. */
 export interface ElectronMcpHttpServerConfig {
   url: string
   headers?: Record<string, string>
   enabled?: boolean
+  timeoutMs?: number
 }
 
 /**

@@ -34,6 +34,7 @@ export interface ServerForm {
   url: string
   headerEntries: KeyValueEntry[]
   enabled: boolean
+  timeoutMs?: number
 }
 
 /** Editable MCP server rows derived from persisted config. */
@@ -100,6 +101,9 @@ export function buildServerConfig(server: ServerForm): ElectronMcpServerConfig {
     if (!server.enabled)
       config.enabled = false
 
+    if (server.timeoutMs !== undefined)
+      config.timeoutMs = server.timeoutMs
+
     return config
   }
 
@@ -120,6 +124,9 @@ export function buildServerConfig(server: ServerForm): ElectronMcpServerConfig {
 
   if (!server.enabled)
     config.enabled = false
+
+  if (server.timeoutMs !== undefined)
+    config.timeoutMs = server.timeoutMs
 
   return config
 }
@@ -225,6 +232,7 @@ export function loadServerForms(
       url: '',
       headerEntries: [],
       enabled: server.enabled !== false,
+      ...(server.timeoutMs !== undefined ? { timeoutMs: server.timeoutMs } : {}),
     }
 
     if (isHttpServerConfig(server)) {
