@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import type { SyncSwitches } from '../../../../composables/use-sync-choice'
 import type { SyncCategory } from '../../../../stores/sync-preferences'
 
 import { Collapsible, FieldCheckbox } from '@proj-airi/ui'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { isMainSwitchOn, switchesForMainSwitch } from '../../../../composables/use-sync-choice'
 import { syncCategories } from '../../../../stores/sync-preferences'
 
 const props = defineProps<{
@@ -12,24 +14,14 @@ const props = defineProps<{
   title: string
 }>()
 
-/** The switches that the main switch turns on. Credentials stay on the device until the user turns them on. */
-const MAIN_SWITCH_ON: Readonly<Record<SyncCategory, boolean>> = {
-  characters: true,
-  settings: true,
-  secrets: false,
-}
-
-const switches = defineModel<Record<SyncCategory, boolean>>({ required: true })
+const switches = defineModel<SyncSwitches>({ required: true })
 
 const { t } = useI18n()
 
-/** The main switch shows on while any kind syncs. */
 const anyOn = computed({
-  get: () => syncCategories.some(category => switches.value[category]),
+  get: () => isMainSwitchOn(switches.value),
   set: (on: boolean) => {
-    switches.value = on
-      ? { ...MAIN_SWITCH_ON }
-      : Object.fromEntries(syncCategories.map(category => [category, false])) as Record<SyncCategory, boolean>
+    switches.value = switchesForMainSwitch(on)
   },
 })
 

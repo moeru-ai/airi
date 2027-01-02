@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import type { SyncCategory } from '../../../../stores/sync-preferences'
-
 import { Button, ResponsiveDialog } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { ref, watch } from 'vue'
@@ -8,8 +6,8 @@ import { useI18n } from 'vue-i18n'
 
 import SyncChoicePanel from './sync-choice-panel.vue'
 
+import { useSyncChoice } from '../../../../composables/use-sync-choice'
 import { useAccountSyncStore } from '../../../../stores/account-sync'
-import { syncCategories, useSyncPreferencesStore } from '../../../../stores/sync-preferences'
 
 /**
  * Asks what syncs after a sign-in that did not choose, for example a sign-in from the account page or from a chat
@@ -19,23 +17,22 @@ import { syncCategories, useSyncPreferencesStore } from '../../../../stores/sync
  * - The app root of a window where the user works, once per window.
  */
 const { t } = useI18n()
-const syncPreferences = useSyncPreferencesStore()
 const { awaitingChoice } = storeToRefs(useAccountSyncStore())
+const { switches, reset, confirm: saveChoice } = useSyncChoice()
 
 const open = ref(false)
-const switches = ref({} as Record<SyncCategory, boolean>)
 
 watch(awaitingChoice, (waiting) => {
   if (!waiting) {
     open.value = false
     return
   }
-  switches.value = Object.fromEntries(syncCategories.map(category => [category, syncPreferences.isSwitchOn(category)])) as Record<SyncCategory, boolean>
+  reset()
   open.value = true
 }, { immediate: true })
 
 function confirm() {
-  syncPreferences.choose(switches.value)
+  saveChoice()
   open.value = false
 }
 </script>

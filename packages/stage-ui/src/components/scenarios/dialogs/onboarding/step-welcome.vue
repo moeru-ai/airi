@@ -6,17 +6,17 @@ import { flushClientStorageWrites } from '@proj-airi/stage-shared/storage'
 import { Button, DropdownMenu } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { DropdownMenuItem } from 'reka-ui'
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import onboardingLogo from '../../../../assets/onboarding.avif'
 import SyncChoicePanel from '../sync-choice/sync-choice-panel.vue'
 
 import { AIRI_FLUX_URL, AIRI_TERMS_URL } from '../../../../constants/public-links'
+import { useSyncChoice } from '../../../../composables/use-sync-choice'
 import { useAuthStore } from '../../../../stores/auth'
 import { useAiriCardStore } from '../../../../stores/modules/airi-card'
 import { useSettingsGeneral } from '../../../../stores/settings'
-import { syncCategories, useSyncPreferencesStore } from '../../../../stores/sync-preferences'
 
 interface Props {
   customProviderSetupEnabled: boolean
@@ -29,10 +29,9 @@ const authStore = useAuthStore()
 const settingsStore = useSettingsGeneral()
 const { language } = storeToRefs(settingsStore)
 const cardStore = useAiriCardStore()
-const syncPreferences = useSyncPreferencesStore()
-
 /** What syncs after the sign-in. It starts from the switches of this profile, and it is saved when the sign-in starts. */
-const syncSwitches = ref(Object.fromEntries(syncCategories.map(category => [category, syncPreferences.isSwitchOn(category)])) as Record<typeof syncCategories[number], boolean>)
+const syncChoice = useSyncChoice()
+const syncSwitches = syncChoice.switches
 
 const languages = computed(() => {
   return Object.entries(all).map(([value, label]) => ({ value, label }))
@@ -50,7 +49,7 @@ watch(() => [cardStore.ready, cardStore.builtInCard.description] as const, async
 // The choice is saved before the sign-in starts, so the first sync after it already knows what may leave the device.
 // The web sign-in leaves the page, so the write must reach the database first.
 async function handleLogin() {
-  syncPreferences.choose(syncSwitches.value)
+  syncChoice.confirm()
   await flushClientStorageWrites()
   await authStore.requestLogin()
 }
