@@ -49,7 +49,7 @@ function handleConfirm() {
         :class="[
           'fixed inset-0 z-100',
           'bg-black/50',
-          'data-[state=closed]:animate-fadeOut data-[state=open]:animate-fadeIn',
+          'data-[state=closed]:animate-fadeOut data-[state=open]:animate-fadeIn motion-reduce:data-[state=closed]:animate-none motion-reduce:data-[state=open]:animate-none',
         ]"
       />
       <AlertDialogContent
@@ -57,7 +57,7 @@ function handleConfirm() {
           'fixed left-1/2 top-1/2 z-100 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2',
           'rounded-xl p-6 shadow-xl',
           'bg-white dark:bg-neutral-800',
-          'data-[state=closed]:animate-contentHide data-[state=open]:animate-contentShow',
+          'data-[state=closed]:animate-contentHide data-[state=open]:animate-contentShow motion-reduce:data-[state=closed]:animate-none motion-reduce:data-[state=open]:animate-none',
         ]"
         @interact-outside.prevent
       >
