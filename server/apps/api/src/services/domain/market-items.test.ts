@@ -102,6 +102,13 @@ describe('marketItemService', () => {
       expect(row).toMatchObject({ documentId: card?.id, marketItemId: 'iru', marketEventId: 'event-1' })
     })
 
+    it('keeps the usage terms of the version in the source of the card', async () => {
+      const terms = { redistribution: false, modification: 'personal', commercialUse: false, attribution: true } as const
+      expect(await market.receiveAcquisition({ eventId: 'event-1', userId: 'user-1', itemId: 'iru', kind: 'character', version: 1, content: { card: { name: 'Iru' } }, terms })).toBe(true)
+
+      expect((await liveCardOf('user-1'))?.fields[SOURCE]).toEqual({ itemId: 'iru', version: 1, terms })
+    })
+
     it('ignores a source that the author put into the card', async () => {
       await acquireCard('event-1', 1, { name: 'Iru', extensions: { airi: { market: { itemId: 'other', version: 9 } } } })
 
@@ -378,6 +385,15 @@ describe('marketItemService', () => {
       // The quota is 100 bytes, and the market model is 90 MiB.
       const reserved = await models.reserveUpload('user-1', { id: 'own', requestId: 'req-1', format: 'vrm', name: 'Own', originalFilename: 'own.vrm', byteSize: 60, sha256: 'b'.repeat(64) })
       expect(reserved.upload).not.toBeNull()
+    })
+
+    it('keeps the usage terms of the version through an update notice', async () => {
+      const terms = { redistribution: true, modification: 'share', commercialUse: false, attribution: true } as const
+      expect(await acquireModel('event-1', 1, model, { terms })).toBe(true)
+      expect((await models.list('user-1'))[0].market).toEqual({ itemId: 'mio', version: 1, terms, coverUrl: cover.url })
+
+      await market.receiveUpdate({ itemId: 'mio', kind: 'model', version: 2 })
+      expect((await models.list('user-1'))[0].market).toEqual({ itemId: 'mio', version: 1, latestVersion: 2, terms, coverUrl: cover.url })
     })
 
     it('replaces the file on a newer version and keeps the name that the user gave', async () => {

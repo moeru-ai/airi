@@ -1,6 +1,6 @@
 import type { StreamPublisher } from '../stream'
 
-import { array, integer, maxLength, minValue, nonEmpty, number, optional, picklist, pipe, record, regex, strictObject, string, unknown } from 'valibot'
+import { array, boolean, integer, maxLength, minValue, nonEmpty, number, optional, picklist, pipe, record, regex, strictObject, string, unknown } from 'valibot'
 
 import { defineStream } from '../stream'
 
@@ -12,6 +12,14 @@ const marketItemIdSchema = pipe(string(), nonEmpty(), maxLength(64))
 const marketVersionSchema = pipe(number(), integer(), minValue(1))
 const marketItemKindSchema = picklist(['character', 'model', 'background', 'voice'])
 const marketUrlSchema = pipe(string(), nonEmpty(), maxLength(2048))
+
+/** The usage terms that the author declared for the version. */
+const marketTermsSchema = strictObject({
+  redistribution: boolean(),
+  modification: picklist(['none', 'personal', 'share']),
+  commercialUse: boolean(),
+  attribution: boolean(),
+})
 
 /** A Cloud file that the content or the cover names, with the facts that Cloud checked when the author published it. */
 const marketFileSchema = strictObject({
@@ -36,6 +44,8 @@ const marketRequirementSchema = strictObject({
   files: optional(array(marketFileSchema)),
   /** The id that the card of the character uses for the item. A voice has none, because the card holds its values. */
   localId: optional(pipe(string(), nonEmpty(), maxLength(256))),
+  /** The usage terms of the version. */
+  terms: optional(marketTermsSchema),
 })
 
 /**
@@ -68,7 +78,7 @@ export const cloudEventsStream = defineStream({
     /**
      * A user got the latest version of a market item. `content` is the content of that version.
      *
-     * `title`, `coverUrl`, `files`, and `requires` came after the first release of the event, so they are optional.
+     * `title`, `coverUrl`, `files`, `requires`, and `terms` came after the first release of the event, so they are optional.
      * The consumer deploys first and takes both shapes. A model, a background, or a voice without them goes to the
      * dead letters.
      */
@@ -88,6 +98,8 @@ export const cloudEventsStream = defineStream({
         files: optional(array(marketFileSchema)),
         /** The items that a character uses. The user gets each of them with the character. Only a character has them. */
         requires: optional(array(marketRequirementSchema)),
+        /** The usage terms of the version. The account keeps them with the item. */
+        terms: optional(marketTermsSchema),
       }),
     },
     /** The author of a market item published a new version. An event without `kind` comes from an older Cloud. */

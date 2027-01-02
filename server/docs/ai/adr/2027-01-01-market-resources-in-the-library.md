@@ -40,6 +40,8 @@ Character cards from the market already reach the account. Models, backgrounds, 
 13. A device records the SHA-256 of each model and background copy that it downloads or uploads. When the account holds another checksum under the same id, the copy is dropped and downloads again. A copy from before the field keeps its bytes.
 14. A character picks a voice of the account in its speech settings. The voice writes its provider, model, and voice id into `modules.speech` of the card. Its pitch and rate are not written: the speech runtime reads the profile pitch and rate, not the card's. No market voice has them today.
 
+15. Each version carries the usage terms that its author declared: redistribution, changes (`none`, `personal`, `share`), commercial use, and credit (2027-01-02, proj-airi/backend `docs/ai/adr/2027-01-02-market-usage-terms.md`). `market.item_acquired` adds an optional `terms` to the item and to each entry of `requires`. The row keeps them in its source, as `terms` of `MarketSourceSchema`: in the `/extensions/airi/market` field of cards and voices, and in the `market_terms` column of models and files. An update notice keeps them, because they belong to the version that the row holds. The character detail, the model cards, and the scene tiles show them. A row from before the field has none and shows none.
+
 ## Scope
 
 - The stream contract, the sync contract (`market` on models and files, the `voice` kind), one migration, the write flow and its four homes, the download routes, and the quota.
@@ -131,7 +133,7 @@ sequenceDiagram
 
 ## Deployment
 
-Deploy the API first, then let Cloud send the new fields. Events that the old consumer dropped are sent again from the Cloud acquisitions, with new event ids. That is a production step, and it waits for the owner.
+Deploy the API first, then let Cloud send the new fields. The stream schema is strict, so an older consumer sends an event with `terms` to the dead letters. Migration `0047_market_usage_terms` adds `market_terms` to `display_models` and `account_files`. Events that the old consumer dropped are sent again from the Cloud acquisitions, with new event ids. That is a production step, and it waits for the owner.
 
 ## Test plan
 

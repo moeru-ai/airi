@@ -330,6 +330,13 @@
       "when": 1798806900549,
       "tag": "0046_market_resource_source",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798883219462,
+      "tag": "0047_market_usage_terms",
+      "breakpoints": true
     }
   ]
 }

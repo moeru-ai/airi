@@ -7,6 +7,7 @@ import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenu
 import { useI18n } from 'vue-i18n'
 
 import { useMarketItemUpdate } from '../../../../composables/use-market-item-update'
+import { marketTermKeys } from '../../../../libs/market-items'
 import { displayModelFormatNames, useDisplayModelsStore } from '../../../../stores/display-models'
 
 const props = withDefaults(defineProps<{
@@ -320,6 +321,10 @@ async function handleRemoveModel(model: { id: string }) {
           <div v-if="model.market" :class="['min-w-0 truncate']" data-market-source :data-market-item="model.market.itemId">
             · {{ marketUpdates.canUpdate(model.market) ? t('settings.pages.card.market.has_update') : t('settings.pages.card.market.source') }}
           </div>
+        </div>
+        <!-- What the author lets the user do with a model from the market. -->
+        <div v-if="model.market?.terms" :class="['text-xs text-neutral-400 dark:text-neutral-600']" data-market-terms>
+          {{ marketTermKeys(model.market.terms).map(key => t(key)).join(' · ') }}
         </div>
         <slot name="details" />
         <div

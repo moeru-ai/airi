@@ -1,4 +1,4 @@
-import type { MarketSource } from '@proj-airi/server-sdk-shared/v2'
+import type { MarketSource, MarketTerms } from '@proj-airi/server-sdk-shared/v2'
 
 import { marketUserServiceAcquireMarketItem } from '@proj-airi/cloud-client'
 import { MarketSourceSchema } from '@proj-airi/server-sdk-shared/v2'
@@ -23,6 +23,22 @@ export function marketSourceOf(source: unknown): MarketItemSource | undefined {
   if (!parsed.success)
     return undefined
   return { ...parsed.output, hasUpdate: (parsed.output.latestVersion ?? 0) > parsed.output.version }
+}
+
+/**
+ * The i18n keys that say the usage terms of a market item, in the order of the market page: redistribution, changes,
+ * commercial use, and credit.
+ *
+ * Use when:
+ * - A library shows what the user can do with an item from the market.
+ */
+export function marketTermKeys(terms: MarketTerms) {
+  return [
+    `settings.pages.card.market.terms.redistribution.${terms.redistribution ? 'allowed' : 'forbidden'}`,
+    `settings.pages.card.market.terms.modification.${terms.modification}`,
+    `settings.pages.card.market.terms.commercial_use.${terms.commercialUse ? 'allowed' : 'forbidden'}`,
+    `settings.pages.card.market.terms.attribution.${terms.attribution ? 'required' : 'not_required'}`,
+  ]
 }
 
 /**

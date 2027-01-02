@@ -1,4 +1,4 @@
-import type { MarketSource } from '@proj-airi/server-sdk-shared/v2'
+import type { MarketSource, MarketTerms } from '@proj-airi/server-sdk-shared/v2'
 
 import type { Database } from '../../libs/db'
 import type { Transaction } from './account-changes'
@@ -52,6 +52,8 @@ export interface MarketAcquisition {
   files?: MarketFile[]
   /** The items that a character uses. The user gets each of them together with the character. */
   requires?: MarketRequirement[]
+  /** The usage terms of the version. The row keeps them in its source. */
+  terms?: MarketTerms
 }
 
 /** One item that an acquired character uses, with the latest version of the item. */
@@ -65,6 +67,8 @@ export interface MarketRequirement {
   files?: MarketFile[]
   /** The id that the card of the character uses for the item. A voice has none: the card holds its values. */
   localId?: string
+  /** The usage terms of the version. */
+  terms?: MarketTerms
 }
 
 /** One id of a card that names an item of the character, and the id that the card uses for the row of the item in the account. */
@@ -160,8 +164,8 @@ async function liveSourceOf(tx: Transaction, home: MarketItemHome, userId: strin
  *
  * @returns The id of the row, and the write to publish, or no write when the row holds a newer version.
  */
-async function writeRow(tx: Transaction, home: MarketItemHome, write: MarketItemWriter, userId: string, item: { itemId: string, version: number }, eventId: string): Promise<{ id: string, written: MarketWritten | undefined }> {
-  const { itemId, version } = item
+async function writeRow(tx: Transaction, home: MarketItemHome, write: MarketItemWriter, userId: string, item: { itemId: string, version: number, terms?: MarketTerms }, eventId: string): Promise<{ id: string, written: MarketWritten | undefined }> {
+  const { itemId, version, terms } = item
   let moved = false
   const change = (existing: boolean): MarketSourceChange => (state) => {
     // A deletion takes no account lock, so the row can go or lose its source between the read and its row lock.
@@ -175,7 +179,7 @@ async function writeRow(tx: Transaction, home: MarketItemHome, write: MarketItem
     if (known && known.version > version)
       return undefined
     const latestVersion = known?.latestVersion !== undefined && known.latestVersion > version ? known.latestVersion : undefined
-    return { itemId, version, ...(latestVersion === undefined ? {} : { latestVersion }) }
+    return { itemId, version, ...(latestVersion === undefined ? {} : { latestVersion }), ...(terms === undefined ? {} : { terms }) }
   }
 
   const [target] = await home.liveRowsOf(tx, userId, itemId)

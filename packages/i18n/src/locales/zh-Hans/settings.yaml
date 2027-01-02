@@ -661,6 +661,21 @@ pages:
     created_by: 创建者
     market:
       source: 来自市场
+      terms:
+        label: 使用条件
+        redistribution:
+          allowed: 可以转发原文件
+          forbidden: 不能再分发
+        modification:
+          none: 不能修改
+          personal: 可以改，只能自己用
+          share: 改完可以再分享
+        commercial_use:
+          allowed: 可以商用
+          forbidden: 不能商用
+        attribution:
+          required: 需要署名
+          not_required: 不用署名
       has_update: 作者发布了新版本
       update: 更新到新版本
       update_started: 正在更新，新版本稍后会出现在你的所有设备上
