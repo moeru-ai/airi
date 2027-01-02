@@ -1,6 +1,14 @@
 catalogMode: prefer
 minimumReleaseAge: 4320
 minimumReleaseAgeExclude:
+  - '@fontsource-variable/comfortaa@6.0.3'
+  - '@fontsource-variable/dm-sans@6.0.2'
+  - '@fontsource-variable/jura@6.0.2'
+  - '@fontsource-variable/nunito@6.0.2'
+  - '@fontsource-variable/quicksand@6.0.2'
+  - '@fontsource-variable/urbanist@6.0.2'
+  - '@fontsource/dm-serif-display@6.0.1'
+  - '@fontsource/maple-mono@6.0.4'
   # NOTICE:
   # Install the CVE-2026-111497 fix before the release-age delay ends.
   # Electron 43.8.4 includes the patched Node.js 24.22.1 runtime.

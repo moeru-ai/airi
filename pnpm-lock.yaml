@@ -2609,41 +2609,41 @@ importers:
         specifier: 'catalog:'
         version: 2.1.1
       '@fontsource-variable/comfortaa':
-        specifier: 'catalog:'
-        version: 5.3.1
+        specifier: ^6.0.3
+        version: 6.0.3
       '@fontsource-variable/dm-sans':
-        specifier: 'catalog:'
-        version: 5.3.1
+        specifier: ^6.0.2
+        version: 6.0.2
       '@fontsource-variable/jura':
-        specifier: 'catalog:'
-        version: 5.3.1
+        specifier: ^6.0.2
+        version: 6.0.2
       '@fontsource-variable/nunito':
-        specifier: 'catalog:'
-        version: 5.3.1
+        specifier: ^6.0.2
+        version: 6.0.2
       '@fontsource-variable/quicksand':
-        specifier: 'catalog:'
-        version: 5.3.1
+        specifier: ^6.0.2
+        version: 6.0.2
       '@fontsource-variable/urbanist':
-        specifier: 'catalog:'
-        version: 5.3.1
+        specifier: ^6.0.2
+        version: 6.0.2
       '@fontsource/dm-serif-display':
-        specifier: 'catalog:'
-        version: 5.3.1
+        specifier: ^6.0.1
+        version: 6.0.1
       '@fontsource/gugi':
-        specifier: 'catalog:'
-        version: 5.3.1
+        specifier: ^6.0.1
+        version: 6.0.1
       '@fontsource/kiwi-maru':
-        specifier: 'catalog:'
-        version: 5.3.2
+        specifier: ^6.0.1
+        version: 6.0.1
       '@fontsource/m-plus-rounded-1c':
-        specifier: 'catalog:'
-        version: 5.3.1
+        specifier: ^6.0.1
+        version: 6.0.1
       '@fontsource/maple-mono':
-        specifier: 'catalog:'
-        version: 5.3.1
+        specifier: ^6.0.4
+        version: 6.0.4
       '@formkit/auto-animate':
-        specifier: 'catalog:'
-        version: 0.10.3(vue@3.5.48(typescript@6.0.3))
+        specifier: ^0.11.0
+        version: 0.11.0(vue@3.5.48(typescript@6.0.3))
       '@gd-kirie/ipc':
         specifier: 0.17.0
         version: 0.17.0
@@ -2741,8 +2741,8 @@ importers:
         specifier: 'catalog:'
         version: 5.13.0(@types/three@0.187.0)(three@0.187.0)(vue@3.5.48(typescript@6.0.3))
       '@unocss/reset':
-        specifier: 'catalog:'
-        version: 66.7.5
+        specifier: 66.15.0
+        version: 66.15.0
       '@vueuse/core':
         specifier: 'catalog:'
         version: 15.1.0(vue@3.5.48(typescript@6.0.3))
@@ -2753,14 +2753,14 @@ importers:
         specifier: 'catalog:'
         version: 15.1.0(vue@3.5.48(typescript@6.0.3))
       '@xsai-apple-speech/transcription':
-        specifier: 'catalog:'
-        version: 0.1.3(@xsai/generate-transcription@0.5.0-beta.8)
+        specifier: 0.1.4
+        version: 0.1.4(@xsai/generate-transcription@0.5.0-beta.8)
       '@xsai-apple-speech/transcription-electron-plugin':
-        specifier: 'catalog:'
-        version: 0.1.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+        specifier: 0.1.4
+        version: 0.1.4(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
       '@xsai-apple-speech/transcription-native':
-        specifier: 'catalog:'
-        version: 0.1.3(@xsai/generate-transcription@0.5.0-beta.8)
+        specifier: 0.1.4
+        version: 0.1.4(@xsai/generate-transcription@0.5.0-beta.8)
       '@xsai-ext/providers':
         specifier: 'catalog:'
         version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
@@ -2915,8 +2915,8 @@ importers:
         specifier: 'catalog:'
         version: 0.0.6(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vue@3.5.48(typescript@6.0.3))
       whatwg-mimetype:
-        specifier: 'catalog:'
-        version: 5.0.0
+        specifier: ^7.0.1
+        version: 7.0.1
       xsschema:
         specifier: 'catalog:'
         version: 1.0.0-beta.15(@valibot/to-json-schema@1.8.0(valibot@1.6.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
@@ -9180,38 +9180,76 @@ packages:
   '@fontsource-variable/comfortaa@5.3.1':
     resolution: {integrity: sha512-9PMZL1W4jKl5tORjV+1yUqph4JS0mmZvgRGtKdYyL/eZJmVMww1Uv8/uuTngEwxQKLKROXDsWbKuU/I00JRVrA==}
 
+  '@fontsource-variable/comfortaa@6.0.3':
+    resolution: {integrity: sha512-nWYkH1TDkx+wyDLEWAa+yjRQCy165o0CIHefcwt8IQRYOdFOw/M1eZ0Sfb5e03JeGx5y90qimnhk00xJ/63k7w==}
+
   '@fontsource-variable/dm-sans@5.3.1':
     resolution: {integrity: sha512-0BcrkzE8zG/6tShi1iXIZ2HXRflTtgtKICxRGOOls/+oxrOhDRbDGdmHvRIe4DY6XcDVP6fukIQJGBSmNEygeg==}
+
+  '@fontsource-variable/dm-sans@6.0.2':
+    resolution: {integrity: sha512-YUmSt85eXsQp4d9QtHAVQcXWaPfL9YSSTeF2P1wIcBJZ6XbcczKXuif+/r8tW7IFpk7hgtbugrqCRNv5160fFA==}
 
   '@fontsource-variable/jura@5.3.1':
     resolution: {integrity: sha512-5uZumCEv4JE87MFAENCzRnPOGFHb3UalM4oKJ3uyIwTsND4rdauWGutBxV8zvVIu9fdc4qDGa4IBEx0APs8CqQ==}
 
+  '@fontsource-variable/jura@6.0.2':
+    resolution: {integrity: sha512-QARBAHntKOwhBHzSGoXB9+mmKT9FJThGs7rI++bpqPHgQXN+J+M0ZdOac2lfEmTar8OROcyo3DSrC4ujMZD2NA==}
+
   '@fontsource-variable/nunito@5.3.1':
     resolution: {integrity: sha512-u19JtI1Qw2Hn0875WF1a3ggiLj+hy5pgS+/JDuYOh/YpzK9cOa4M+DyIWXveA23BMaPKXzacelgz7RSswOXjPQ==}
+
+  '@fontsource-variable/nunito@6.0.2':
+    resolution: {integrity: sha512-eGfJQv5VPjITzOCZk2kENATPr6mPXC42j45jrOyruEbJHS1Mg4Z3zp4lDSqu8lav058qSW+EjQS5zkKqqd8oSA==}
 
   '@fontsource-variable/quicksand@5.3.1':
     resolution: {integrity: sha512-R4VuDKT7ALVqiCb9NdKYklLvJMm/WKwYJSOOAvY4TC7N5cMLXUbV1JVdqLVsMg9dP/qW5J3HvvMYJbTEsHV2ng==}
 
+  '@fontsource-variable/quicksand@6.0.2':
+    resolution: {integrity: sha512-fAS14D6Cez+VjhTg5tQqFNoT1TiH1a2JuKQD4kXdZ3qlFCzsKKswZNPQ+nP0sNhwVkgiGwj3N3E8vs5zvAK0rQ==}
+
   '@fontsource-variable/urbanist@5.3.1':
     resolution: {integrity: sha512-AFSOQIHZRTNhKOG1u8ci9E3aQW1kYQ7k7VaCU7zL4nLYL1wEB+LG6SYFpRFjmaBJjWS9pNNSzUrcUttRPG6MBA==}
+
+  '@fontsource-variable/urbanist@6.0.2':
+    resolution: {integrity: sha512-XXVBajSefACLMDl1lvgmPltAtXH1bbBvBy/f8D43pagNFOUtOeL87M/Nbueki4wJmiRWK0f8utnqyE3k2wbMag==}
 
   '@fontsource/dm-serif-display@5.3.1':
     resolution: {integrity: sha512-+Vq8Hb+npY4D/b2kgYMCBFuaMYHM0zfZy/rAdZ032qbt/RHCuvXfEYVbyF7OgK3oq2WaO5ZPf6lnxZUahZnG0w==}
 
+  '@fontsource/dm-serif-display@6.0.1':
+    resolution: {integrity: sha512-ZzL4j+t5LnjMDGxJW3pw9mfbyS4PcB478Gq1ku7mYnlhHJCFr4eo3OEXHWwlc6JabiD1vg+pxV+rTT2u00a67Q==}
+
   '@fontsource/gugi@5.3.1':
     resolution: {integrity: sha512-uVJK3XBOO5MMJNhobUDCKFfezCAp8C29PLpfQ31LKZkN/CvbKHlw6bAV0ZM81zvwjTgFR6I4dNWpgNZ+9ntevg==}
+
+  '@fontsource/gugi@6.0.1':
+    resolution: {integrity: sha512-u/zOy5IAw5Gd7yIPeIV1TgL+docCcDopvPg+vdYmOushEktTxRG7uPC0kgDVU5+7cQq5TzjyDOOWxSpqA3QkOA==}
 
   '@fontsource/kiwi-maru@5.3.2':
     resolution: {integrity: sha512-keOak1bZMge3/x+j2Z0cb2jZ+NLIJdmKUjMt00qTwEV1nN0xteWdshZkYSGC+b27R4RADgYIE2Y4xMi2MUlX2w==}
 
+  '@fontsource/kiwi-maru@6.0.1':
+    resolution: {integrity: sha512-/KIbuMYo8DHhPIWKjlm8AYIFcOEO0OxSWFNvOaqzhBcI/OWoAhkkvunEOdbu7MObgBLI60I7ulBWVzS7Z93hoA==}
+
   '@fontsource/m-plus-rounded-1c@5.3.1':
     resolution: {integrity: sha512-G6Ta2plpcS/OD2h2djA3kpxeuyhd36b8WEdNpb1poyhKF7PMTFC2jTuWGb250Ds6QeIZm7hB0ztlVITgZ5E/Pw==}
+
+  '@fontsource/m-plus-rounded-1c@6.0.1':
+    resolution: {integrity: sha512-z44pgdg/APkq1muwc6tYxw57guxPu4kir7mRJ52OqarXUlbzgEIa7XZ6+05a/XaZugAv5KQtC4JicUK0/FK2Og==}
 
   '@fontsource/maple-mono@5.3.1':
     resolution: {integrity: sha512-gbUpD7d6uPjwp/yoMRNsKZKTK9MLmt1kNvJGdKmlgT3fdzBZ01oDzCaps4suvgXj2HhIChdocD3ZXgXTDeePHQ==}
 
+  '@fontsource/maple-mono@6.0.4':
+    resolution: {integrity: sha512-QRew+ngScRrbivMF3h5sXe3ltB8x5TK6q7wbjQki/3LZifLDxZT0sMOCfjunvrRcnUUQqZmFP9eFfP+My2OnNQ==}
+
   '@formkit/auto-animate@0.10.3':
     resolution: {integrity: sha512-Ud/PlDomzpikVyDp15yeF6jvKbTrG3W5EwvoOsBGaZv3c/tPxZAOldUclf/9Ril6vB7098x40IKAhHIXTm950g==}
+    peerDependencies:
+      vue: '*'
+
+  '@formkit/auto-animate@0.11.0':
+    resolution: {integrity: sha512-UgxBCHi9eh+PvDbuh+E8tLuqIjhewypZ6ueDFSu8cf3BjdGmTUcrt0AGQzKzoZ/TADlX0vS1xQftZpKx084Wpw==}
     peerDependencies:
       vue: '*'
 
@@ -13613,6 +13651,9 @@ packages:
   '@unocss/preset-wind@66.7.5':
     resolution: {integrity: sha512-LVKgGr0A9Lc7F85xGXrrb71DDXMlHGA8bcj/Kht8BCsuRdBZadNbLlnv5qnSJiHYhi3/blzcgVoaeRor6L9yNA==}
 
+  '@unocss/reset@66.15.0':
+    resolution: {integrity: sha512-o08cC+fs09CTeOEgsIRv43CuYjn1S+PfWOy7+8a05wOAxYvXXOumIfiH8SbuF93cBk1YTo/OMD9WQTi/DlS/yw==}
+
   '@unocss/reset@66.7.5':
     resolution: {integrity: sha512-z3wbt2cuQPjtT6w5xzRYZYFIIlUPzhVKz8yIcE9fvu7BgR3hO7uVsg/5mzDoGwQ96Ya3Sk68rpmI/gLYl4bJag==}
 
@@ -14215,8 +14256,21 @@ packages:
       electron:
         optional: true
 
+  '@xsai-apple-speech/transcription-electron-plugin@0.1.4':
+    resolution: {integrity: sha512-N0clDcETTzjpZ8J/FW9IP82lFQv0cBjcTmVhS9tdoDsnGJapzfYKGnOLZD7Z0L9CNWUak+8ey7xUvqEIUc6bnQ==}
+    peerDependencies:
+      electron: '>=39'
+    peerDependenciesMeta:
+      electron:
+        optional: true
+
   '@xsai-apple-speech/transcription-native-darwin-arm64@0.1.3':
     resolution: {integrity: sha512-8j8wYmAX5wyajhm713LqKyFaAYAdT5aP89PeeLz1i2wxjDRtiQCAuDaoDxsNJ8ToD/slROvT+WD95vOsWQJFeA==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@xsai-apple-speech/transcription-native-darwin-arm64@0.1.4':
+    resolution: {integrity: sha512-a9yENANvp1BLz3vkfoJLykn+APNcsaMkj2tXKiICh0fZ+Z4L6NtudZUbmpcgJRuhYV0nIc7if3LZeZuyRRUHCQ==}
     cpu: [arm64]
     os: [darwin]
 
@@ -14225,11 +14279,24 @@ packages:
     cpu: [x64]
     os: [darwin]
 
+  '@xsai-apple-speech/transcription-native-darwin-x64@0.1.4':
+    resolution: {integrity: sha512-a8nzSxK09Lzh5tGXbp+GTHpbPEME/1H5RwbzdTTeNqYmNITNURxYZZ04UoybpfP2iQ8IFn/Be/InYRw5doFciA==}
+    cpu: [x64]
+    os: [darwin]
+
   '@xsai-apple-speech/transcription-native@0.1.3':
     resolution: {integrity: sha512-XqrWBElWpVn4CxocBC7F1/baAoOei+aZouC9vHElQ4dfKUD3HVu9KgMwS3x8lRmnV+8KaH0R1skhCahfP0/nVg==}
 
+  '@xsai-apple-speech/transcription-native@0.1.4':
+    resolution: {integrity: sha512-prhTWnel08qi6em/veVlLHaRqCHyVLx0WR52Duhg789YgsnYIBcPUzexjccYfbXjEXDDwjjgoIbBdJj7Dj4qow==}
+
   '@xsai-apple-speech/transcription@0.1.3':
     resolution: {integrity: sha512-QHFZJcqgP53Lpo4wrtiTzL/FKmuVAlkXqZYV/Ml8x4L+03SKnCETcoi+CH2j4Xmp5IibY7zUjPUC6uZiloc2Mg==}
+    peerDependencies:
+      '@xsai/generate-transcription': '>=0.5.0-beta.8 <0.6.0'
+
+  '@xsai-apple-speech/transcription@0.1.4':
+    resolution: {integrity: sha512-acT9iAKOT/j+jKmPRQgU9Xp3cwJ57z8X30zkkDnu8Uh94lahUUVC2sIvys9kuoWJz8ZyEBDJYMJYCJffkSFskA==}
     peerDependencies:
       '@xsai/generate-transcription': '>=0.5.0-beta.8 <0.6.0'
 
@@ -21377,6 +21444,10 @@ packages:
     resolution: {integrity: sha512-sXcNcHOC51uPGF0P/D4NVtrkjSU2fNsm9iog4ZvZJsL3rjoDAzXZhkm2MWt1y+PUdggKAYVoMAIYcs78wJ51Cw==}
     engines: {node: '>=20'}
 
+  whatwg-mimetype@7.0.1:
+    resolution: {integrity: sha512-IoRAwzkz3vNUQBQzZwNAOv6siEK4XXiUV/FMkhvocvJtbBvsTqO6QpkqD3E4mgG7baDQP5XM3FOySethVT8lzA==}
+    engines: {node: ^22.18.0 || >=24.0.0}
+
   whatwg-url@15.1.0:
     resolution: {integrity: sha512-2ytDk0kiEj/yu90JOAp44PVPUkO9+jVhyf+SybKlRHSDlvOOZhdPIrr7xTH64l4WixO2cP+wQIcgujkGBPPz6g==}
     engines: {node: '>=20'}
@@ -21719,7 +21790,6 @@ packages:
 
   zwitch@2.0.4:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
-
 snapshots:
 
   '@1natsu/wait-element@5.0.0':
@@ -24177,27 +24247,53 @@ snapshots:
 
   '@fontsource-variable/comfortaa@5.3.1': {}
 
+  '@fontsource-variable/comfortaa@6.0.3': {}
+
   '@fontsource-variable/dm-sans@5.3.1': {}
+
+  '@fontsource-variable/dm-sans@6.0.2': {}
 
   '@fontsource-variable/jura@5.3.1': {}
 
+  '@fontsource-variable/jura@6.0.2': {}
+
   '@fontsource-variable/nunito@5.3.1': {}
+
+  '@fontsource-variable/nunito@6.0.2': {}
 
   '@fontsource-variable/quicksand@5.3.1': {}
 
+  '@fontsource-variable/quicksand@6.0.2': {}
+
   '@fontsource-variable/urbanist@5.3.1': {}
+
+  '@fontsource-variable/urbanist@6.0.2': {}
 
   '@fontsource/dm-serif-display@5.3.1': {}
 
+  '@fontsource/dm-serif-display@6.0.1': {}
+
   '@fontsource/gugi@5.3.1': {}
+
+  '@fontsource/gugi@6.0.1': {}
 
   '@fontsource/kiwi-maru@5.3.2': {}
 
+  '@fontsource/kiwi-maru@6.0.1': {}
+
   '@fontsource/m-plus-rounded-1c@5.3.1': {}
+
+  '@fontsource/m-plus-rounded-1c@6.0.1': {}
 
   '@fontsource/maple-mono@5.3.1': {}
 
+  '@fontsource/maple-mono@6.0.4': {}
+
   '@formkit/auto-animate@0.10.3(vue@3.5.48(typescript@6.0.3))':
+    dependencies:
+      vue: 3.5.48(typescript@6.0.3)
+
+  '@formkit/auto-animate@0.11.0(vue@3.5.48(typescript@6.0.3))':
     dependencies:
       vue: 3.5.48(typescript@6.0.3)
 
@@ -28325,6 +28421,8 @@ snapshots:
       '@unocss/core': 66.7.5
       '@unocss/preset-wind3': 66.7.5
 
+  '@unocss/reset@66.15.0': {}
+
   '@unocss/reset@66.7.5': {}
 
   '@unocss/rule-utils@66.7.5':
@@ -29455,10 +29553,29 @@ snapshots:
       - hono
       - web-worker
 
+  '@xsai-apple-speech/transcription-electron-plugin@0.1.4(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)':
+    dependencies:
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
+      '@xsai-apple-speech/transcription': 0.1.4(@xsai/generate-transcription@0.5.0-beta.8)
+      '@xsai/generate-transcription': 0.5.0-beta.8
+    optionalDependencies:
+      electron: 43.10.1(supports-color@10.2.2)
+    transitivePeerDependencies:
+      - '@tauri-apps/api'
+      - h3
+      - hono
+      - web-worker
+
   '@xsai-apple-speech/transcription-native-darwin-arm64@0.1.3':
     optional: true
 
+  '@xsai-apple-speech/transcription-native-darwin-arm64@0.1.4':
+    optional: true
+
   '@xsai-apple-speech/transcription-native-darwin-x64@0.1.3':
+    optional: true
+
+  '@xsai-apple-speech/transcription-native-darwin-x64@0.1.4':
     optional: true
 
   '@xsai-apple-speech/transcription-native@0.1.3(@xsai/generate-transcription@0.5.0-beta.8)':
@@ -29471,7 +29588,22 @@ snapshots:
     transitivePeerDependencies:
       - '@xsai/generate-transcription'
 
+  '@xsai-apple-speech/transcription-native@0.1.4(@xsai/generate-transcription@0.5.0-beta.8)':
+    dependencies:
+      '@moeru/std': 0.1.0-beta.17
+      '@xsai-apple-speech/transcription': 0.1.4(@xsai/generate-transcription@0.5.0-beta.8)
+    optionalDependencies:
+      '@xsai-apple-speech/transcription-native-darwin-arm64': 0.1.4
+      '@xsai-apple-speech/transcription-native-darwin-x64': 0.1.4
+    transitivePeerDependencies:
+      - '@xsai/generate-transcription'
+
   '@xsai-apple-speech/transcription@0.1.3(@xsai/generate-transcription@0.5.0-beta.8)':
+    dependencies:
+      '@xsai/generate-transcription': 0.5.0-beta.8
+      '@xsai/shared': 0.5.0-beta.8
+
+  '@xsai-apple-speech/transcription@0.1.4(@xsai/generate-transcription@0.5.0-beta.8)':
     dependencies:
       '@xsai/generate-transcription': 0.5.0-beta.8
       '@xsai/shared': 0.5.0-beta.8
@@ -38206,6 +38338,8 @@ snapshots:
   whatwg-mimetype@4.0.0: {}
 
   whatwg-mimetype@5.0.0: {}
+
+  whatwg-mimetype@7.0.1: {}
 
   whatwg-url@15.1.0:
     dependencies:
