@@ -71,11 +71,15 @@ export async function captureDesktopGrounding(params: {
   const isWayland = config.executor === 'auv-wayland'
 
   // Phase 1: Parallel capture of all observation sources
-  const request = { label: 'desktop_observe' }
+  const request = {
+    label: 'desktop_observe',
+    ...(input?.deltaOnly ? { deltaOnly: true } : {}),
+    ...(input?.roiBounds ? { roiBounds: input.roiBounds } : {}),
+  }
   const [screenshotResult, windowsResult, axResult] = await Promise.allSettled([
     isWayland ? captureScreenshotWithDeadline(executor, request, config, signal) : executor.takeScreenshot(request),
     isWayland ? undefined : executor.observeWindows({ limit: 12 }),
-    isWayland ? undefined : captureAXTree(config),
+    isWayland ? undefined : (executor.captureAXTree ? executor.captureAXTree() : captureAXTree(config)),
   ])
   signal?.throwIfAborted()
 

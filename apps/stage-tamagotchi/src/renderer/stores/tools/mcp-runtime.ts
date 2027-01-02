@@ -1,7 +1,8 @@
 import type { ChatRequestInput } from '@proj-airi/stage-shared/chat-request'
-import type { McpToolRuntime } from '@proj-airi/stage-ui/tools/mcp'
+import type { McpExecutionOptions, McpToolRuntime } from '@proj-airi/stage-ui/tools/mcp'
 
 import { errorMessageFrom } from '@moeru/std'
+import { reportDecisionEvidence } from '@proj-airi/core-agent'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { getSpeechBusContext, voiceGenerationEnded } from '@proj-airi/stage-ui/services/speech/bus'
@@ -12,7 +13,9 @@ import { createMcpTools } from '@proj-airi/stage-ui/tools/mcp'
 import { onScopeDispose } from 'vue'
 
 import { electronMcpCallTool, electronMcpGetRuntimeStatus, electronMcpListTools } from '../../../shared/eventa'
+import { electronDualPathActivateProject, electronDualPathDelegateOnce, electronDualPathLookupLibrary, electronDualPathReadEvidence, electronDualPathRecordUserTurn, electronDualPathStep } from '../../../shared/eventa/dual-path'
 import { chatRequestCancel, chatRequestFinish, chatRequestRegister } from '../../../shared/eventa/terminal-approval'
+import { createDualPathChatTool, createDualPathDelegateTool, createDualPathLibraryLookupTool, createDualPathProjectActivateTool, createDualPathReadEvidenceTool } from './dual-path-tool'
 
 export const mcpToolIdPrefix = 'mcp:'
 
@@ -24,20 +27,38 @@ export function useMcpRuntime() {
   const listMcpTools = useElectronEventaInvoke(electronMcpListTools)
   const getRuntimeStatus = useElectronEventaInvoke(electronMcpGetRuntimeStatus)
   const callMcpTool = useElectronEventaInvoke(electronMcpCallTool)
+  const dualPathStep = useElectronEventaInvoke(electronDualPathStep)
+  const dualPathDelegateOnce = useElectronEventaInvoke(electronDualPathDelegateOnce)
+  const dualPathReadEvidence = useElectronEventaInvoke(electronDualPathReadEvidence)
+  const dualPathLookupLibrary = useElectronEventaInvoke(electronDualPathLookupLibrary)
+  const dualPathActivateProject = useElectronEventaInvoke(electronDualPathActivateProject)
+  const dualPathRecordUserTurn = useElectronEventaInvoke(electronDualPathRecordUserTurn)
   const registerRequest = useElectronEventaInvoke(chatRequestRegister)
   const finishRequest = useElectronEventaInvoke(chatRequestFinish)
   const cancelRequest = useElectronEventaInvoke(chatRequestCancel)
 
   const requests = new Map<string, string>()
+  let lastRegisteredRequestId: string | undefined
   const cancellations = new WeakMap<AbortSignal, Set<string>>()
   const keyOf = (sessionId: string, turnId?: string) => JSON.stringify([sessionId, turnId])
   let refreshGeneration = 0
 
+  function resolveRequestId(options?: McpExecutionOptions | { sessionId: string, turnId?: string }): string | undefined {
+    if (options && 'sessionId' in options)
+      return requests.get(keyOf(options.sessionId, options.turnId))
+    const attribution = options?.attribution
+    if (attribution)
+      return requests.get(keyOf(attribution.sessionId, attribution.turnId))
+    return lastRegisteredRequestId
+  }
+
   async function admit(input: ChatRequestInput) {
     try {
       const { requestId } = await registerRequest(input)
-      if (requestId)
+      if (requestId) {
         requests.set(keyOf(input.sessionId, input.turnId), requestId)
+        lastRegisteredRequestId = requestId
+      }
     }
     catch (error) {
       // Main rejects controlled tools without a request ID. Other tools can still run.
@@ -52,6 +73,11 @@ export function useMcpRuntime() {
     const card = message.role === 'user' ? message.sentByCard : undefined
     const keeps = card ? recipes.recipes.find(recipe => recipe.id === card.recipeId)?.keepsSessionMode : undefined
     await admit({ sessionId, turnId, text, ...(card ? { origin: { kind: 'card' as const, recipeId: card.recipeId, ...(keeps?.length ? { keeps: [...keeps] } : {}) } } : {}) })
+    if (text.trim()) {
+      void dualPathRecordUserTurn({ sessionId, text }).catch(error =>
+        console.warn('[DualPath] Failed to record user turn:', errorMessageFrom(error)),
+      )
+    }
   })
   // A rerun needs a separate request. It has no new user submission.
   const stopToolCallRerun = chat.onToolCallRerun(async ({ sessionId, turnId, toolName }) => {
@@ -65,6 +91,8 @@ export function useMcpRuntime() {
     if (!requestId)
       return
     requests.delete(key)
+    if (lastRegisteredRequestId === requestId)
+      lastRegisteredRequestId = [...requests.values()].at(-1)
     try {
       if (!finished) {
         await cancelRequest({ requestId })
@@ -90,6 +118,7 @@ export function useMcpRuntime() {
     for (const requestId of requests.values())
       void cancelRequest({ requestId }).catch(() => {})
     requests.clear()
+    lastRegisteredRequestId = undefined
   })
 
   /** A discovery that still runs returns nothing. */
@@ -118,7 +147,14 @@ export function useMcpRuntime() {
         }, { once: true })
       }
     }
-    return callMcpTool({ ...payload, requestId, attribution }, { signal })
+    const { decisionEvidence, ...result } = await callMcpTool({ ...payload, requestId, attribution }, { signal })
+    const callId = options?.callId ?? (options as { toolCallId?: string } | undefined)?.toolCallId
+    const current = requestId && attribution && !signal?.aborted
+      && requests.get(keyOf(attribution.sessionId, attribution.turnId)) === requestId
+      && callId === attribution.toolCallId
+    if (current && options && decisionEvidence !== undefined)
+      reportDecisionEvidence(options, decisionEvidence)
+    return result
   }
 
   async function discover() {
@@ -141,9 +177,24 @@ export function useMcpRuntime() {
       proxyServers,
       proxy: proxyServers.length ? 'active' : 'none',
     })
+    const bundledRunning = servers?.includes(bundledTerminalServerName) ?? false
+    const hasBundledControlTool = Boolean(catalog?.some(tool =>
+      tool.serverName === bundledTerminalServerName
+      && (tool.toolName === 'terminal_exec' || tool.toolName === 'computer_act'),
+    ))
+    const resolvedTools = bundledRunning && hasBundledControlTool
+      ? [
+          ...tools,
+          createDualPathChatTool({ invokeStep: (payload, invokeOptions) => dualPathStep(payload, invokeOptions), resolveRequestId }),
+          createDualPathDelegateTool({ invokeDelegate: (payload, invokeOptions) => dualPathDelegateOnce(payload, invokeOptions), resolveRequestId }),
+          createDualPathReadEvidenceTool({ invokeReadEvidence: (payload, invokeOptions) => dualPathReadEvidence(payload, invokeOptions) }),
+          createDualPathLibraryLookupTool({ invokeLookup: (payload, invokeOptions) => dualPathLookupLibrary(payload, invokeOptions) }),
+          createDualPathProjectActivateTool({ invokeActivate: (payload, invokeOptions) => dualPathActivateProject(payload, invokeOptions) }),
+        ]
+      : tools
     if (generation === refreshGeneration)
-      return { tools, connected: Boolean(servers?.length || catalog?.length) }
+      return { tools: resolvedTools, connected: Boolean(servers?.length || catalog?.length) }
   }
 
-  return { discover, cancelDiscovery }
+  return { discover, cancelDiscovery, resolveRequestId }
 }

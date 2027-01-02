@@ -177,19 +177,25 @@ function resolveSystemPrompt(
   card: AiriCard | undefined,
   expressions: readonly Live2DExpressionControl[],
   motions: readonly Live2DMotionControl[],
+  options?: { compactLocal?: boolean },
 ): string {
   if (!card)
     return ''
 
   // Position-sensitive CCv3 fields are deliberately excluded until provider
   // message assembly owns their ordering and role semantics.
+  const compactLocal = options?.compactLocal === true
   const systemPromptParts = [
     card.systemPrompt,
     card.description,
     card.personality,
     card.scenario,
-    card.extensions.airi.modules.artistry?.widgetInstruction,
-    formatLive2DActPrompt(expressions, motions),
+    ...(compactLocal
+      ? []
+      : [
+          card.extensions.airi.modules.artistry?.widgetInstruction,
+          formatLive2DActPrompt(expressions, motions),
+        ]),
   ].filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
 
   return systemPromptParts.join('\n\n')
@@ -1751,21 +1757,21 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     return new Map([...cards.value].map(([id, card]) => [id, resolveModules(card.extensions.airi.modules, defaults)]))
   })
 
-  function getSystemPrompt(characterId: string) {
+  function getSystemPrompt(characterId: string, options?: { compactLocal?: boolean }) {
     const card = cards.value.get(characterId)
     if (!card)
-      return resolveSystemPrompt(undefined, emptyLive2DExpressions, emptyLive2DMotions)
+      return resolveSystemPrompt(undefined, emptyLive2DExpressions, emptyLive2DMotions, options)
 
     if (characterId === activeCardId.value)
-      return resolveSystemPrompt(card, enabledLive2DExpressions.value, enabledLive2DMotions.value)
+      return resolveSystemPrompt(card, enabledLive2DExpressions.value, enabledLive2DMotions.value, options)
 
     const avatarModel = resolveDefaultAvatarModel(card)
     if (avatarModel?.type !== 'live2d')
-      return resolveSystemPrompt(card, emptyLive2DExpressions, emptyLive2DMotions)
+      return resolveSystemPrompt(card, emptyLive2DExpressions, emptyLive2DMotions, options)
 
     const controls = live2DControlsByDisplayModelId.get(avatarModel.displayModelId)
     if (!controls)
-      return resolveSystemPrompt(card, emptyLive2DExpressions, emptyLive2DMotions)
+      return resolveSystemPrompt(card, emptyLive2DExpressions, emptyLive2DMotions, options)
 
     const expressions = controls.expressions.filter(expression => isLive2DControlEnabled(
       avatarModel.config.controls,
@@ -1775,7 +1781,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       avatarModel.config.controls,
       { kind: 'motion', id: motion.fileName },
     ))
-    return resolveSystemPrompt(card, expressions, motions)
+    return resolveSystemPrompt(card, expressions, motions, options)
   }
 
   /**

@@ -187,6 +187,7 @@ describe('registerDesktopGroundingTools', () => {
     const result = await invoke('computer_observe', {})
     const state = runtime.stateManager.getState()
 
+    expect(result._meta?.observationDigest).toMatch(/^[a-f0-9]{64}$/)
     expect(state.lastGroundingSnapshot?.screenshot.dataBase64).toBe('ZmFrZS1wbmc=')
     expect(runtime.session.setLastScreenshot).toHaveBeenCalledWith(expect.objectContaining({
       path: '/tmp/shot.png',
@@ -786,7 +787,7 @@ describe('registerDesktopGroundingTools', () => {
       expect(failedObservation.content).toEqual([{ type: 'text', text: expect.stringContaining('Stale: screenshot') }])
       expect(failedObservation.content[0]).toMatchObject({ text: expect.stringContaining('Chrome page: Fixture page (https://example.com/)') })
       expect(failedObservation.content[0]).toMatchObject({ text: expect.stringContaining('No interactable targets found.') })
-      expect(failedObservation.content[0]).not.toMatchObject({ text: expect.stringContaining('  Hint:') })
+      expect(failedObservation.content[0]).toMatchObject({ text: expect.stringContaining('  Hint: No fresh image or usable target.') })
       expect(failedObservation.structuredContent).toBeUndefined()
       expect(ensureBridge).toHaveBeenCalledExactlyOnceWith(cdpUrl)
       expect(collect).toHaveBeenCalledOnce()
@@ -808,6 +809,61 @@ describe('registerDesktopGroundingTools', () => {
       await client.close()
       await server.close()
     }
+  })
+
+  it('supports includeScreenshot=false, deltaOnly unchanged short-circuit, and maxTargets', async () => {
+    const { runtime, executeAction } = createRuntime()
+    const baseSnapshot = {
+      snapshotId: 'dg_delta_1',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'Notepad',
+      windows: [],
+      screenshot: {
+        dataBase64: 'ZmFrZS1wbmc=',
+        mimeType: 'image/png',
+        path: '/tmp/shot.png',
+        capturedAt: new Date().toISOString(),
+        width: 800,
+        height: 600,
+      },
+      targetCandidates: Array.from({ length: 10 }, (_, idx) => ({
+        id: `t_${idx}`,
+        source: 'ax',
+        appName: 'Notepad',
+        role: 'button',
+        label: `Btn ${idx}`,
+        bounds: { x: idx * 10, y: 10, width: 20, height: 20 },
+        confidence: 0.9,
+        interactable: true,
+        focused: false,
+        enabled: true,
+      })),
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    }
+    captureDesktopGroundingMock.mockResolvedValueOnce(baseSnapshot)
+    captureDesktopGroundingMock.mockResolvedValueOnce({ ...baseSnapshot, snapshotId: 'dg_delta_2' })
+    captureDesktopGroundingMock.mockResolvedValueOnce({
+      ...baseSnapshot,
+      snapshotId: 'dg_delta_3',
+      foregroundApp: 'Calculator',
+    })
+
+    const { server, invoke } = createMockServer()
+    registerDesktopGroundingTools({ server, runtime, executeAction })
+
+    const first = await invoke('computer_observe', { includeScreenshot: false, maxTargets: 4 })
+    expect(first.content.some(part => part.type === 'image')).toBe(false)
+    expect(first.content[0]).toMatchObject({ type: 'text', text: expect.stringContaining('Btn 0') })
+    expect(first.content[0]).not.toMatchObject({ text: expect.stringContaining('Btn 9') })
+
+    const unchanged = await invoke('computer_observe', { deltaOnly: true, maxTargets: 4 })
+    expect(unchanged.content).toHaveLength(1)
+    expect(unchanged.content[0]).toMatchObject({ type: 'text', text: expect.stringContaining('unchanged') })
+    expect(unchanged._meta).toMatchObject({ unchanged: true })
+
+    const changed = await invoke('computer_observe', { deltaOnly: true, maxTargets: 4 })
+    expect(changed.content.some(part => part.type === 'image')).toBe(true)
+    expect(changed._meta).not.toHaveProperty('unchanged')
   })
 })
 

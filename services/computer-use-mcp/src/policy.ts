@@ -117,7 +117,8 @@ export function evaluateActionPolicy(params: {
       allowed = false
     }
     const resolvedApp = resolveConfiguredOpenableApp(params.action.input.app, params.config.openableApps)
-    if (!resolvedApp) {
+    const allowDynamicFocus = params.action.kind === 'focus_app' && params.config.executor === 'windows-native'
+    if (!resolvedApp && !allowDynamicFocus) {
       reasons.push(`app is not in COMPUTER_USE_OPENABLE_APPS: ${params.action.input.app}`)
       allowed = false
     }

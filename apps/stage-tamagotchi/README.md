@@ -114,6 +114,31 @@ Use this feature for local native applications. It does not expose a remote-devi
 The desktop package includes the platform CLI as an optional dependency and unpacks its executable from ASAR.
 Do not omit optional dependencies when building an installer. Linux musl does not have a matching CLI in this version.
 
+### Chat and bundled MCP receipts
+
+The Host records calls to the bundled MCP tools under `dual-path/sessions` in Electron user data.
+Normal chat keeps its own model and records the proposal as `chat`. An explicit `electronDualPathStep`
+uses the selected provider to choose from the supplied actions. Both routes require a registered
+chat request and use the same Host approval checks. External MCP responses cannot supply trusted receipts.
+
+Check `structuredContent.hostReceipt` for dispatch and verification separately. A completed shell command
+can return `sent / unknown`. A missing dispatch reply blocks further actions in that session across
+restarts. Observation remains available. A window match cannot settle the write. Recovery needs
+independent business evidence tied to the original execution ID. When the ID is unavailable, the
+Host keeps the result unknown.
+
+For a read-only directory inventory, the Host can call `chat.forSession(sessionId).beginInventory(requestId, absoluteDirectories)`
+before generation. The task client passes the authenticated `electronDualPathCheckInventory` call as
+`checkCompletion` and uses outstanding indices to select remaining targets. The bundled tool route
+accepts only `Get-ChildItem -Name` in a registered directory for that request. The Host compares
+each complete Terminal listing with a fresh directory read and reports unread, changed or unavailable
+targets. This checks entry names only. If the shell omits hidden entries, verification stays incomplete.
+The inventory is request-local. Ordinary chat does not start an inventory automatically.
+
+Compact summaries cover recent receipt facts within one request. The next request drops that summary
+and keeps unresolved operations. Local inference can discover `services/open-model-inference/server.py`
+from a workspace checkout or unpacked application resources. An explicit path takes precedence.
+
 ## Fullscreen workspace
 
 The fullscreen workspace is an experiment, and it is off by default. It shows settings and the chat beside the character, in a workspace that covers the work area.
@@ -169,6 +194,15 @@ electron-builder copies only `dependencies` and `optionalDependencies` into `app
 A package in `dependencies` stays external in the main bundle. electron-builder then copies it and its dependency tree into `app.asar`.
 
 ## Verification
+
+Run the bundled tool and chat recovery checks from the repository root.
+
+```sh
+pnpm -F @proj-airi/computer-use-mcp build
+pnpm -F @proj-airi/stage-tamagotchi exec vitest run src/main/services/airi/dual-path src/main/services/airi/mcp-servers src/renderer/stores/tools/mcp-receipts.test.ts
+pnpm -F @proj-airi/stage-ui exec vitest run src/tools/mcp.test.ts
+pnpm -F @proj-airi/computer-use-mcp test
+```
 
 Run the focused runtime tests:
 

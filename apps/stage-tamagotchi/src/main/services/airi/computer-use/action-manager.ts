@@ -170,7 +170,32 @@ interface StoredGrant {
   expiryTimer?: ReturnType<typeof setTimeout>
   workspaceRoot?: string
   frozenAppName?: string
+  allowedApps?: string[]
   reviewCache: Map<string, 'allow' | 'refuse'>
+}
+
+function normalizeAllowedApps(frozenAppName: string | undefined, allowedApps?: readonly string[]): string[] | undefined {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const candidate of [frozenAppName, ...(allowedApps ?? [])]) {
+    const trimmed = candidate?.trim()
+    if (!trimmed)
+      continue
+    const key = trimmed.toLowerCase()
+    if (seen.has(key))
+      continue
+    seen.add(key)
+    out.push(trimmed)
+  }
+  return out.length > 1 ? out : undefined
+}
+
+function sameAllowedApps(left: readonly string[] | undefined, right: readonly string[] | undefined): boolean {
+  if (!left && !right)
+    return true
+  if (!left || !right || left.length !== right.length)
+    return false
+  return left.every((value, idx) => value.toLowerCase() === right[idx].toLowerCase())
 }
 
 export class PendingActionManager {
@@ -279,7 +304,13 @@ export class PendingActionManager {
     const grant = this.liveGrant(lane, sessionId, senderWebContentsId)
     if (!grant)
       return { mode: 'ask' }
-    return { mode: grant.mode, expiresAt: grant.expiresAt, workspaceRoot: grant.workspaceRoot, appName: grant.frozenAppName }
+    return {
+      mode: grant.mode,
+      expiresAt: grant.expiresAt,
+      workspaceRoot: grant.workspaceRoot,
+      appName: grant.frozenAppName,
+      ...(grant.allowedApps ? { allowedApps: [...grant.allowedApps] } : {}),
+    }
   }
 
   /** The Full signal. Auto does not reuse it, because a present signal means the dialog is skipped entirely. */
@@ -289,12 +320,17 @@ export class PendingActionManager {
       return grant.controller.signal
   }
 
-  /** The Auto signal, workspace, frozen desktop app, and review memory. Full and Ask have none. */
-  autoGrant(lane: TurboLane, sessionId: string, senderWebContentsId: number | undefined): { signal: AbortSignal, workspaceRoot?: string, frozenAppName?: string } | undefined {
+  /** The Auto signal, workspace, frozen desktop app(s), and review memory. Full and Ask have none. */
+  autoGrant(lane: TurboLane, sessionId: string, senderWebContentsId: number | undefined): { signal: AbortSignal, workspaceRoot?: string, frozenAppName?: string, allowedApps?: string[] } | undefined {
     const grant = this.liveGrant(lane, sessionId, senderWebContentsId)
     if (grant?.mode !== 'auto')
       return undefined
-    return { signal: grant.controller.signal, workspaceRoot: grant.workspaceRoot, frozenAppName: grant.frozenAppName }
+    return {
+      signal: grant.controller.signal,
+      workspaceRoot: grant.workspaceRoot,
+      frozenAppName: grant.frozenAppName,
+      ...(grant.allowedApps ? { allowedApps: [...grant.allowedApps] } : {}),
+    }
   }
 
   terminalTurboSignal(sessionId: string, senderWebContentsId: number | undefined): AbortSignal | undefined {
@@ -311,10 +347,11 @@ export class PendingActionManager {
    * The same mode with the same scope keeps the grant, its reviews, and its dispatches. Auto starts its time again.
    * Command Auto keeps the workspace that was shown in the confirmation.
    */
-  setGrant(lane: TurboLane, sessionId: string, senderWebContentsId: number, mode: SessionApprovalMode, options?: { workspaceRoot?: string, frozenAppName?: string }): void {
+  setGrant(lane: TurboLane, sessionId: string, senderWebContentsId: number, mode: SessionApprovalMode, options?: { workspaceRoot?: string, frozenAppName?: string, allowedApps?: string[] }): void {
     const frozenAppName = options?.frozenAppName?.trim()
+    const allowedApps = normalizeAllowedApps(frozenAppName, options?.allowedApps)
     const current = this.liveGrant(lane, sessionId, senderWebContentsId)
-    if (current?.mode === mode && current.workspaceRoot === options?.workspaceRoot && current.frozenAppName === frozenAppName) {
+    if (current?.mode === mode && current.workspaceRoot === options?.workspaceRoot && current.frozenAppName === frozenAppName && sameAllowedApps(current.allowedApps, allowedApps)) {
       if (current.mode === 'auto')
         this.startExpiry(lane, sessionId, senderWebContentsId, current)
       return
@@ -333,6 +370,7 @@ export class PendingActionManager {
       reviewCache: new Map(),
       workspaceRoot: options?.workspaceRoot,
       frozenAppName,
+      ...(allowedApps ? { allowedApps } : {}),
     }
     if (mode === 'auto')
       this.startExpiry(lane, sessionId, senderWebContentsId, grant)

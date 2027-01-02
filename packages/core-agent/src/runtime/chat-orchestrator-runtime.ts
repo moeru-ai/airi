@@ -213,9 +213,10 @@ export interface ChatOrchestratorSendOptions {
   onLocalToolStart?: StreamOptions['onLocalToolStart']
   /**
    * Maximum model decision steps. Each step can contain any number of tool calls.
-   * @default 30
+   * When omitted, progress checkpoints govern continuation.
    */
   maxSteps?: StreamOptions['maxSteps']
+  checkCompletion?: StreamOptions['checkCompletion']
   /**
    * Reads the current settings of the request owner before each model request.
    * The runtime appends this request's system prompt supplement to the returned prompt.
@@ -1291,6 +1292,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         },
         tools: options.tools,
         maxSteps: options.maxSteps,
+        checkCompletion: options.checkCompletion,
         temperature: options.temperature,
         topP: options.topP,
         waitForTools: true,
@@ -1422,6 +1424,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
             }
             case 'finish':
               break
+            case 'step-checkpoint':
             case 'step-limit':
               break
             case 'error':

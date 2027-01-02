@@ -118,6 +118,10 @@ docs:
     approval-command-auto-fact: AIRI 审查后，自动运行 {workspace} 中的命令。
     approval-command-auto-refused-fact: 工作区外的命令、提权和密钥访问一律拒绝。
     approval-computer-use-auto-fact: AIRI 审查后，自动执行「{app}」中的操作。
+    approval-computer-use-auto-apps: 本次任务授权的应用
+    approval-computer-use-auto-add-app-placeholder: 添加应用名（如 Code.exe）
+    approval-computer-use-auto-add-app: 添加
+    approval-computer-use-auto-edit-apps: 调整应用
     approval-computer-use-auto-refused-fact: 其他应用、密码管理器、钱包、剪贴板和密钥访问一律拒绝。
     approval-auto-review-fact: 审查由设置中的意识模型完成。该模型会收到首条和近期消息，以及近期工具名称和参数摘要。已知凭据和敏感路径会先脱敏。
     approval-auto-session-fact: 30 分钟后恢复逐条确认。

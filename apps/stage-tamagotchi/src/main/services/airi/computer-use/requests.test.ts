@@ -189,6 +189,58 @@ describe('main Chat request IPC', () => {
     await main.dispose()
   })
 
+  it('stores multi-app task scope when allowedApps are non-denied and rejects denied apps in allowedApps', async () => {
+    const ipc = new EventEmitter()
+    const main = createContext(ipc as never)
+    const runtime = createWindowIpc(ipc)
+    const chat = createWindowIpc(ipc)
+    electron.fromWebContents.mockImplementation(sender => [runtime, chat].find(window => window.window.webContents === sender)?.window)
+    const actions = new PendingActionManager()
+    setupChatRequests(main.context, actions, {
+      getRuntime: () => runtime.window.webContents,
+      isChatWindow: window => window === chat.window,
+      presentConfirmation: vi.fn(async () => true),
+      readForegroundApp: async () => ({ appName: 'Notes', windowTitle: 'Notes' }),
+    })
+    const previewInvoke = defineInvoke(chat.context, sessionApprovalGrantPreview)
+    const grantInvoke = defineInvoke(chat.context, sessionApprovalGrant)
+    const detailsInvoke = defineInvoke(chat.context, sessionApprovalGrantDetails)
+
+    await expect(previewInvoke({ sessionId: 'session-denied-extra', lane: 'computer_use', mode: 'auto', allowedApps: ['Google Chrome', '1Password'] })).resolves.toEqual({ unavailableReason: 'foreground_denied' })
+
+    const preview = await previewInvoke({ sessionId: 'session-multi-app', lane: 'computer_use', mode: 'auto', allowedApps: ['Google Chrome', 'Notes'] })
+    expect(preview).toEqual({ token: expect.any(String), appName: 'Notes', allowedApps: ['Notes', 'Google Chrome'] })
+    const token = preview && 'token' in preview ? preview.token : undefined
+    await expect(grantInvoke({ sessionId: 'session-multi-app', lane: 'computer_use', mode: 'auto', token })).resolves.toBe('auto')
+    expect(actions.autoGrant('computer_use', 'session-multi-app', runtime.window.webContents.id)?.allowedApps).toEqual(['Notes', 'Google Chrome'])
+    await expect(detailsInvoke({ sessionId: 'session-multi-app', lane: 'computer_use' })).resolves.toMatchObject({ mode: 'auto', appName: 'Notes', allowedApps: ['Notes', 'Google Chrome'] })
+    await main.dispose()
+  })
+
+  it('exposes open non-denied apps on preview and falls back from AIRI self window to open apps', async () => {
+    const ipc = new EventEmitter()
+    const main = createContext(ipc as never)
+    const runtime = createWindowIpc(ipc)
+    const chat = createWindowIpc(ipc)
+    electron.fromWebContents.mockImplementation(sender => [runtime, chat].find(window => window.window.webContents === sender)?.window)
+    const actions = new PendingActionManager()
+    setupChatRequests(main.context, actions, {
+      getRuntime: () => runtime.window.webContents,
+      isChatWindow: window => window === chat.window,
+      presentConfirmation: vi.fn(async () => true),
+      readForegroundApp: async () => ({ appName: 'electron.exe', windowTitle: 'AIRI', isSelf: true }),
+      readOpenApps: async () => ['AiriDemoNotes.exe', 'AiriDemoDocs.exe'],
+    })
+    const previewInvoke = defineInvoke(chat.context, sessionApprovalGrantPreview)
+    const preview = await previewInvoke({ sessionId: 'session-self-fallback', lane: 'computer_use', mode: 'auto' })
+    expect(preview).toEqual({
+      token: expect.any(String),
+      appName: 'AiriDemoNotes.exe',
+      availableApps: ['AiriDemoNotes.exe', 'AiriDemoDocs.exe'],
+    })
+    await main.dispose()
+  })
+
   it('grants Command Auto for the workspace that it reads, and returns to Ask when it expires', async () => {
     const startedAt = 1_700_000_000_000
     const now = vi.spyOn(Date, 'now').mockReturnValue(startedAt)
@@ -250,5 +302,40 @@ describe('main Chat request IPC', () => {
     expect(() => requireMainFrameSender()).toThrow(/main-frame/)
     expect(() => requireMainFrameSender(options({ sender, senderFrame: {} }))).toThrow(/main-frame/)
     expect(() => requireMainFrameSender(options({ sender: { ...sender, isDestroyed: () => true }, senderFrame: frame }))).toThrow(/main-frame/)
+  })
+
+  it('auto-enables bundled Terminal MCP when granting full mode, but not on ask or auto', async () => {
+    const ipc = new EventEmitter()
+    const main = createContext(ipc as never)
+    const runtime = createWindowIpc(ipc)
+    const chat = createWindowIpc(ipc)
+    electron.fromWebContents.mockImplementation(sender => [runtime, chat].find(window => window.window.webContents === sender)?.window)
+    const ensureBundledTerminalEnabled = vi.fn(async () => ({ enabled: true, started: true }))
+    const actions = new PendingActionManager()
+    setupChatRequests(main.context, actions, {
+      getRuntime: () => runtime.window.webContents,
+      isChatWindow: window => window === chat.window,
+      presentConfirmation: vi.fn(async () => true),
+      readCommandWorkspace: async () => 'F:\\airi-fork',
+      readForegroundApp: async () => ({ appName: 'Notes', windowTitle: 'Notes' }),
+      ensureBundledTerminalEnabled,
+    })
+    const grantInvoke = defineInvoke(chat.context, sessionApprovalGrant)
+    const previewInvoke = defineInvoke(chat.context, sessionApprovalGrantPreview)
+
+    await expect(grantInvoke({ sessionId: 's-auto', lane: 'terminal', mode: 'ask' })).resolves.toBe('ask')
+    expect(ensureBundledTerminalEnabled).not.toHaveBeenCalled()
+
+    const preview = await previewInvoke({ sessionId: 's-auto', lane: 'terminal', mode: 'auto' })
+    const token = preview && 'token' in preview ? preview.token : undefined
+    await expect(grantInvoke({ sessionId: 's-auto', lane: 'terminal', mode: 'auto', token })).resolves.toBe('auto')
+    expect(ensureBundledTerminalEnabled).not.toHaveBeenCalled()
+
+    await expect(grantInvoke({ sessionId: 's-full-term', lane: 'terminal', mode: 'full' })).resolves.toBe('full')
+    expect(ensureBundledTerminalEnabled).toHaveBeenCalledTimes(1)
+
+    await expect(grantInvoke({ sessionId: 's-full-cu', lane: 'computer_use', mode: 'full' })).resolves.toBe('full')
+    expect(ensureBundledTerminalEnabled).toHaveBeenCalledTimes(2)
+    await main.dispose()
   })
 })

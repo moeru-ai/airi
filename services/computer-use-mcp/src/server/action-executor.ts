@@ -252,6 +252,32 @@ function bindBrowserDomTab(action: ActionInvocation, tabId: number): ActionInvoc
   }
 }
 
+function prepareDesktopClickTargetGrounding(
+  runtime: ComputerUseServerRuntime,
+  candidateId: string,
+): { preparedGrounding: PreparedGroundingBinding } | { error: string } {
+  const state = runtime.stateManager.getState()
+  const groundingSnapshot = state.lastGroundingSnapshot
+  if (!groundingSnapshot)
+    return { error: 'No computer_observe snapshot available. Call computer_observe first to get a list of target candidates.' }
+  if (state.lastClickedCandidateId === candidateId)
+    return { error: `You already clicked candidate "${candidateId}" without calling computer_observe again. Call computer_observe to refresh the state before clicking the same target.` }
+  const candidate = groundingSnapshot.targetCandidates.find(item => item.id === candidateId)
+  const candidateLabel = candidate?.label?.trim() ?? ''
+  if (!candidateLabel)
+    return { error: `Candidate "${candidateId}" not found in snapshot "${groundingSnapshot.snapshotId}". Available candidates: ${groundingSnapshot.targetCandidates.map(item => item.id).join(', ')}` }
+  const snap = resolveSnapByCandidate(candidateId, groundingSnapshot)
+  if (snap.source === 'none' && !snap.candidateId)
+    return { error: `Candidate "${candidateId}" not found in snapshot "${groundingSnapshot.snapshotId}".` }
+  return {
+    preparedGrounding: Object.freeze({
+      snapshotId: groundingSnapshot.snapshotId,
+      candidateId,
+      candidateLabel,
+    }),
+  }
+}
+
 export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteAction {
   async function captureAfterAction(action: ActionInvocation, options: ExecutorCallOptions) {
     switch (action.kind) {
@@ -498,6 +524,26 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       : undefined
 
     if (decision.requiresApproval && !options.skipApprovalQueue) {
+      let preparedGrounding: PreparedGroundingBinding | undefined
+      if (normalizedAction.kind === 'desktop_click_target') {
+        const prepared = prepareDesktopClickTargetGrounding(runtime, normalizedAction.input.candidateId)
+        if ('error' in prepared) {
+          const deniedDecision = buildDeniedDecision({ decision, issues: [prepared.error] })
+          return await publishOutcome({
+            event: 'denied',
+            toolName,
+            action: normalizedAction,
+            context,
+            policy: deniedDecision,
+            result: {
+              executionTarget,
+              noNewDispatch: true,
+              error: prepared.error,
+            },
+          }, buildDeniedResponse(deniedDecision, context, executionTarget, terminalBackend), 'policy')
+        }
+        preparedGrounding = prepared.preparedGrounding
+      }
       const pending = runtime.session.createPendingAction({
         toolName,
         action: normalizedAction,
@@ -519,26 +565,8 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           Object.freeze(snapshot.argv)
           pending.preparedTerminal = Object.freeze(snapshot)
         }
-        if (normalizedAction.kind === 'desktop_click_target') {
-          const state = runtime.stateManager.getState()
-          const groundingSnapshot = state.lastGroundingSnapshot
-          if (!groundingSnapshot)
-            throw new Error('No computer_observe snapshot available. Call computer_observe first to get a list of target candidates.')
-          const candidateId = normalizedAction.input.candidateId
-          const candidate = groundingSnapshot.targetCandidates.find(item => item.id === candidateId)
-          const candidateLabel = candidate?.label?.trim() ?? ''
-          if (!candidateLabel) {
-            throw new Error(`Candidate "${candidateId}" not found in snapshot "${groundingSnapshot.snapshotId}". Available candidates: ${groundingSnapshot.targetCandidates.map(item => item.id).join(', ')}`)
-          }
-          const snap = resolveSnapByCandidate(candidateId, groundingSnapshot)
-          if (snap.source === 'none' && !snap.candidateId)
-            throw new Error(`Candidate "${candidateId}" not found in snapshot "${groundingSnapshot.snapshotId}".`)
-          pending.preparedGrounding = Object.freeze({
-            snapshotId: groundingSnapshot.snapshotId,
-            candidateId,
-            candidateLabel,
-          })
-        }
+        if (preparedGrounding)
+          pending.preparedGrounding = preparedGrounding
         runtime.stateManager.setPendingApprovalCount(runtime.session.listPendingActions().length)
 
         return await publishOutcome({
@@ -766,6 +794,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
               signal: options.executionSignal,
               targetWindowId: targetWindowContext.windowId,
               targetWindowContext,
+              approvedForeground: options.approvedContext,
             })
             backendResult = {
               ...backendResult,
@@ -781,6 +810,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
               signal: options.executionSignal,
               targetWindowId: targetWindowContext.windowId,
               targetWindowContext,
+              approvedForeground: options.approvedContext,
             })
           }
           break
@@ -791,15 +821,18 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
             signal: options.executionSignal,
             targetWindowId: targetWindowContext.windowId,
             targetWindowContext,
+            approvedForeground: options.approvedContext,
           })
           backendResult = { ...result }
           break
         }
         case 'scroll': {
+          await assertApprovedForeground(runtime, options.approvedContext)
           const result = await runtime.executor.scroll(normalizedAction.input, {
             signal: options.executionSignal,
             targetWindowId: targetWindowContext.windowId,
             targetWindowContext,
+            approvedForeground: options.approvedContext,
           })
           if (typeof normalizedAction.input.x === 'number' && typeof normalizedAction.input.y === 'number') {
             runtime.session.setPointerPosition({ x: normalizedAction.input.x, y: normalizedAction.input.y })
@@ -1090,6 +1123,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         executionTarget,
         terminalBackend,
         policy: decision,
+        noNewDispatch: !dispatchBegun,
         repairSuggestion: (() => {
           const selector = getBrowserDomSelector(normalizedAction)
           const suggestion = selector ? diagnoseBrowserActionError(error, selector, normalizedAction.kind) : null

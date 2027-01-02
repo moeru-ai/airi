@@ -23,6 +23,8 @@ export interface LlmStreamOptions extends StreamOptions {
    * place of the tools of the chat, and without the tools of the provider, so a task runs nothing else.
    */
   taskTools?: Tool[]
+  /** Optional post-resolution filter applied to the full LLM tool list (used by compact local routing). */
+  filterResolvedTools?: (tools: Tool[]) => Promise<Tool[]> | Tool[]
 }
 
 export const useLLM = defineStore('llm', () => {
@@ -33,7 +35,7 @@ export const useLLM = defineStore('llm', () => {
     // Compatibility belongs to the model that received the failing request.
     let key = modelKey(model, chatProvider.generation(model))
     let toolExecutionStarted = false
-    const { tools: customTools, describeToolImage, taskTools, ...streamOptions } = options ?? {}
+    const { tools: customTools, describeToolImage, taskTools, filterResolvedTools, ...streamOptions } = options ?? {}
     const correlation = streamOptions.requestCorrelation
     const attribution = correlation?.conversationId
       ? {
@@ -41,11 +43,16 @@ export const useLLM = defineStore('llm', () => {
           turnId: correlation.turnId,
         }
       : undefined
-    const resolveTools = async () => taskTools ?? await resolveLlmTools({
-      customTools,
-      describeImage: describeToolImage,
-      attribution,
-    })
+    const resolveTools = async () => {
+      if (taskTools)
+        return taskTools
+      const resolved = await resolveLlmTools({
+        customTools,
+        describeImage: describeToolImage,
+        attribution,
+      })
+      return filterResolvedTools ? await filterResolvedTools(resolved) : resolved
+    }
     const builtinToolsResolver = resolveTools
     const resolveStep = streamOptions.resolveStep
 

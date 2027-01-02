@@ -82,6 +82,7 @@ export function buildExecutionErrorResponse(params: {
   executionTarget: ExecutionTarget
   terminalBackend?: string
   policy: PolicyDecision
+  noNewDispatch?: boolean
   repairSuggestion?: Record<string, unknown>
 }): CallToolResult {
   const repairText = typeof params.repairSuggestion?.reactionText === 'string'
@@ -103,6 +104,7 @@ export function buildExecutionErrorResponse(params: {
       executionTarget: params.executionTarget,
       terminalBackend: params.terminalBackend,
       policy: params.policy,
+      ...(params.noNewDispatch ? { noNewDispatch: true } : {}),
       error: params.errorMessage,
       repairSuggestion: params.repairSuggestion,
     },

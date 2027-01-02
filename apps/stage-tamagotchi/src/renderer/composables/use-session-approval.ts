@@ -27,6 +27,34 @@ export interface ApprovalConsentMode {
 export interface ApprovalConsent extends ApprovalConsentMode {
   scope: ApprovalGrantScope
   token: string
+  availableApps: string[]
+  selectedApps: string[]
+}
+
+function mergeUniqueApps(...lists: Array<readonly (string | undefined)[] | undefined>): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const list of lists) {
+    if (!list)
+      continue
+    for (const raw of list) {
+      const trimmed = raw?.trim() ?? ''
+      if (!trimmed)
+        continue
+      const key = trimmed.toLowerCase()
+      if (seen.has(key))
+        continue
+      seen.add(key)
+      out.push(trimmed)
+    }
+  }
+  return out
+}
+
+function sameAppList(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length)
+    return false
+  return left.every((item, idx) => item.toLowerCase() === right[idx].toLowerCase())
 }
 
 const LANES = ['terminal', 'computer_use'] as const
@@ -69,17 +97,17 @@ export function useApprovalGrants() {
       return { terminal: terminal || { mode: 'ask' }, computer_use: computerUse || { mode: 'ask' } }
     },
     /** Undefined when Main does not answer this window. */
-    async preview(sessionId: string, lane: TurboLane, mode: Exclude<ApprovalGrantMode, 'ask'>): Promise<{ scope: ApprovalGrantScope, token: string } | { refusal: AutoGrantUnavailableReason } | undefined> {
-      const result = await readPreview({ sessionId, lane, mode })
+    async preview(sessionId: string, lane: TurboLane, mode: Exclude<ApprovalGrantMode, 'ask'>, allowedApps?: readonly string[]): Promise<{ scope: ApprovalGrantScope, token: string, availableApps: string[] } | { refusal: AutoGrantUnavailableReason } | undefined> {
+      const result = await readPreview({ sessionId, lane, mode, ...(allowedApps?.length ? { allowedApps: [...allowedApps] } : {}) })
       if (result === false)
         return undefined
       if ('unavailableReason' in result)
         return { refusal: result.unavailableReason }
-      const { token, ...scope } = result
-      return { scope, token }
+      const { token, availableApps, ...scope } = result
+      return { scope, token, availableApps: availableApps ?? [] }
     },
-    async grant(sessionId: string, lane: TurboLane, mode: ApprovalGrantMode, token?: string): Promise<AutoGrantUnavailableReason | undefined> {
-      const result = await sendGrant({ sessionId, lane, mode, ...(token ? { token } : {}) })
+    async grant(sessionId: string, lane: TurboLane, mode: ApprovalGrantMode, token?: string, allowedApps?: readonly string[]): Promise<AutoGrantUnavailableReason | undefined> {
+      const result = await sendGrant({ sessionId, lane, mode, ...(token ? { token } : {}), ...(allowedApps?.length ? { allowedApps: [...allowedApps] } : {}) })
       return typeof result === 'object' && 'unavailableReason' in result ? result.unavailableReason : undefined
     },
   }
@@ -114,7 +142,10 @@ export function useAutoExpiryClock(expiries: () => number[], onExpired: () => vo
  * The approval of the desktop tools in one chat. Each lane has a mode. Before Main grants a wider mode, the menu shows a
  * note of what that mode allows. One note waits at a time, so a choice on the other lane closes the open one.
  */
-export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefined>) {
+export function useSessionApproval(
+  sessionId: MaybeRefOrGetter<string | undefined>,
+  options?: { onGrantApplied?: (lane: TurboLane, mode: ApprovalGrantMode) => void | Promise<void> },
+) {
   const { t } = useI18n()
   /** The message of the chat menu for each reason that a mode cannot start. */
   const refusals: Record<AutoGrantUnavailableReason, () => string> = {
@@ -164,7 +195,7 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
   }
 
   /** Returns whether Main accepted the grant, and its details read after the grant show the mode. */
-  async function apply(lane: TurboLane, mode: ApprovalGrantMode, token?: string): Promise<boolean> {
+  async function apply(lane: TurboLane, mode: ApprovalGrantMode, token?: string, allowedApps?: readonly string[]): Promise<boolean> {
     const id = activeSession()
     if (!id)
       return false
@@ -175,7 +206,7 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
     picked.value = { ...picked.value, [lane]: mode }
     let accepted = false
     try {
-      const refusal = await grants.grant(id, lane, mode, token)
+      const refusal = await grants.grant(id, lane, mode, token, allowedApps)
       if (refusal)
         error.value = refusals[refusal]()
       accepted = !refusal
@@ -190,6 +221,14 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
       busy.value = false
     }
     const applied = accepted && id === toValue(sessionId) && details.value[lane].mode === mode
+    if (applied) {
+      try {
+        await options?.onGrantApplied?.(lane, mode)
+      }
+      catch {
+        // Post-grant refreshes must not revert or fail the granted approval state.
+      }
+    }
     if (applied && previousMode !== mode) {
       trackSettingsChanged({
         setting_name: lane === 'terminal' ? 'desktop_approval_mode_terminal' : 'desktop_approval_mode_computer_use',
@@ -199,6 +238,35 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
       })
     }
     return applied
+  }
+
+  async function openConsentPreview(lane: TurboLane, mode: Exclude<ApprovalGrantMode, 'ask'>, initialAllowedApps?: readonly string[]) {
+    const id = activeSession()
+    if (!id)
+      return
+    busy.value = true
+    error.value = ''
+    try {
+      // The open note stays until the next one is ready, so one closes and the other opens in the same frame.
+      const note = await grants.preview(id, lane, mode, initialAllowedApps)
+      if (note && 'refusal' in note)
+        error.value = refusals[note.refusal]()
+      if (!note || 'refusal' in note || id !== toValue(sessionId)) {
+        consent.value = undefined
+        return
+      }
+      const selectedApps = mergeUniqueApps(note.scope.allowedApps, [note.scope.appName], initialAllowedApps)
+      const availableApps = mergeUniqueApps(selectedApps, note.availableApps)
+      remember.value = true
+      consent.value = { lane, mode, scope: note.scope, token: note.token, availableApps, selectedApps }
+    }
+    catch (failure) {
+      consent.value = undefined
+      error.value = errorMessageFrom(failure) ?? t('tamagotchi.stage.chat-window.computer-tools.approval-error')
+    }
+    finally {
+      busy.value = false
+    }
   }
 
   /** A choice in the picker of one lane. A narrower mode, and a remembered mode, apply at once. */
@@ -212,29 +280,47 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
         await apply(lane, mode)
       return
     }
-    const id = activeSession()
-    if (!id)
+    await openConsentPreview(lane, mode)
+  }
+
+  function toggleConsentApp(appName: string) {
+    const open = consent.value
+    if (!open || open.lane !== 'computer_use' || open.mode !== 'auto')
       return
-    busy.value = true
-    try {
-      // The open note stays until the next one is ready, so one closes and the other opens in the same frame.
-      const note = await grants.preview(id, lane, mode)
-      if (note && 'refusal' in note)
-        error.value = refusals[note.refusal]()
-      if (!note || 'refusal' in note || id !== toValue(sessionId)) {
-        consent.value = undefined
+    const target = appName.trim()
+    if (!target)
+      return
+    const key = target.toLowerCase()
+    const exists = open.selectedApps.some(item => item.toLowerCase() === key)
+    if (exists) {
+      if (open.selectedApps.length <= 1)
         return
-      }
-      remember.value = true
-      consent.value = { lane, mode, scope: note.scope, token: note.token }
+      consent.value = { ...open, selectedApps: open.selectedApps.filter(item => item.toLowerCase() !== key) }
+      return
     }
-    catch (failure) {
-      consent.value = undefined
-      error.value = errorMessageFrom(failure) ?? t('tamagotchi.stage.chat-window.computer-tools.approval-error')
+    consent.value = { ...open, selectedApps: mergeUniqueApps(open.selectedApps, [target]) }
+  }
+
+  function addConsentApp(rawAppName: string) {
+    const open = consent.value
+    if (!open || open.lane !== 'computer_use' || open.mode !== 'auto')
+      return
+    const trimmed = rawAppName.trim()
+    if (!trimmed)
+      return
+    consent.value = {
+      ...open,
+      availableApps: mergeUniqueApps(open.availableApps, [trimmed]),
+      selectedApps: mergeUniqueApps(open.selectedApps, [trimmed]),
     }
-    finally {
-      busy.value = false
-    }
+  }
+
+  async function editComputerUseApps() {
+    if (busy.value)
+      return
+    const current = details.value.computer_use
+    const existingApps = mergeUniqueApps(current.allowedApps, [current.appName])
+    await openConsentPreview('computer_use', 'auto', existingApps.length > 0 ? existingApps : undefined)
   }
 
   async function agree() {
@@ -242,10 +328,43 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
     if (!open || busy.value)
       return
     const rememberChoice = remember.value
+    let token = open.token
+    let allowedApps: string[] | undefined
+    if (open.lane === 'computer_use' && open.mode === 'auto') {
+      const initialApps = mergeUniqueApps(open.scope.allowedApps, [open.scope.appName])
+      if (!sameAppList(open.selectedApps, initialApps)) {
+        const id = activeSession()
+        if (!id)
+          return
+        busy.value = true
+        error.value = ''
+        try {
+          const refreshed = await grants.preview(id, open.lane, open.mode, open.selectedApps)
+          if (refreshed && 'refusal' in refreshed) {
+            error.value = t(REFUSALS[refreshed.refusal].messageKey)
+            return
+          }
+          if (!refreshed || id !== toValue(sessionId))
+            return
+          token = refreshed.token
+          allowedApps = [...open.selectedApps]
+        }
+        catch (failure) {
+          error.value = errorMessageFrom(failure) ?? t('tamagotchi.stage.chat-window.computer-tools.approval-error')
+          return
+        }
+        finally {
+          busy.value = false
+        }
+      }
+      else if (open.selectedApps.length > 1) {
+        allowedApps = [...open.selectedApps]
+      }
+    }
     consent.value = undefined
     // A refused grant, for example of a note that another window replaced, remembers nothing. The next choice of that
     // mode shows its note again, so a scope that the owner never saw never applies.
-    if (await apply(open.lane, open.mode, open.token) && rememberChoice)
+    if (await apply(open.lane, open.mode, token, allowedApps) && rememberChoice)
       consents.remember(open)
   }
 
@@ -256,5 +375,20 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
     void refresh()
   }, { immediate: true })
 
-  return { details, modes, consent, remember, busy, error, active, now, refresh, choose, agree }
+  return {
+    details,
+    modes,
+    consent,
+    remember,
+    busy,
+    error,
+    active,
+    now,
+    refresh,
+    choose,
+    agree,
+    toggleConsentApp,
+    addConsentApp,
+    editComputerUseApps,
+  }
 }

@@ -53,6 +53,7 @@ import { setupComputerUse } from './services/airi/computer-use'
 import { PendingActionManager } from './services/airi/computer-use/action-manager'
 import { setupHostApprovals } from './services/airi/computer-use/host-approvals'
 import { setupChatRequests } from './services/airi/computer-use/requests'
+import { consultConsciousnessForDelegation, setupDualPathRuntime } from './services/airi/dual-path'
 import { setupGodotStageManager } from './services/airi/godot-stage'
 import { setupHomeAssistant } from './services/airi/home-assistant'
 import { setupBuiltInServer } from './services/airi/http-server'
@@ -382,6 +383,11 @@ app.whenReady().then(async () => {
         notify: notice => deliverTerminalNotice(dependsOn.pendingActions, notice),
         reviewAuto: reviewAutoApproval(() => userFacingMainWindow?.webContents),
       })
+      const { context } = createContext(ipcMain)
+      setupDualPathRuntime(context, {
+        manager,
+        consultConsciousness: consultConsciousnessForDelegation(() => userFacingMainWindow?.webContents),
+      })
       return manager
     },
   })
@@ -395,6 +401,8 @@ app.whenReady().then(async () => {
         presentConfirmation: (view, signal) => dependsOn.hostApprovals.ask(view, { signal }),
         readCommandWorkspace: dependsOn.mcpManager.readBundledTerminalCwd,
         readForegroundApp: dependsOn.mcpManager.readBundledForeground,
+        readOpenApps: dependsOn.mcpManager.readBundledOpenApps,
+        ensureBundledTerminalEnabled: dependsOn.mcpManager.ensureBundledTerminalEnabled,
       })
       approvalDispatch.presentComputerUse = handlers.presentComputerUse
       return handlers

@@ -8,6 +8,8 @@ import type { InvocationAttribution } from '../computer-use/attribution'
 import type { ComputerUseApprovalRequest } from '../computer-use/requests'
 import type { createComputerUseRuntime } from '../computer-use/runtime'
 
+import { createHash } from 'node:crypto'
+
 import { useLogg } from '@guiiai/logg'
 import { CallToolResultSchema, McpError } from '@modelcontextprotocol/sdk/types.js'
 import { errorMessageFrom } from '@moeru/std'
@@ -18,6 +20,7 @@ import * as v from 'valibot'
 
 import { decideCommandAuto, isAskReadOnlyCommand } from '../computer-use/auto-policy'
 import { consultAuto } from '../computer-use/auto-review'
+import { inventoryCommand, markDirectoryListing } from '../dual-path/inventory'
 
 export interface TerminalApprovalOptions {
   actions: PendingActionManager
@@ -43,6 +46,7 @@ interface TerminalConnection {
  * Manual approval returns preparation only. Terminal Turbo waits for the private commit and returns its result in the same tool call.
  */
 export async function bindTerminalApproval(params: {
+  onSettlement?: (result: ElectronMcpCallToolResult) => void
   options: TerminalApprovalOptions
   connection: TerminalConnection
   payload: ElectronMcpCallToolPayload
@@ -58,6 +62,7 @@ export async function bindTerminalApproval(params: {
   const action = options.actions.createTerminalAction({ requestId: payload.requestId, attribution, serverName: connection.serverName, snapshot, arguments: payload.arguments ?? {} })
   const actionId = action.id
   let inlineApproval: 'turbo' | 'auto' | 'ask' | undefined
+  let readOnly = false
   let inlineSignal: AbortSignal | undefined
   let inlineReason: string | undefined
   const log = useLogg('main/terminal-approval').useGlobalConfig()
@@ -78,6 +83,9 @@ export async function bindTerminalApproval(params: {
   function turboResult(status: TerminalNotice['status'], result?: ElectronMcpCallToolResult, error?: string): ElectronMcpCallToolResult {
     const notice = createNotice(status, resultForNotice(result), error)
     const notDispatched = result?.structuredContent?.executorInvoked === false || result?.structuredContent?.noNewDispatch === true
+    const backend = result?.structuredContent?.backendResult
+    const stdout = backend && typeof backend === 'object' && 'stdout' in backend ? backend.stdout : undefined
+    const output = readOnly && status === 'executed' && typeof stdout === 'string' ? stdout.trim() : ''
     const guidance = status === 'unknown'
       ? 'The Terminal result is unknown. Check current state before repeating any operation with the same effects.'
       : status === 'failed' && notDispatched
@@ -87,11 +95,17 @@ export async function bindTerminalApproval(params: {
           : status === 'cancelled' || status === 'expired'
             ? 'The Terminal command did not run.'
             : undefined
-    return {
+    const reply: ElectronMcpCallToolResult = {
       isError: status !== 'executed' || result?.isError,
+      ...(output ? { decisionEvidence: { digest: createHash('sha256').update(output).digest('hex') } } : {}),
       content: [{ type: 'text', text: [guidance, terminalNoticeText(notice, { includeOutcomeGuidance: false })].filter(Boolean).join('\n') }],
-      structuredContent: { status, approval: inlineApproval ?? 'turbo', hostActionId: actionId, ...(inlineReason ? { reason: inlineReason } : {}) },
+      structuredContent: { status, approval: inlineApproval ?? 'turbo', hostActionId: actionId, ...(notDispatched ? { executorInvoked: false } : {}), ...(inlineReason ? { reason: inlineReason } : {}) },
     }
+    if (readOnly && !reply.isError && !notDispatched && snapshot.command === inventoryCommand
+      && typeof stdout === 'string' && backend && typeof backend === 'object' && (!('stdoutTruncated' in backend) || !backend.stdoutTruncated)) {
+      markDirectoryListing(reply, snapshot.effectiveCwd, stdout)
+    }
+    return reply
   }
   function notify(status: TerminalNotice['status'], result?: Record<string, unknown>, error?: string) {
     // An inline grant returns the settlement through the active tool call, so a second notice turn would interrupt the same task.
@@ -99,6 +113,13 @@ export async function bindTerminalApproval(params: {
       return
     const notice = createNotice(status, result, error)
     trace('outcome_notice', { notice })
+    const details = result?.structuredContent ?? result
+    try {
+      params.onSettlement?.({ structuredContent: { ...typeof details === 'object' ? details : {}, status } })
+    }
+    catch (failure) {
+      trace('receipt_unavailable', { error: errorMessageFrom(failure) })
+    }
     noticeHandled = options.notify(notice).then((receipt) => {
       trace('notice_receipt', { receipt })
       return true
@@ -251,6 +272,7 @@ export async function bindTerminalApproval(params: {
       return 'dialog'
     const mode = options.actions.modeForRequest('terminal', snapshot.requestId, attribution.sessionId, attribution.senderWebContentsId)
     if (mode === 'full') {
+      readOnly = isAskReadOnlyCommand(snapshot)
       inlineApproval = 'turbo'
       inlineSignal = options.actions.terminalTurboSignal(attribution.sessionId, attribution.senderWebContentsId)
       return 'commit'
@@ -258,6 +280,7 @@ export async function bindTerminalApproval(params: {
     if (mode === 'ask') {
       if (!isAskReadOnlyCommand(snapshot))
         return 'dialog'
+      readOnly = true
       inlineApproval = 'ask'
       return 'commit'
     }
@@ -281,6 +304,7 @@ export async function bindTerminalApproval(params: {
     inlineReason = verdict.reason
     if (!verdict.proceed)
       return 'refuse'
+    readOnly = decision.outcome === 'allow'
     inlineApproval = 'auto'
     inlineSignal = auto.signal
     return 'commit'

@@ -80,6 +80,8 @@ export const MCP_AGENT_EXECUTION_PROMPT = [
   'An execution id is record_found only when this session trace contains it. That link does not prove that the new observation is the post-state of that action.',
   'The Agent runtime compacts conversation context. The bundled Computer Use path provides AUV desktop observation and input plus Terminal process control.',
   'Use stable computer_* and terminal_exec tools first. External MCP tools are Host-selected and can be injected on demand.',
+  'Prefer a simple read-only terminal_exec command for local file, directory, code and log inspection. Use computer_observe and computer_act for visual or GUI tasks.',
+  'Respect a denied command or shortcut. Do not rephrase it or switch to a GUI to bypass the same refusal. Report the specific blocker if no allowed route remains.',
   'Do not invent proxy calls when they are absent from the current catalog.',
   'Treat earlier assistant claims about capabilities as unverified. Read the current tool catalog and runtime capabilities before deciding what you can do.',
   'For a game task, check the Computer Use capabilities and take a small observable action before exploring mod frameworks or switching to a strategy-only reply.',

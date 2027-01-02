@@ -8,6 +8,19 @@ import type { CommonContentPart, CompletionToolCall } from './chat'
 /** Describes whether generation usage came from the provider or a local fallback. */
 export type LlmUsageSource = 'reported' | 'estimated' | 'unavailable'
 
+/** Only the task owner supplies the final report and verifies the remaining work. */
+export type CompletionCheck
+  = | { status: 'verified' | 'blocked', text: string, replaceText?: boolean }
+    | { status: 'incomplete', remaining: number, text: string }
+    | { status: 'pass', text?: string }
+
+/** Read-only context passed to an escalation hook when a turn stalls and enters replanning. */
+export interface ReplanEscalationContext {
+  completedSteps: number
+  lastProgress: number
+  blockers: string[]
+}
+
 /** Provider-safe token usage emitted after one complete streamed generation. */
 export interface LlmUsage {
   inputTokens?: number
@@ -25,7 +38,8 @@ export type StreamEvent
     | ({ type: 'tool-call' } & CompletionToolCall)
     | { type: 'tool-error', toolCallId: string, result?: string | CommonContentPart[], isError: true }
     | { type: 'tool-result', toolCallId: string, result?: string | CommonContentPart[] }
-    | { type: 'step-limit', maxSteps: number, completedSteps: number }
+    | { type: 'step-checkpoint', decision: 'continue' | 'replan', completedSteps: number, lastProgress: number }
+    | { type: 'step-limit', maxSteps: number, completedSteps: number, reason?: 'stalled' }
     | { type: 'citations', citations: import('../messages/types').Citation[] }
     | { type: 'search', id: string, status: 'in_progress' | 'searching' | 'completed' | 'failed' }
     | { type: 'error', error: unknown }
@@ -36,9 +50,15 @@ export interface StreamOptions {
    * Maximum model decision steps in one generated turn.
    * Each step can contain any number of tool calls.
    * The runtime settles every call in the final step before it stores a checkpoint.
-   * @default 30
+   * When omitted, the runtime checks progress every 30 steps without a fixed total.
    */
   maxSteps?: number
+  /** Read task evidence after tools settle and on a final answer. Only incomplete tasks can continue. */
+  checkCompletion?: () => Promise<CompletionCheck>
+  /** Controls whether `checkCompletion` replaces streamed output (`'strict'`, default) or advises without suppressing it (`'advisory'`). */
+  completionCheckMode?: 'strict' | 'advisory'
+  /** Optional read-only escalation callback invoked at most once per stall when entering a replan. */
+  onReplanNeeded?: (ctx: ReplanEscalationContext) => Promise<string | undefined>
   /**
    * Receives the conversation that a model request carries, after the host prepared it, before the request goes out.
    * It runs for every model request of a send, so the host reads which results of tools the model sees now.

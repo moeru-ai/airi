@@ -5,7 +5,7 @@ import { getElectronEventaContext } from '@proj-airi/electron-vueuse'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
-import { electronGetWindowLifecycleState, electronWindowLifecycleChanged } from '../../shared/eventa'
+import { electronDualPathGpuActivityChanged, electronGetWindowLifecycleState, electronWindowLifecycleChanged } from '../../shared/eventa'
 
 export function createDefaultWindowLifecycleState(): ElectronWindowLifecycleState {
   return {
@@ -26,9 +26,26 @@ export function shouldPauseStageFromLifecycle(state: ElectronWindowLifecycleStat
 
 export const useStageWindowLifecycleStore = defineStore('stageWindowLifecycle', () => {
   const windowLifecycle = ref<ElectronWindowLifecycleState>(createDefaultWindowLifecycleState())
-  const stagePaused = computed(() => shouldPauseStageFromLifecycle(windowLifecycle.value))
+  const gpuBackpressurePaused = ref(false)
+  const stagePaused = computed(() => shouldPauseStageFromLifecycle(windowLifecycle.value) || gpuBackpressurePaused.value)
 
   let initialized = false
+  let backpressureSafetyTimer: ReturnType<typeof setTimeout> | undefined
+
+  function setGpuBackpressurePaused(busy: boolean) {
+    if (backpressureSafetyTimer) {
+      clearTimeout(backpressureSafetyTimer)
+      backpressureSafetyTimer = undefined
+    }
+    gpuBackpressurePaused.value = busy
+    if (busy) {
+      // Safety net so Live2D can never stay permanently paused if a main-process event drops.
+      backpressureSafetyTimer = setTimeout(() => {
+        gpuBackpressurePaused.value = false
+        backpressureSafetyTimer = undefined
+      }, 60_000)
+    }
+  }
 
   function updateWindowLifecycle(state: ElectronWindowLifecycleState) {
     windowLifecycle.value = { ...state }
@@ -46,6 +63,11 @@ export const useStageWindowLifecycleStore = defineStore('stageWindowLifecycle', 
         return
       updateWindowLifecycle(event.body)
     })
+    context.on(electronDualPathGpuActivityChanged, (event) => {
+      if (!event?.body)
+        return
+      setGpuBackpressurePaused(Boolean(event.body.busy))
+    })
 
     try {
       const getWindowLifecycleState = defineInvoke(context, electronGetWindowLifecycleState)
@@ -57,7 +79,9 @@ export const useStageWindowLifecycleStore = defineStore('stageWindowLifecycle', 
   }
 
   return {
+    gpuBackpressurePaused,
     initializeWindowLifecycleBridge,
+    setGpuBackpressurePaused,
     stagePaused,
     updateWindowLifecycle,
     windowLifecycle,

@@ -36,7 +36,7 @@ import ChatViewportLayout from './chat-viewport-layout.vue'
 import ContextInspector from './context-inspector.vue'
 import HostApprovalCards from './host-approval-cards.vue'
 
-import { electronAuthStartLogin, electronChatSessionShown, electronMcpGetRuntimeStatus, electronMcpListTools, electronOpenSettings } from '../../shared/eventa'
+import { electronAuthStartLogin, electronChatSessionShown, electronDualPathGetConfig, electronMcpGetRuntimeStatus, electronMcpListTools, electronOpenSettings } from '../../shared/eventa'
 import { COMPUTER_USE_READ_IMAGE_TOOL_NAME, COMPUTER_USE_TOOL_NAME } from '../../shared/eventa/computer-use'
 import { useCardWindows } from '../composables/use-card-windows'
 import { useChatHistoryTurn } from '../composables/use-chat-history-turn'
@@ -44,7 +44,7 @@ import { useHearingInputChannel } from '../composables/use-hearing-input-channel
 import { useHostApprovalChannel } from '../composables/use-host-approval-channel'
 import { useSessionApproval } from '../composables/use-session-approval'
 import { HostApprovals, hostApprovalsKey, toolCallIdsOf } from '../libs/host-approvals'
-import { artistryToolReferences, widgetToolReferences } from '../stores/tools'
+import { artistryToolReferences, useTamagotchiMcpToolsStore, widgetToolReferences } from '../stores/tools'
 import { IMAGE_JOURNAL_TOOL_NAME } from '../stores/tools/builtin/image-journal'
 import { WEATHER_TOOL_NAME } from '../stores/tools/builtin/weather'
 import { matchesMcpToolId } from '../utils/mcp-tool-id'
@@ -169,7 +169,27 @@ const { activeTurns, backgroundTasks } = storeToRefs(chatStore)
 const { windowCharacter, windowCharacterId } = storeToRefs(windowCharacterStore)
 /** A device without characters shows how to create one in place of the history. */
 const noCharacter = computed(() => airiCardStore.ready && !windowCharacter.value)
-const { activeChatReady: chatReady, activeChatArchived: chatArchived } = storeToRefs(chatStore)
+const { activeChatReady: storeChatReady, activeChatArchived: chatArchived } = storeToRefs(chatStore)
+const getDualPathConfig = useElectronEventaInvoke(electronDualPathGetConfig)
+const localMainChatBrainActive = shallowRef(false)
+async function refreshLocalMainChatBrain() {
+  try {
+    const cfg = await getDualPathConfig()
+    localMainChatBrainActive.value = cfg?.activePath === 'open-local' && cfg?.features?.useLocalMainChatBrain === true
+  }
+  catch {
+    localMainChatBrainActive.value = false
+  }
+}
+void refreshLocalMainChatBrain()
+function handleWindowFocus() {
+  void refreshLocalMainChatBrain()
+}
+window.addEventListener('focus', handleWindowFocus)
+onScopeDispose(() => window.removeEventListener('focus', handleWindowFocus))
+// Follower windows (e.g. `#/chat-floating`) do not mount the leader's HostChatBridge, so mirror the
+// persisted local main-brain setting here to avoid showing the cloud login gate when running offline.
+const chatReady = computed(() => storeChatReady.value || (!noCharacter.value && localMainChatBrainActive.value))
 const { t } = useI18n()
 const openSettings = useElectronEventaInvoke(electronOpenSettings)
 const startLogin = useElectronEventaInvoke(electronAuthStartLogin)
@@ -217,7 +237,15 @@ const desktopGapLabel = computed(() => {
 /** The MCP settings can close every gap except a platform without desktop input. */
 const desktopGapInSettings = computed(() => !desktopAvailable.value && desktopGap.value !== undefined && desktopGap.value !== 'no-control')
 // The approval of the desktop tools in this chat. A wider mode shows its note in the menu before Main grants it.
-const approval = useSessionApproval(activeSessionId)
+const mcpToolsStore = useTamagotchiMcpToolsStore()
+const approval = useSessionApproval(activeSessionId, {
+  onGrantApplied: async (_lane, mode) => {
+    if (mode === 'full') {
+      await mcpToolsStore.refresh().catch(() => {})
+      await refreshDesktopGap()
+    }
+  },
+})
 
 /** Sends a message of the owner with the tools of the desktop chat. The composer and the actions of a reply use it. */
 function sendToChat(payload: ChatSubmitPayload) {
@@ -309,6 +337,8 @@ async function handleSend() {
   if (commandMenu.value?.holdSend())
     return
 
+  if (!chatReady.value && hasSubmission.value)
+    await refreshLocalMainChatBrain()
   // The draft stays in the composer while the setup callout or the archived callout is shown.
   if (voiceActive.value || readingImages.value.length || !chatReady.value || chatArchived.value)
     return
@@ -752,7 +782,7 @@ defineExpose({
           >
             <span :class="['i-solar:paperclip-bold-duotone h-5 w-5']" />
           </GhostButton>
-          <DropdownMenu side="top" :content-class="['w-80']" @update:open="$event ? (approval.refresh(), refreshDesktopGap()) : (approval.consent.value = undefined)">
+          <DropdownMenu side="top" :content-class="['w-80', 'max-h-[calc(100vh-5rem)]', 'overflow-y-auto']" @update:open="$event ? (approval.refresh(), refreshDesktopGap()) : (approval.consent.value = undefined)">
             <template #trigger>
               <GhostButton
                 size="unset"
@@ -791,6 +821,9 @@ defineExpose({
               @agree="approval.agree()"
               @dismiss="approval.consent.value = undefined"
               @update:remember="approval.remember.value = $event"
+              @toggle-app="approval.toggleConsentApp($event)"
+              @add-app="approval.addConsentApp($event)"
+              @edit-apps="approval.editComputerUseApps()"
             />
             <p v-if="approval.error.value" :class="['px-2 py-1.5 break-words text-xs text-red-600 dark:text-red-400']" role="alert">
               {{ approval.error.value }}

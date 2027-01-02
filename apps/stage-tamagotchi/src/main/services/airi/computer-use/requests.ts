@@ -22,11 +22,13 @@ const sessionGrantSchema = v.strictObject({
   lane: turboLaneSchema,
   mode: approvalGrantModeSchema,
   token: v.optional(v.string()),
+  allowedApps: v.optional(v.array(v.string())),
 })
 const sessionGrantPreviewSchema = v.strictObject({
   sessionId: chatRequestSchema.entries.sessionId,
   lane: turboLaneSchema,
   mode: v.picklist(['auto', 'full']),
+  allowedApps: v.optional(v.array(v.string())),
 })
 const sessionGrantDetailsSchema = v.strictObject({
   sessionId: chatRequestSchema.entries.sessionId,
@@ -48,7 +50,9 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
   isChatWindow: (window: BrowserWindow) => boolean
   presentConfirmation: (view: ConfirmationApprovalView, signal?: AbortSignal) => Promise<boolean>
   readCommandWorkspace?: () => Promise<string | undefined>
-  readForegroundApp?: () => Promise<{ appName: string, windowTitle?: string } | undefined>
+  readForegroundApp?: () => Promise<{ appName: string, windowTitle?: string, isSelf?: boolean } | undefined>
+  readOpenApps?: () => Promise<string[]>
+  ensureBundledTerminalEnabled?: () => Promise<{ enabled: boolean, started: boolean }>
 }) {
   const documents = new RuntimeDocuments(senderId => actions.cancelBySender(senderId))
   const surfaces = new ChatSurfaces(sources)
@@ -69,9 +73,9 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
     })
   }
 
-  answerChatWindow(sessionApprovalGrantPreview, sessionGrantPreviewSchema, (runtime, { sessionId, lane, mode }) => grants.preview(runtime, sessionId, lane, mode))
+  answerChatWindow(sessionApprovalGrantPreview, sessionGrantPreviewSchema, (runtime, { sessionId, lane, mode, allowedApps }) => grants.preview(runtime, sessionId, lane, mode, allowedApps))
   answerChatWindow(sessionApprovalGrantDetails, sessionGrantDetailsSchema, (runtime, { sessionId, lane }) => actions.grantDetails(lane, sessionId, runtime.id))
-  answerChatWindow(sessionApprovalGrant, sessionGrantSchema, (runtime, { sessionId, lane, mode, token }) => grants.grant(runtime, sessionId, lane, mode, token))
+  answerChatWindow(sessionApprovalGrant, sessionGrantSchema, (runtime, { sessionId, lane, mode, token, allowedApps }) => grants.grant(runtime, sessionId, lane, mode, token, allowedApps))
 
   async function presentComputerUse(request: ComputerUseApprovalRequest, signal?: AbortSignal) {
     const runtime = surfaces.runtime()

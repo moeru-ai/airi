@@ -18,15 +18,16 @@ export const autoGrantUnavailableReasonSchema = v.picklist(['workspace_unavailab
 export type AutoGrantUnavailableReason = v.InferOutput<typeof autoGrantUnavailableReasonSchema>
 export type ApprovalGrantResult = ApprovalGrantMode | { unavailableReason: AutoGrantUnavailableReason } | false
 /** `token` names the preview whose scope the owner agreed to. A grant without one reads the scope when it applies. */
-export const sessionApprovalGrant = defineInvokeEventa<ApprovalGrantResult, { sessionId: string, lane: TurboLane, mode: ApprovalGrantMode, token?: string }>('eventa:invoke:terminal-approval:session-grant')
-/** The scope that a mode shows in its consent: the workspace of Command Auto, or the app of Computer Use Auto. */
+export const sessionApprovalGrant = defineInvokeEventa<ApprovalGrantResult, { sessionId: string, lane: TurboLane, mode: ApprovalGrantMode, token?: string, allowedApps?: string[] }>('eventa:invoke:terminal-approval:session-grant')
+/** The scope that a mode shows in its consent: the workspace of Command Auto, or the app(s) of Computer Use Auto. */
 export interface ApprovalGrantScope {
   workspaceRoot?: string
   appName?: string
+  allowedApps?: string[]
 }
-export type ApprovalGrantPreview = (ApprovalGrantScope & { token: string }) | { unavailableReason: AutoGrantUnavailableReason } | false
+export type ApprovalGrantPreview = (ApprovalGrantScope & { token: string, availableApps?: string[] }) | { unavailableReason: AutoGrantUnavailableReason } | false
 /** Main freezes the scope that the consent shows. The grant that brings back its token keeps that scope. */
-export const sessionApprovalGrantPreview = defineInvokeEventa<ApprovalGrantPreview, { sessionId: string, lane: TurboLane, mode: Exclude<ApprovalGrantMode, 'ask'> }>('eventa:invoke:terminal-approval:session-grant-preview')
+export const sessionApprovalGrantPreview = defineInvokeEventa<ApprovalGrantPreview, { sessionId: string, lane: TurboLane, mode: Exclude<ApprovalGrantMode, 'ask'>, allowedApps?: string[] }>('eventa:invoke:terminal-approval:session-grant-preview')
 export interface ApprovalGrantDetails extends ApprovalGrantScope {
   mode: ApprovalGrantMode
   /** When Auto returns to Ask, in milliseconds since the epoch. */

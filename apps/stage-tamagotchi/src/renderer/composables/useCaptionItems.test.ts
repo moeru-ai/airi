@@ -59,12 +59,12 @@ describe('useCaptionItems', () => {
     try {
       const captions = useCaptionItems({ ttlMs: 1000 })
 
-      captions.add({ operation: 'replace', type: 'caption-speaker', text: '今天天气很号' })
+      captions.add({ operation: 'replace', type: 'caption-speaker', text: 'Today weather is goad' })
       vi.advanceTimersByTime(500)
-      captions.add({ operation: 'replace', type: 'caption-speaker', text: '今天天气很好' })
+      captions.add({ operation: 'replace', type: 'caption-speaker', text: 'Today weather is good' })
 
       expect(captions.items.value).toHaveLength(1)
-      expect(captions.items.value[0]?.text).toBe('今天天气很好')
+      expect(captions.items.value[0]?.text).toBe('Today weather is good')
 
       vi.advanceTimersByTime(500)
 

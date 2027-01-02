@@ -53,6 +53,7 @@ function createMcpManagerMock() {
     openConfigFile: vi.fn<McpManager['openConfigFile']>(),
     applyAndRestart: vi.fn<McpManager['applyAndRestart']>(async () => ({ path: '', started: [], failed: [], skipped: [] })),
     onToolsChanged: vi.fn<McpManager['onToolsChanged']>(() => vi.fn()),
+    ensureBundledTerminalEnabled: vi.fn<McpManager['ensureBundledTerminalEnabled']>(async () => ({ enabled: true, started: false })),
     listTools: vi.fn<McpManager['listTools']>(),
     callTool: vi.fn<McpManager['callTool']>(async () => ({})),
     stopAll: vi.fn<McpManager['stopAll']>(),
@@ -62,6 +63,7 @@ function createMcpManagerMock() {
     testServer: vi.fn<McpManager['testServer']>(),
     readBundledTerminalCwd: vi.fn<McpManager['readBundledTerminalCwd']>(async () => undefined),
     readBundledForeground: vi.fn<McpManager['readBundledForeground']>(async () => undefined),
+    readBundledOpenApps: vi.fn<McpManager['readBundledOpenApps']>(async () => []),
     readGroundingCandidate: vi.fn<McpManager['readGroundingCandidate']>(async () => undefined),
   } satisfies McpManager
 }

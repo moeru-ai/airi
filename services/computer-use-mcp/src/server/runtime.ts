@@ -15,6 +15,7 @@ import { createAuvExecutor } from '../executors/auv'
 import { createDryRunExecutor } from '../executors/dry-run'
 import { createLinuxX11Executor } from '../executors/linux-x11'
 import { createMacOSLocalExecutor } from '../executors/macos-local'
+import { createWindowsNativeExecutor } from '../executors/windows-native'
 import { ComputerUseSession } from '../session'
 import { RunStateManager } from '../state'
 import { TaskMemoryManager } from '../task-memory/manager'
@@ -69,6 +70,13 @@ function createExecutor(config: ComputerUseConfig, options: ComputerUseServerOpt
       throw new Error('auv-wayland requires a Linux Wayland session with WAYLAND_DISPLAY set')
 
     return createAuvExecutor(config)
+  }
+
+  if (config.executor === 'windows-native') {
+    if (platform !== 'win32') {
+      throw new Error(`windows-native executor requires a win32 host, current platform is ${platform}`)
+    }
+    return createWindowsNativeExecutor(config)
   }
 
   if (config.executor === 'linux-x11')
