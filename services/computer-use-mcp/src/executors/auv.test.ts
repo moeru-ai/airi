@@ -196,6 +196,41 @@ describe('aUV Windows executor', () => {
     await expect(readFile(screenshot.path)).resolves.toEqual(compactJpeg)
   })
 
+  it('retains the PNG capture when optional JPEG fallback fails with a non-cancellation error', async () => {
+    const { executor, calls } = await createExecutor()
+    const oversizedPng = Buffer.concat([Buffer.from(pngBase64, 'base64'), Buffer.alloc(MAX_AUV_PNG_BYTES)])
+    calls.image
+      .mockResolvedValueOnce({ data: oversizedPng, encoding: ImageEncoding.PNG, width: 1, height: 1 })
+      .mockRejectedValueOnce(new Error('JPEG encoding unsupported'))
+
+    const screenshot = await executor.takeScreenshot({ label: 'jpeg-fallback-error' })
+
+    expect(calls.image).toHaveBeenCalledTimes(2)
+    expect(screenshot.path.endsWith('.png')).toBe(true)
+    expect(screenshot).toMatchObject({
+      mimeType: 'image/png',
+      width: 1,
+      height: 1,
+      placeholder: false,
+    })
+    expect((await readFile(screenshot.path)).equals(oversizedPng)).toBe(true)
+  })
+
+  it('rethrows cancellation when optional JPEG fallback is aborted', async () => {
+    const { executor, calls } = await createExecutor()
+    const controller = new AbortController()
+    const oversizedPng = Buffer.alloc(MAX_AUV_PNG_BYTES + 1, 0x41)
+    calls.image
+      .mockResolvedValueOnce({ data: oversizedPng, encoding: ImageEncoding.PNG, width: 1920, height: 1080 })
+      .mockImplementationOnce(async () => {
+        controller.abort()
+        throw Object.assign(new Error('Capture aborted'), { name: 'AbortError' })
+      })
+
+    await expect(executor.takeScreenshot({ label: 'jpeg-fallback-abort' }, { signal: controller.signal })).rejects.toThrow('Capture aborted')
+    expect(calls.image).toHaveBeenCalledTimes(2)
+  })
+
   it('targets clicks, text, keys, and scrolling to a fresh approved window', async () => {
     const { executor, client, calls } = await createExecutor()
     const controller = new AbortController()
