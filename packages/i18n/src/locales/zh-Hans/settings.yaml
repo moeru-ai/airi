@@ -2865,6 +2865,12 @@ pages:
               description: 可在控制台获取的 App ID
               label: 应用 ID
         title: 火山引擎
+      volcengine-agent-plan:
+        description: 火山引擎 Agent Plan
+        models:
+          legacy:
+            description: 此旧版 Agent Plan 模型即将停止服务，请切换到当前受支持的模型。
+        title: 火山引擎 Agent Plan
       volcengine-coding-plan:
         description: 火山引擎 Coding Plan
         models:

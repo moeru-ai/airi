@@ -4,9 +4,10 @@ import type { LanguageModel, LanguageModelOptions, TextEvent, Message as V1Messa
 import type { Conversation } from '../messages/types'
 import type { Message } from '../types/chat'
 
+import { getDefinedProvider, getGenerationProvider } from '@proj-airi/provider-inference'
 import { XSAIError } from '@xsai/shared'
 import { tool } from '@xsai/text'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { chatMessagesToTurns, conversationToChatMessages } from '../messages/chat-completions'
 import { NetworkFailure } from './failure'
@@ -183,6 +184,50 @@ it('clears provider credentials and request transport after a tool switches prov
     { apiKey: 'first-secret', baseURL: 'https://first.example/v1/', reasoningEffort: 'high' },
     { apiKey: undefined, baseURL: 'https://second.example/v1/', reasoningEffort: undefined },
   ])
+})
+
+describe('catalog model prefixes', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  // https://github.com/moeru-ai/airi/issues/3432
+  it.each([
+    ['fixed', false],
+    ['resolved', true],
+  ])('sends the bare Agent Plan model ID on each step with %s step settings (Issue #3432)', async (_label, resolvesSteps) => {
+    const requests: Array<{ url: string, model: string }> = []
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init)
+      requests.push({ url: request.url, model: (await request.json()).model })
+      const choice = requests.length === 1
+        ? { index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: 'call-1', type: 'function', function: { name: 'lookup', arguments: '{}' } }] }, finish_reason: 'tool_calls' }
+        : { index: 0, delta: { role: 'assistant', content: 'Finished' }, finish_reason: 'stop' }
+      return new Response(`data: ${JSON.stringify({ choices: [choice] })}\n\ndata: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+    })
+
+    const definition = getDefinedProvider('volcengine-agent-plan')
+    if (!definition)
+      throw new Error('Volcengine Agent Plan is not registered.')
+    const baseUrl = 'https://ark.cn-beijing.volces.com/api/plan/v3'
+    const chatProvider = getGenerationProvider(await definition.createProvider({ apiKey: 'test-key', baseUrl }))
+    if (!chatProvider)
+      throw new Error('Volcengine Agent Plan must support chat.')
+
+    const model = 'volcengine-agent-plan/glm-5.4'
+    const tools = [tool({ name: 'lookup', inputSchema: { type: 'object', properties: {} }, execute: () => 'found' })]
+    await streamFrom({
+      model,
+      chatProvider,
+      conversation: { turns: chatMessagesToTurns([{ role: 'user', content: 'Look it up.' }]) },
+      options: resolvesSteps
+        ? { resolveStep: async () => ({ model, chatProvider, providerId: 'volcengine-agent-plan', systemPrompt: '', tools }) }
+        : { tools },
+    })
+
+    const expectedRequest = { url: `${baseUrl}/chat/completions`, model: 'glm-5.4' }
+    expect(requests).toEqual([expectedRequest, expectedRequest])
+  })
 })
 
 describe('streamFrom tool errors', () => {
