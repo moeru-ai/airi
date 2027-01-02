@@ -4,7 +4,10 @@ import { providerAlibabaBailian, providerAlibabaBailianIntl } from '.'
 import { getGenerationProvider } from '../../../types'
 
 /** Sends one request and returns its body. The stub ends the stream at once. */
-async function requestBodyOf(config: Parameters<typeof providerAlibabaBailian.createProvider>[0], provider = providerAlibabaBailian) {
+async function requestBodyOf(
+  config: Parameters<typeof providerAlibabaBailian.createProvider>[0],
+  provider: typeof providerAlibabaBailian | typeof providerAlibabaBailianIntl = providerAlibabaBailian,
+) {
   let body: Record<string, unknown> | undefined
   vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
     body = JSON.parse(await request.clone().text()) as Record<string, unknown>
@@ -18,7 +21,7 @@ async function requestBodyOf(config: Parameters<typeof providerAlibabaBailian.cr
   return { body: body ?? {}, request }
 }
 
-describe('Alibaba Cloud Bailian web search', () => {
+describe('alibaba Cloud Bailian web search', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
   })

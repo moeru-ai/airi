@@ -63,6 +63,7 @@ it('declares the hosted search tool on Messages, keeps its citations, and replay
     chatProvider,
     conversation: { turns: user },
     options: {
+      maxTokens: 1024,
       onGeneratedTurn: (turn) => {
         generatedTurn = turn
       },
@@ -78,7 +79,7 @@ it('declares the hosted search tool on Messages, keeps its citations, and replay
     citations: [{ url: 'https://weather.example/report', title: 'Weather report', startIndex: 0, endIndex: 6 }],
   }))
 
-  await streamFrom({ model: 'claude-test', chatProvider, conversation: { turns: [...user, structuredClone(generatedTurn)] } })
+  await streamFrom({ model: 'claude-test', chatProvider, conversation: { turns: [...user, structuredClone(generatedTurn)] }, options: { maxTokens: 1024 } })
   const replayed = requests[1].messages.find(message => message.role === 'assistant')?.content
   expect(replayed).toEqual(expect.arrayContaining([search, results, expect.objectContaining({ type: 'text', text: 'Sunny.' })]))
 })
