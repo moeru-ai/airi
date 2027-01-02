@@ -1,11 +1,10 @@
 import type { ListVoicesOptions, UnElevenLabsOptions, VoiceProviderWithExtraOptions } from 'unspeech'
 
-import type { ProviderContext } from '../../../types'
+import type { ProviderContext, SpeechProvider } from '../../../types'
 
 import { createUnElevenLabs, listVoices } from 'unspeech'
 import { z } from 'zod'
 
-import { adaptLegacySpeechProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 import { models as elevenLabsModels } from './list-models'
 
@@ -89,9 +88,8 @@ export const providerElevenLabs = defineProvider<ElevenLabsConfig, 'elevenlabs'>
     }),
   }),
   createProvider(config) {
-    return adaptLegacySpeechProvider(
-      createUnElevenLabs(config.apiKey.trim(), config.baseUrl?.trim() ?? 'https://unspeech.hyp3r.link/v1/') as unknown as Parameters<typeof adaptLegacySpeechProvider>[0],
-    )
+    const provider = createUnElevenLabs(config.apiKey.trim(), config.baseUrl?.trim() ?? 'https://unspeech.hyp3r.link/v1/')
+    return provider as typeof provider & SpeechProvider
   },
 
   validationRequiredWhen: config => Boolean(config.apiKey?.trim() && config.baseUrl?.trim()),

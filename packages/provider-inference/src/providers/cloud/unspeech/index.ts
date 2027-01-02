@@ -7,7 +7,7 @@ import type {
   VoiceProviderWithExtraOptions,
 } from 'unspeech'
 
-import type { ProviderContext, ProviderTranslator } from '../../../types'
+import type { ProviderContext, ProviderTranslator, SpeechProvider } from '../../../types'
 
 import {
   createUnAlibabaCloud,
@@ -18,7 +18,6 @@ import {
 } from 'unspeech'
 import { z } from 'zod'
 
-import { adaptLegacySpeechProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const unspeechConfigSchema = z.object({
@@ -30,12 +29,25 @@ const microsoftSpeechConfigSchema = unspeechConfigSchema.extend({
   region: z.string().optional(),
 })
 
+/**
+ * Model Studio regions. An API key works only in its own region, and the
+ * international console issues Singapore keys.
+ *
+ * @see https://www.alibabacloud.com/help/en/model-studio/cosyvoice-websocket-api
+ */
+const alibabaRegions = ['cn-beijing', 'ap-southeast-1'] as const
+
+const alibabaSpeechConfigSchema = unspeechConfigSchema.extend({
+  region: z.enum(alibabaRegions).default('cn-beijing'),
+})
+
 const volcengineSpeechConfigSchema = unspeechConfigSchema.extend({
   app: z.object({ appId: z.string() }),
 })
 
 type UnspeechConfig = z.input<typeof unspeechConfigSchema>
 type MicrosoftSpeechConfig = z.input<typeof microsoftSpeechConfigSchema>
+type AlibabaSpeechConfig = z.input<typeof alibabaSpeechConfigSchema>
 type VolcengineSpeechConfig = z.input<typeof volcengineSpeechConfigSchema>
 
 function createUnspeechConfigSchema(schema: typeof volcengineSpeechConfigSchema, t: ProviderTranslator): typeof volcengineSpeechConfigSchema
@@ -125,7 +137,10 @@ export const providerDeepgramTts = defineProvider<UnspeechConfig, 'deepgram-tts'
   tasks: ['text-to-speech'],
   icon: 'i-simple-icons:deepgram',
   createProviderConfig: ({ t }) => createUnspeechConfigSchema(unspeechConfigSchema, t),
-  createProvider: config => adaptLegacySpeechProvider(createUnDeepgram(config.apiKey.trim(), config.baseUrl?.trim() ?? '') as unknown as Parameters<typeof adaptLegacySpeechProvider>[0]),
+  createProvider: (config) => {
+    const provider = createUnDeepgram(config.apiKey.trim(), config.baseUrl?.trim() ?? '')
+    return provider as typeof provider & SpeechProvider
+  },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim() && config.baseUrl?.trim()),
   validators: createUnspeechValidators('deepgram-tts'),
   extraMethods: {
@@ -159,7 +174,10 @@ export const providerMicrosoftSpeech = defineProvider<MicrosoftSpeechConfig, 'mi
   tasks: ['text-to-speech'],
   iconColor: 'i-lobe-icons:microsoft',
   createProviderConfig: ({ t }) => createUnspeechConfigSchema(microsoftSpeechConfigSchema, t),
-  createProvider: config => adaptLegacySpeechProvider(createUnMicrosoft(config.apiKey.trim(), config.baseUrl?.trim() ?? '') as unknown as Parameters<typeof adaptLegacySpeechProvider>[0]),
+  createProvider: (config) => {
+    const provider = createUnMicrosoft(config.apiKey.trim(), config.baseUrl?.trim() ?? '')
+    return provider as typeof provider & SpeechProvider
+  },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim() && config.baseUrl?.trim()),
   validators: createUnspeechValidators('microsoft-speech'),
   extraMethods: {
@@ -180,7 +198,7 @@ export const providerMicrosoftSpeech = defineProvider<MicrosoftSpeechConfig, 'mi
   },
 })
 
-export const providerAlibabaCloudModelStudio = defineProvider<UnspeechConfig, 'alibaba-cloud-model-studio'>({
+export const providerAlibabaCloudModelStudio = defineProvider<AlibabaSpeechConfig, 'alibaba-cloud-model-studio'>({
   id: 'alibaba-cloud-model-studio',
   name: 'Alibaba Cloud Model Studio',
   nameLocalize: ({ t }) => t('settings.pages.providers.provider.alibaba-cloud-model-studio.title'),
@@ -188,19 +206,44 @@ export const providerAlibabaCloudModelStudio = defineProvider<UnspeechConfig, 'a
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.alibaba-cloud-model-studio.description'),
   tasks: ['text-to-speech'],
   iconColor: 'i-lobe-icons:alibabacloud',
-  createProviderConfig: ({ t }) => createUnspeechConfigSchema(unspeechConfigSchema, t),
-  createProvider: config => adaptLegacySpeechProvider(createUnAlibabaCloud(config.apiKey.trim(), config.baseUrl?.trim() ?? '') as unknown as Parameters<typeof adaptLegacySpeechProvider>[0]),
+  createProviderConfig: ({ t }) => createUnspeechConfigSchema(unspeechConfigSchema, t).extend({
+    region: alibabaSpeechConfigSchema.shape.region.meta({
+      type: 'select',
+      options: alibabaRegions.map(region => ({
+        label: t(`settings.pages.providers.provider.alibaba-cloud-model-studio.fields.field.region.options.${region}`),
+        value: region,
+      })),
+      labelLocalized: t('settings.pages.providers.provider.alibaba-cloud-model-studio.fields.field.region.label'),
+      descriptionLocalized: t('settings.pages.providers.provider.alibaba-cloud-model-studio.fields.field.region.description'),
+    }),
+  }),
+  createProvider: (config) => {
+    const provider = createUnAlibabaCloud(config.apiKey.trim(), config.baseUrl?.trim() ?? '')
+    const region = config.region ?? 'cn-beijing'
+
+    // Every speech request carries the configured region.
+    return {
+      ...provider,
+      // The SDK types models as `cosyvoice-*`, and listModels returns only such ids.
+      speech: (model: string, options?: UnAlibabaCloudOptions) => provider.speech(model as Parameters<typeof provider.speech>[0], { ...options, region }),
+    } satisfies SpeechProvider<UnAlibabaCloudOptions>
+  },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim() && config.baseUrl?.trim()),
   validators: createUnspeechValidators('alibaba-cloud-model-studio'),
   extraMethods: {
-    listModels: async () => [
-      { id: 'cosyvoice-v1', name: 'CosyVoice', provider: 'alibaba-cloud-model-studio', description: '', deprecated: false },
-      { id: 'cosyvoice-v2', name: 'CosyVoice (New)', provider: 'alibaba-cloud-model-studio', description: '', deprecated: false },
+    // Singapore offers only the cosyvoice-v3 models.
+    // https://help.aliyun.com/zh/model-studio/cosyvoice-voice-list
+    listModels: async config => [
+      { id: 'cosyvoice-v3-flash', name: 'CosyVoice v3 Flash', provider: 'alibaba-cloud-model-studio', description: '', deprecated: false },
+      { id: 'cosyvoice-v3-plus', name: 'CosyVoice v3 Plus', provider: 'alibaba-cloud-model-studio', description: '', deprecated: false },
+      ...(config.region === 'ap-southeast-1'
+        ? []
+        : [{ id: 'cosyvoice-v2', name: 'CosyVoice v2', provider: 'alibaba-cloud-model-studio', description: '', deprecated: false }]),
     ],
-    voiceCatalogConfig: ({ apiKey, baseUrl }) => ({ apiKey, baseUrl }),
+    voiceCatalogConfig: ({ apiKey, baseUrl, region }) => ({ apiKey, baseUrl, region }),
     listVoices: async (config) => {
       const provider = createUnAlibabaCloud(config.apiKey.trim(), config.baseUrl?.trim() ?? '') as VoiceProviderWithExtraOptions<UnAlibabaCloudOptions>
-      const voices = await listVoices(toListVoicesOptions(provider))
+      const voices = await listVoices(toListVoicesOptions(provider, { region: config.region ?? 'cn-beijing' }))
       return voices.map(voice => ({
         id: voice.id,
         name: voice.name,
@@ -223,7 +266,10 @@ export const providerVolcengineSpeech = defineProvider<VolcengineSpeechConfig, '
   tasks: ['text-to-speech'],
   iconColor: 'i-lobe-icons:volcengine',
   createProviderConfig: ({ t }) => createUnspeechConfigSchema(volcengineSpeechConfigSchema, t),
-  createProvider: config => adaptLegacySpeechProvider(createUnVolcengine(config.apiKey.trim(), config.baseUrl?.trim() ?? '') as unknown as Parameters<typeof adaptLegacySpeechProvider>[0]),
+  createProvider: (config) => {
+    const provider = createUnVolcengine(config.apiKey.trim(), config.baseUrl?.trim() ?? '')
+    return provider as typeof provider & SpeechProvider
+  },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim() && config.baseUrl?.trim() && config.app?.appId.trim()),
   validators: createUnspeechValidators<VolcengineSpeechConfig>('volcengine', true),
   extraMethods: {

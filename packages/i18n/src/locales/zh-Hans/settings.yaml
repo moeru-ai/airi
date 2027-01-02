@@ -2536,6 +2536,14 @@ pages:
       browser-local-audio-speech:
         title: 浏览器内（本地）
       alibaba-cloud-model-studio:
+        fields:
+          field:
+            region:
+              description: API 密钥所属的地域。国际版控制台创建的密钥属于新加坡。
+              label: 地域
+              options:
+                ap-southeast-1: 新加坡（国际版）
+                cn-beijing: 北京（中国内地）
         title: 阿里百炼
       amazon-bedrock:
         config:

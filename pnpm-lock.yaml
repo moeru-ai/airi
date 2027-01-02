@@ -1425,8 +1425,8 @@ catalogs:
       version: 4.1.12
   xsai:
     unspeech:
-      specifier: ^0.1.20
-      version: 0.1.20
+      specifier: ^0.1.24
+      version: 0.1.24
     xsai-chromium-prompt:
       specifier: ~1.0.0-beta.1
       version: 1.0.0-beta.1
@@ -1857,7 +1857,7 @@ importers:
         version: 11.0.5
       unspeech:
         specifier: catalog:xsai
-        version: 0.1.20
+        version: 0.1.24
       uuid:
         specifier: 'catalog:'
         version: 14.0.3
@@ -2519,7 +2519,7 @@ importers:
         version: 4.3.1(@nuxt/kit@3.21.11(magicast@0.5.5))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))
       unspeech:
         specifier: catalog:xsai
-        version: 0.1.20
+        version: 0.1.24
       uqr:
         specifier: 'catalog:'
         version: 0.1.3
@@ -2883,7 +2883,7 @@ importers:
         version: 11.0.5
       unspeech:
         specifier: catalog:xsai
-        version: 0.1.20
+        version: 0.1.24
       uqr:
         specifier: 'catalog:'
         version: 0.1.3
@@ -3286,7 +3286,7 @@ importers:
         version: 11.0.5
       unspeech:
         specifier: catalog:xsai
-        version: 0.1.20
+        version: 0.1.24
       uuid:
         specifier: 'catalog:'
         version: 14.0.3
@@ -4681,7 +4681,7 @@ importers:
         version: 1.3.2
       unspeech:
         specifier: catalog:xsai
-        version: 0.1.20
+        version: 0.1.24
       valibot:
         specifier: 'catalog:'
         version: 1.6.0(typescript@6.0.3)
@@ -4934,7 +4934,7 @@ importers:
         version: 2.12.0(vue@3.5.48(typescript@6.0.3))
       unspeech:
         specifier: catalog:xsai
-        version: 0.1.20
+        version: 0.1.24
       unstorage:
         specifier: 'catalog:'
         version: 1.17.6(idb-keyval@6.3.0)
@@ -5079,7 +5079,7 @@ importers:
         version: 4.1.2(vue@3.5.48(typescript@6.0.3))
       unspeech:
         specifier: catalog:xsai
-        version: 0.1.20
+        version: 0.1.24
       vue:
         specifier: 'catalog:'
         version: 3.5.48(typescript@6.0.3)
@@ -5510,7 +5510,7 @@ importers:
         version: 5.2.0
       unspeech:
         specifier: catalog:xsai
-        version: 0.1.20
+        version: 0.1.24
       unstorage:
         specifier: 'catalog:'
         version: 1.17.6(idb-keyval@6.3.0)
@@ -6716,7 +6716,7 @@ importers:
         version: 22.6.2(@types/node@26.6.12)
       unspeech:
         specifier: catalog:xsai
-        version: 0.1.20
+        version: 0.1.24
       valibot:
         specifier: 'catalog:'
         version: 1.6.0(typescript@6.0.3)
@@ -20758,8 +20758,8 @@ packages:
       webpack:
         optional: true
 
-  unspeech@0.1.20:
-    resolution: {integrity: sha512-REtCKUDSI16ykvAl1y86ZiSEfONSienoxyFM5FB3f75p1VdiKv/4hZIFRWRyRmqN4z0GnM9j5iMYSbRGEPh27w==}
+  unspeech@0.1.24:
+    resolution: {integrity: sha512-sOjYFNERNTp/3QaoCLdp/hkyQZUS74HmVk+iUsASaw4GojuRQLIy68ggw3sjehRYVtSnzYG70lhDtPXBekRqwA==}
 
   unstorage@1.17.6:
     resolution: {integrity: sha512-gjKtcmn/KwZuJZO9o2sc0esAQnhmTw0LviDHwevTXbJMYs0dRTp8ZEEWXHU0vTpzbN3cA0yxlTeyXssMp3zDqw==}
@@ -37486,10 +37486,10 @@ snapshots:
       rollup: 4.71.1
       vite: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1)
 
-  unspeech@0.1.20:
+  unspeech@0.1.24:
     dependencies:
-      '@xsai-ext/providers': 0.4.4
-      '@xsai/shared': 0.4.4
+      '@xsai/audio': 1.0.0-beta.15
+      '@xsai/shared': 1.0.0-beta.15
 
   unstorage@1.17.6(idb-keyval@6.3.0):
     dependencies:

@@ -8,7 +8,7 @@ import {
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
-import { FieldRange } from '@proj-airi/ui'
+import { FieldRange, FieldSelect } from '@proj-airi/ui'
 import { watchDebounced } from '@vueuse/core'
 import { cloneDeep } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
@@ -16,7 +16,9 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const providerId = 'alibaba-cloud-model-studio'
-const defaultModel = 'cosyvoice-v1'
+// Both regions offer this model. Singapore offers only the cosyvoice-v3 models.
+const defaultModel = 'cosyvoice-v3-flash'
+const defaultRegion = 'cn-beijing'
 
 // Default voice settings specific to ElevenLabs
 const defaultVoiceSettings = {
@@ -32,6 +34,22 @@ const providersStore = useProviderStore()
 const providerStore = useProviderConfigStore()
 const { configs: providers } = storeToRefs(providerStore)
 const { t } = useI18n()
+
+// An API key works only in the region of the console that created it.
+const region = computed({
+  get: () => providers.value[providerId]?.region as string | undefined || defaultRegion,
+  set: (value) => {
+    if (!providers.value[providerId])
+      providers.value[providerId] = {}
+
+    providers.value[providerId].region = value
+  },
+})
+
+const regionOptions = computed(() => ['cn-beijing', 'ap-southeast-1'].map(value => ({
+  label: t(`settings.pages.providers.provider.alibaba-cloud-model-studio.fields.field.region.options.${value}`),
+  value,
+})))
 
 // Check if API key is configured
 const apiKeyConfigured = computed(() => !!providers.value[providerId]?.apiKey)
@@ -97,6 +115,7 @@ watch(volume, async () => {
 watchDebounced([
   () => providers.value[providerId]?.apiKey,
   () => providers.value[providerId]?.baseUrl,
+  () => providers.value[providerId]?.region,
 ], loadVoicesWhenConfigured, {
   debounce: 500,
 })
@@ -108,6 +127,15 @@ watchDebounced([
     :default-model="defaultModel"
     :additional-settings="defaultVoiceSettings"
   >
+    <template #basic-settings>
+      <FieldSelect
+        v-model="region"
+        :label="t('settings.pages.providers.provider.alibaba-cloud-model-studio.fields.field.region.label')"
+        :description="t('settings.pages.providers.provider.alibaba-cloud-model-studio.fields.field.region.description')"
+        :options="regionOptions"
+      />
+    </template>
+
     <!-- Voice settings specific to ElevenLabs -->
     <template #voice-settings>
       <div class="flex flex-col gap-4">

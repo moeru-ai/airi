@@ -2619,6 +2619,14 @@ pages:
         description: https://github.com/moeru-ai/xsai-transformers
       alibaba-cloud-model-studio:
         description: bailian.console.aliyun.com
+        fields:
+          field:
+            region:
+              description: The region of your API key. Keys from the international console use Singapore.
+              label: Region
+              options:
+                ap-southeast-1: Singapore (international)
+                cn-beijing: Beijing (China mainland)
         title: Alibaba Cloud Model Studio
       amazon-bedrock:
         title: Amazon Bedrock
