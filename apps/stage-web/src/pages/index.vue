@@ -14,7 +14,7 @@ import { CLOUD_ANNOUNCEMENTS_FLAG } from '@proj-airi/stage-ui/libs/feature-flags
 import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useStartupResourcesStore } from '@proj-airi/stage-ui/stores/startup-resources'
-import { breakpointsTailwind, useBreakpoints, useMouse } from '@vueuse/core'
+import { breakpointsTailwind, useBreakpoints, useEventListener, useMouse } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -47,6 +47,27 @@ function handleSettingsOpen(open: boolean) {
 const breakpoints = useBreakpoints(breakpointsTailwind)
 const isMobile = breakpoints.smaller('md')
 const stageViewport = shallowRef({ height: 0, offsetTop: 0 })
+const desktopViewportHeight = shallowRef(0)
+
+function syncDesktopViewportHeight() {
+  const visualViewport = window.visualViewport
+  if (!visualViewport || isMobile.value) {
+    desktopViewportHeight.value = 0
+    return
+  }
+
+  desktopViewportHeight.value = visualViewport.height < window.innerHeight
+    ? Math.round(visualViewport.height)
+    : 0
+}
+
+useEventListener(() => window.visualViewport, 'resize', syncDesktopViewportHeight)
+useEventListener(window, 'resize', syncDesktopViewportHeight)
+onMounted(() => syncDesktopViewportHeight())
+
+const desktopStageStyle = computed(() => !isMobile.value && desktopViewportHeight.value > 0
+  ? { height: `${desktopViewportHeight.value}px` }
+  : undefined)
 // NOTICE:
 // Why: A fixed Stage follows Safari's input pan and moves Live2D with the keyboard.
 // Root cause: Safari moves the Visual Viewport before the page receives the new offsetTop value.
@@ -100,6 +121,7 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
   >
     <div
       data-testid="mobile-stage-content"
+      :style="desktopStageStyle"
       :class="[
         'relative z-2 h-full w-100vw overflow-hidden md:h-100dvh',
         'flex flex-col',
