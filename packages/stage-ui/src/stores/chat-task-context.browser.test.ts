@@ -68,7 +68,7 @@ function fixtureToolCall(id: string) {
 function responsesFixture(route: string, respond: (step: number) => { text?: string, output: object[] }) {
   const requests: FixtureResponseRequest[] = []
   const endpoint = `https://${route}.compact-fixture.invalid/v1/` as const
-  const provider: GenerationProvider = { generation: model => ({ protocol: 'responses', webSearch: false, config: { model, baseURL: endpoint }, model: responses({
+  const provider: GenerationProvider = { generation: model => ({ protocol: 'responses', config: { model, baseURL: endpoint }, model: responses({
     model,
     baseURL: endpoint,
     fetch: async (request: Request) => {
@@ -919,7 +919,7 @@ it('rejects a non-local image and unsupported provider-managed search before sen
     throw new Error('Unsupported fixture request was sent')
   })
   providerSpy.mockResolvedValue({
-    generation: model => ({ protocol: 'responses', webSearch: true, config: { model, baseURL: 'https://compact-fixture.invalid/v1/' }, model: responses({ model, baseURL: 'https://compact-fixture.invalid/v1/', fetch: responsesFetch }) }),
+    generation: model => ({ protocol: 'responses', webSearch: { type: 'web_search' }, config: { model, baseURL: 'https://compact-fixture.invalid/v1/' }, model: responses({ model, baseURL: 'https://compact-fixture.invalid/v1/', fetch: responsesFetch }) }),
   })
   await expect(chat.send({ sessionId, text: 'fixture-provider-managed-search-2b82' })).rejects.toThrow(/provider|search|response|tool/i)
   expect(responsesFetch).not.toHaveBeenCalled()

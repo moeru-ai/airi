@@ -11,6 +11,7 @@ import type {
   ChatRequestOptions,
   EmbedProvider,
   GenerationRequest,
+  HostedTool,
   ModelProvider,
   SpeechProvider,
   TranscriptionProvider,
@@ -46,7 +47,8 @@ export interface CatalogProviderOptions {
   /** The fields of a request that names no choice, for a provider with a thinking setting of its own. */
   reasoningDefault?: ReasoningFields
   variables?: Record<string, string>
-  webSearch?: (baseURL: string | URL) => boolean
+  /** Returns the hosted search tool for a request endpoint, or `undefined` when the request gets no search. */
+  webSearch?: (baseURL: string | URL) => HostedTool | undefined
 }
 
 /**
@@ -119,7 +121,7 @@ export function createCatalogProvider(
         config,
         model: languageModel,
         protocol: 'responses',
-        webSearch: options.webSearch?.(baseURL) ?? false,
+        webSearch: options.webSearch?.(baseURL),
       }
     }
 
@@ -152,7 +154,8 @@ export interface OpenAICompatibleProviderOptions {
   /** The fields of a request that names no choice, for a provider with a thinking setting of its own. */
   reasoningDefault?: ReasoningFields
   streamingTranscription?: boolean
-  webSearch?: (baseURL: string | URL) => boolean
+  /** Returns the hosted search tool for a request endpoint, or `undefined` when the request gets no search. */
+  webSearch?: (baseURL: string | URL) => HostedTool | undefined
 }
 
 /**
@@ -187,7 +190,7 @@ export function createOpenAICompatibleProvider(
         config,
         model: responses(httpOptions),
         protocol: 'responses',
-        webSearch: options.webSearch?.(options.baseURL) ?? false,
+        webSearch: options.webSearch?.(options.baseURL),
       }
     }
 

@@ -4,6 +4,8 @@ import openrouterData from '@xsai-ext/providers-data/openrouter'
 
 import { z } from 'zod'
 
+import { openRouterProtocols } from '../../../generation'
+import { generationConfigFields, generationConfigSchema, generationProviderOptions } from '../../../generation-fields'
 import { listModelCatalog } from '../../../model-catalog'
 import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
@@ -16,13 +18,15 @@ export const OPENROUTER_ATTRIBUTION_HEADERS: Record<string, string> = {
   'X-OpenRouter-Title': 'Project AIRI',
 }
 
-const openRouterConfigSchema = z.object({
+const defaultBaseURL = 'https://openrouter.ai/api/v1/'
+
+const openRouterConfigSchema = generationConfigSchema(openRouterProtocols).extend({
   apiKey: z
     .string('API Key'),
   baseUrl: z
     .string('Base URL')
     .optional()
-    .default('https://openrouter.ai/api/v1/'),
+    .default(defaultBaseURL),
 })
 
 type OpenRouterConfig = z.input<typeof openRouterConfigSchema>
@@ -37,10 +41,11 @@ export const providerOpenRouterAI = defineProvider<OpenRouterConfig, 'openrouter
   description: 'openrouter.ai',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.openrouter.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning } },
+  capabilities: { chat: { generation: openRouterProtocols, reasoning } },
   icon: 'i-lobe-icons:openrouter',
 
-  createProviderConfig: ({ t }) => openRouterConfigSchema.extend({
+  createProviderConfig: ({ t, config }) => openRouterConfigSchema.extend({
+    ...generationConfigFields(openRouterProtocols, { t, config }, defaultBaseURL),
     apiKey: openRouterConfigSchema.shape.apiKey.meta({
       labelLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.api-key.label'),
       descriptionLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.api-key.description'),
@@ -58,13 +63,14 @@ export const providerOpenRouterAI = defineProvider<OpenRouterConfig, 'openrouter
       apiKey: config.apiKey,
       baseURL: config.baseUrl,
       headers: OPENROUTER_ATTRIBUTION_HEADERS,
+      ...generationProviderOptions(openRouterProtocols, config),
       reasoning,
     })
   },
 
   extraMethods: {
     listModelCatalog: config => listModelCatalog(
-      { apiKey: config.apiKey, baseURL: config.baseUrl ?? 'https://openrouter.ai/api/v1/', headers: OPENROUTER_ATTRIBUTION_HEADERS },
+      { apiKey: config.apiKey, baseURL: config.baseUrl ?? defaultBaseURL, headers: OPENROUTER_ATTRIBUTION_HEADERS },
       { provider: openrouterData, providerId: 'openrouter-ai', baseURL: 'https://openrouter.ai/api/v1/' },
     ),
   },

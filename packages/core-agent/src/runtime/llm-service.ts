@@ -116,7 +116,7 @@ async function streamOnce({
   const streamResult = request.protocol === 'responses'
     ? streamResponses({
         request,
-        webSearch: supportedTools && options?.providerTools !== false && request.webSearch,
+        webSearch: supportedTools && options?.providerTools !== false ? request.webSearch : undefined,
         conversation,
         scope,
         options,

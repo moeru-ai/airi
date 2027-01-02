@@ -4,7 +4,8 @@ import openaiData from '@xsai-ext/providers-data/openai'
 
 import { z } from 'zod'
 
-import { generationProtocolOptions, openAIProtocols, supportsOpenAIWebSearchEndpoint } from '../../../generation'
+import { openAIProtocols } from '../../../generation'
+import { generationConfigFields, generationConfigSchema, generationProviderOptions } from '../../../generation-fields'
 import { listModelCatalog } from '../../../model-catalog'
 import { catalogReasoning } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
@@ -12,15 +13,15 @@ import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
-const configSchema = z.object({
-  api: z.enum(openAIProtocols.supportedProtocols).default(openAIProtocols.defaultProtocol),
-  webSearch: z.boolean().default(false),
+const defaultBaseURL = 'https://api.openai.com/v1'
+
+const configSchema = generationConfigSchema(openAIProtocols).extend({
   apiKey: z
     .string('API Key'),
   baseUrl: z
     .string('Base URL')
     .optional()
-    .default('https://api.openai.com/v1'),
+    .default(defaultBaseURL),
 })
 
 type Config = z.input<typeof configSchema>
@@ -39,18 +40,7 @@ export const providerOpenAI = defineProvider<Config, 'openai'>({
   icon: 'i-lobe-icons:openai',
 
   createProviderConfig: ({ t, config }) => configSchema.extend({
-    api: configSchema.shape.api.meta({
-      type: 'select',
-      options: generationProtocolOptions(openAIProtocols),
-      labelLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.api-protocol.label'),
-      descriptionLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.api-protocol.description'),
-    }),
-    webSearch: configSchema.shape.webSearch.meta({
-      type: 'boolean',
-      labelLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.web-search.label'),
-      descriptionLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.web-search.description'),
-      disabled: config?.api === 'chat-completions' || !supportsOpenAIWebSearchEndpoint(config?.baseUrl ?? 'https://api.openai.com/v1'),
-    }),
+    ...generationConfigFields(openAIProtocols, { t, config }, defaultBaseURL),
     apiKey: configSchema.shape.apiKey.meta({
       labelLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.api-key.label'),
       descriptionLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.api-key.description'),
@@ -67,15 +57,14 @@ export const providerOpenAI = defineProvider<Config, 'openai'>({
     return createCatalogProvider(openaiData, {
       apiKey: config.apiKey,
       baseURL: config.baseUrl,
-      protocol: config.api ?? openAIProtocols.defaultProtocol,
+      ...generationProviderOptions(openAIProtocols, config),
       reasoning,
-      webSearch: baseURL => config.webSearch === true && supportsOpenAIWebSearchEndpoint(baseURL),
     })
   },
 
   extraMethods: {
     listModelCatalog: config => listModelCatalog(
-      { apiKey: config.apiKey, baseURL: config.baseUrl ?? 'https://api.openai.com/v1' },
+      { apiKey: config.apiKey, baseURL: config.baseUrl ?? defaultBaseURL },
       { provider: openaiData, providerId: 'openai', baseURL: 'https://api.openai.com/v1' },
     ),
   },

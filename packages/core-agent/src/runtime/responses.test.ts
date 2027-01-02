@@ -31,7 +31,6 @@ function provider(fetch: Fetch, baseURL = 'https://example.test/v1/'): Generatio
   return {
     generation: model => ({
       protocol: 'responses',
-      webSearch: false,
       model: responses({ model, baseURL, fetch }),
       config: { model, baseURL },
     }),
@@ -55,7 +54,6 @@ it('uses the same Responses request fields for counting and generation', async (
   const chatProvider: GenerationProvider = {
     generation: model => ({
       protocol: 'responses',
-      webSearch: false,
       model: responses({ model, baseURL: config.baseURL, fetch: modelFetch }),
       config: { ...config, model },
     }),
@@ -131,7 +129,6 @@ it('refreshes Responses settings after a tool changes the character configuratio
   const liveProvider: GenerationProvider = {
     generation: model => ({
       protocol: 'responses',
-      webSearch: false,
       model: responses({ model, baseURL: live.baseURL, fetch }),
       config: { model, baseURL: live.baseURL },
     }),
@@ -187,7 +184,7 @@ it('removes local and hosted tools for a newly incompatible Responses model', as
   const chatProvider: GenerationProvider = {
     generation: model => ({
       protocol: 'responses',
-      webSearch: true,
+      webSearch: { type: 'web_search' },
       model: responses({ model, baseURL: live.baseURL, fetch }),
       config: { model, baseURL: live.baseURL },
     }),
@@ -244,7 +241,7 @@ it('continues one assistant turn in Chat Completions after a Responses tool swit
   }
   const liveProvider: GenerationProvider = {
     generation: model => live.protocol === 'responses'
-      ? { protocol: 'responses', webSearch: false, model: responses({ model, baseURL: 'https://responses.example/v1/', fetch }), config: { model, baseURL: 'https://responses.example/v1/' } }
+      ? { protocol: 'responses', model: responses({ model, baseURL: 'https://responses.example/v1/', fetch }), config: { model, baseURL: 'https://responses.example/v1/' } }
       : { protocol: 'chat-completions', model: chat({ model, baseURL: 'https://chat.example/v1/', fetch }), config: { model, baseURL: 'https://chat.example/v1/' } },
   }
 
@@ -306,7 +303,7 @@ it('continues one assistant turn in Responses after a Chat Completions tool swit
   const liveProvider: GenerationProvider = {
     generation: model => live.protocol === 'chat-completions'
       ? { protocol: 'chat-completions', model: chat({ model, baseURL: 'https://chat.example/v1/', fetch }), config: { model, baseURL: 'https://chat.example/v1/' } }
-      : { protocol: 'responses', webSearch: false, model: responses({ model, baseURL: 'https://responses.example/v1/', fetch }), config: { model, baseURL: 'https://responses.example/v1/' } },
+      : { protocol: 'responses', model: responses({ model, baseURL: 'https://responses.example/v1/', fetch }), config: { model, baseURL: 'https://responses.example/v1/' } },
   }
 
   await streamFrom({
@@ -363,7 +360,7 @@ it('projects stored audio again for the model that a tool step selects', async (
   const liveProvider: GenerationProvider = {
     generation: model => live.protocol === 'chat-completions'
       ? { protocol: 'chat-completions', model: chat({ model, baseURL: 'https://chat.example/v1/', fetch }), config: { model, baseURL: 'https://chat.example/v1/' } }
-      : { protocol: 'responses', webSearch: false, model: responses({ model, baseURL: 'https://responses.example/v1/', fetch }), config: { model, baseURL: 'https://responses.example/v1/' } },
+      : { protocol: 'responses', model: responses({ model, baseURL: 'https://responses.example/v1/', fetch }), config: { model, baseURL: 'https://responses.example/v1/' } },
   }
   const conversation: Conversation = {
     turns: [{ type: 'user', id: 'audio-question', content: [{ type: 'audio', data: 'AA==', format: 'wav' }] }],
@@ -420,7 +417,7 @@ it.each(['explicit', 'compatibility'] as const)('disables hosted search under th
   const chatProvider: GenerationProvider = {
     generation: model => ({
       protocol: 'responses',
-      webSearch: true,
+      webSearch: { type: 'web_search' },
       model: responses({ model, baseURL: 'https://example.test/v1/', fetch }),
       config: { model, baseURL: 'https://example.test/v1/' },
     }),
@@ -765,7 +762,7 @@ it('runs hosted search and local tools together, then replays native search Item
   const nativeProvider: GenerationProvider = {
     generation: model => ({
       protocol: 'responses',
-      webSearch: true,
+      webSearch: { type: 'web_search' },
       model: responses({ model, baseURL: 'https://example.test/v1/', fetch }),
       config: { model, baseURL: 'https://example.test/v1/' },
     }),
@@ -912,7 +909,6 @@ it.each(['chat-completions', 'responses'] as const)('overrides headers without d
     generation: model => protocol === 'responses'
       ? {
           protocol,
-          webSearch: false,
           model: responses({ model, apiKey: 'sdk-key', baseURL: 'https://example.test/v1/', headers: { 'authorization': 'Bearer configured', 'X-Custom': 'old' } }),
           config: { model, apiKey: 'sdk-key', baseURL: 'https://example.test/v1/', headers: { 'authorization': 'Bearer configured', 'X-Custom': 'old' } },
         }
@@ -944,7 +940,7 @@ it.each(['chat-completions', 'responses'] as const)('sends request headers throu
   const options = { model: 'test', baseURL: 'https://example.test/v1/', headers: { 'x-configured': 'yes' }, fetch }
   const chatProvider: GenerationProvider = {
     generation: model => protocol === 'responses'
-      ? { protocol, webSearch: false, model: responses({ ...options, model }), config: { ...options, model } }
+      ? { protocol, model: responses({ ...options, model }), config: { ...options, model } }
       : { protocol, model: chat({ ...options, model }), config: { ...options, model } },
   }
 
@@ -969,7 +965,6 @@ it('keeps native history when only request credentials change (PR #2477)', async
   const chatProvider: GenerationProvider = {
     generation: model => ({
       protocol: 'responses',
-      webSearch: false,
       model: responses({ model, apiKey, baseURL: 'https://example.test/v1/' }),
       config: { model, apiKey, baseURL: 'https://example.test/v1/' },
     }),

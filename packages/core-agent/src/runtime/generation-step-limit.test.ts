@@ -75,7 +75,7 @@ describe.each(['chat-completions', 'responses'] as const)('%s decision-step budg
     }
     const chatProvider: GenerationProvider = {
       generation: model => protocol === 'responses'
-        ? { protocol, webSearch: false, model: responses({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } }
+        ? { protocol, model: responses({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } }
         : { protocol, model: chat({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } },
     }
     const tools: Tool[] = Array.from({ length: toolCount }, (_, index) => tool({
@@ -123,7 +123,7 @@ describe.each(['chat-completions', 'responses'] as const)('%s decision-step budg
     }
     const chatProvider: GenerationProvider = {
       generation: model => protocol === 'responses'
-        ? { protocol, webSearch: false, model: responses({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } }
+        ? { protocol, model: responses({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } }
         : { protocol, model: chat({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } },
     }
 
@@ -163,7 +163,7 @@ it('keeps one decision-step budget across a protocol switch', async () => {
   const chatProvider: GenerationProvider = {
     generation: currentModel => currentModel === 'chat-model'
       ? { protocol: 'chat-completions', model: chat({ model: currentModel, baseURL: 'https://chat.example.test/v1/', fetch: chatFetch }), config: { model: currentModel, baseURL: 'https://chat.example.test/v1/' } }
-      : { protocol: 'responses', webSearch: false, model: responses({ model: currentModel, baseURL: 'https://responses.example.test/v1/', fetch: responsesFetch }), config: { model: currentModel, baseURL: 'https://responses.example.test/v1/' } },
+      : { protocol: 'responses', model: responses({ model: currentModel, baseURL: 'https://responses.example.test/v1/', fetch: responsesFetch }), config: { model: currentModel, baseURL: 'https://responses.example.test/v1/' } },
   }
   const inspectTool = tool({
     name: 'inspect',

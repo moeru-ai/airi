@@ -2414,7 +2414,7 @@ pages:
               field:
                 web-search:
                   label: Web search
-                  description: Allow supported OpenAI models to search when needed. Uses your API key and can incur search charges. Requires Responses API.
+                  description: Lets the model search the web when it needs current information. Search uses your API key and can add search charges. It needs the Responses API on the provider's own endpoint.
                 api-protocol:
                   label: API protocol
                   description: Choose the API supported by this provider and model.

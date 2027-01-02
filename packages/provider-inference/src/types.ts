@@ -19,10 +19,28 @@ export interface GenerationRequestConfig {
 /** Request configuration for the Responses protocol. */
 export type ResponsesConfig = GenerationRequestConfig
 
+/** A Responses tool declaration that the provider runs on its own servers, for example `{ type: 'web_search' }`. */
+export interface HostedTool {
+  type: string
+}
+
+/** The hosted web search of a provider. Only its own endpoint receives the tool. */
+export interface HostedWebSearch {
+  tool: HostedTool
+  /** The base URL of the provider's own Responses endpoint. Proxies and custom endpoints do not inherit the tool. */
+  endpoint: string
+}
+
 /** A resolved request selects exactly one wire protocol before context projection. */
 export type GenerationRequest
   = { protocol: 'chat-completions', model: LanguageModel, config: GenerationRequestConfig }
-    | { protocol: 'responses', model: LanguageModel, config: GenerationRequestConfig, webSearch: boolean }
+    | {
+      protocol: 'responses'
+      model: LanguageModel
+      config: GenerationRequestConfig
+      /** The hosted search tool to declare. Absent when search is off or the endpoint has no search. */
+      webSearch?: HostedTool
+    }
     | { protocol: 'messages', model: LanguageModel, config: GenerationRequestConfig }
 
 /** A provider that owns protocol selection and model capabilities. */
@@ -61,7 +79,8 @@ export type GenerationCapabilities = {
     /** The preferred protocol is first in the selector. */
     supportedProtocols: readonly [Protocol, ...GenerationRequest['protocol'][]]
     defaultProtocol: Protocol
-    nativeTools?: { responses: readonly 'web-search'[] }
+    /** Hosted search on the Responses protocol. It is on by default, and the user can turn it off. */
+    webSearch?: HostedWebSearch
   }
 }[GenerationRequest['protocol']]
 

@@ -1,4 +1,4 @@
-import type { GenerationRequest } from '@proj-airi/provider-inference'
+import type { GenerationRequest, HostedTool } from '@proj-airi/provider-inference'
 import type {
   AssistantMessageContent,
   Message,
@@ -383,12 +383,12 @@ function toResponsesWireInput(messages: Message[]): unknown[] {
 export function toResponsesProjectedRequest(input: {
   messages: Message[]
   tools?: Tool[]
-  webSearch?: boolean
+  webSearch?: HostedTool
   toolChoice?: ToolChoice
   reasoningEffort?: string
 }) {
   const wireTools: unknown[] = [
-    ...(input.webSearch ? [{ type: 'web_search' }] : []),
+    ...(input.webSearch ? [input.webSearch] : []),
     ...(input.tools?.map(tool => ({
       type: 'function' as const,
       ...(tool.description !== undefined ? { description: tool.description } : {}),

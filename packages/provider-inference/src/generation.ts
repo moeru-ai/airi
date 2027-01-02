@@ -1,4 +1,4 @@
-import type { GenerationCapabilities, GenerationRequest } from './types'
+import type { GenerationCapabilities, GenerationRequest, HostedTool, HostedWebSearch } from './types'
 
 interface GenerationProtocolDefinition {
   /** The protocol name shown in provider settings. */
@@ -24,7 +24,25 @@ export function generationProtocolOptions(capabilities: GenerationCapabilities) 
 export const openAIProtocols = {
   supportedProtocols: ['responses', 'chat-completions'],
   defaultProtocol: 'responses',
-  nativeTools: { responses: ['web-search'] },
+  // https://developers.openai.com/api/docs/guides/tools-web-search
+  webSearch: { tool: { type: 'web_search' }, endpoint: 'https://api.openai.com/v1' },
+} as const satisfies GenerationCapabilities
+
+/** xAI serves web search only on its Responses API. https://docs.x.ai/developers/tools/web-search */
+export const xaiProtocols = {
+  supportedProtocols: ['responses', 'chat-completions'],
+  defaultProtocol: 'responses',
+  webSearch: { tool: { type: 'web_search' }, endpoint: 'https://api.x.ai/v1' },
+} as const satisfies GenerationCapabilities
+
+/**
+ * OpenRouter runs its own search server tool. Its Responses API is in beta, so Chat Completions stays the default.
+ * https://openrouter.ai/docs/guides/features/server-tools/web-search
+ */
+export const openRouterProtocols = {
+  supportedProtocols: ['chat-completions', 'responses'],
+  defaultProtocol: 'chat-completions',
+  webSearch: { tool: { type: 'openrouter:web_search' }, endpoint: 'https://openrouter.ai/api/v1' },
 } as const satisfies GenerationCapabilities
 
 /** Claude answers on its own Messages API. A gateway that serves only Chat Completions can keep that protocol. */
@@ -61,13 +79,39 @@ export function supportsResponsesAudioInputEndpoint(baseURL: string | URL): bool
   }
 }
 
-/** Provider drafts can contain incomplete URLs. Only the known endpoint advertises hosted search. */
-export function supportsOpenAIWebSearchEndpoint(baseURL: string | URL): boolean {
+function withoutTrailingSlash(pathname: string) {
+  return pathname.replace(/\/+$/, '')
+}
+
+/** Provider drafts can contain incomplete URLs. Only the provider's own endpoint advertises hosted search. */
+export function isWebSearchEndpoint(search: HostedWebSearch, baseURL: string | URL): boolean {
   try {
     const endpoint = new URL(baseURL)
-    return endpoint.origin === 'https://api.openai.com' && /^\/v1\/?$/.test(endpoint.pathname)
+    const expected = new URL(search.endpoint)
+    return endpoint.origin === expected.origin && withoutTrailingSlash(endpoint.pathname) === withoutTrailingSlash(expected.pathname)
   }
   catch {
     return false
   }
+}
+
+/** Whether the saved protocol and endpoint of a provider can declare its hosted search. */
+export function webSearchAvailable(capabilities: GenerationCapabilities, config: { api?: string, baseUrl?: string } | undefined, defaultBaseURL: string): boolean {
+  const search = capabilities.webSearch
+  const protocol = config?.api ?? capabilities.defaultProtocol
+  return search !== undefined && protocol === 'responses' && isWebSearchEndpoint(search, config?.baseUrl || defaultBaseURL)
+}
+
+/**
+ * Resolves the search tool of one request.
+ *
+ * Returns:
+ * - The hosted tool when the user did not turn search off and the request goes to the provider's own endpoint.
+ * - `undefined` otherwise.
+ */
+export function resolveWebSearch(capabilities: GenerationCapabilities, enabled: boolean | undefined, baseURL: string | URL): HostedTool | undefined {
+  const search = capabilities.webSearch
+  if (!search || enabled === false || !isWebSearchEndpoint(search, baseURL))
+    return undefined
+  return search.tool
 }

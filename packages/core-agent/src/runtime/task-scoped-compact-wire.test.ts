@@ -41,7 +41,7 @@ it.each(['chat-completions', 'responses'] as const)('sends the chosen task throu
     return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
   }
   const provider: GenerationProvider = { generation: model => protocol === 'responses'
-    ? { protocol, webSearch: false, model: responses({ model, baseURL: 'https://fixture.invalid/v1/', fetch: fixtureFetch }), config: { model, baseURL: 'https://fixture.invalid/v1/' } }
+    ? { protocol, model: responses({ model, baseURL: 'https://fixture.invalid/v1/', fetch: fixtureFetch }), config: { model, baseURL: 'https://fixture.invalid/v1/' } }
     : { protocol, model: chat({ model, baseURL: 'https://fixture.invalid/v1/', fetch: fixtureFetch }), config: { model, baseURL: 'https://fixture.invalid/v1/' } } }
   const raw = JSON.stringify(journal)
   for (const task of ['feature', 'review']) {
@@ -71,7 +71,7 @@ it('rejects Responses with provider-managed tools before any task-scoped network
     return new Response()
   }
   const chatProvider: GenerationProvider = {
-    generation: model => ({ protocol: 'responses', webSearch: true, model: responses({ model, baseURL: 'https://fixture.invalid/v1/', fetch }), config: { model, baseURL: 'https://fixture.invalid/v1/' } }),
+    generation: model => ({ protocol: 'responses', webSearch: { type: 'web_search' }, model: responses({ model, baseURL: 'https://fixture.invalid/v1/', fetch }), config: { model, baseURL: 'https://fixture.invalid/v1/' } }),
   }
   const conversation = { turns: [] }
   await expect(streamFrom({

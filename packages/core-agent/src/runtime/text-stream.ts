@@ -1,4 +1,4 @@
-import type { GenerationRequest } from '@proj-airi/provider-inference'
+import type { GenerationRequest, HostedTool } from '@proj-airi/provider-inference'
 import type { LanguageModel, LanguageModelOptions, Message, StepEndDoneEvent, StepResult, TextEvent, Tool, Usage } from '@xsai/text'
 
 import type { AssistantTurn, Conversation } from '../messages/types'
@@ -16,7 +16,7 @@ import { RequestSwitch } from './request-switch'
 import { createTaskDispatch, trackLocalToolExecutors } from './task-dispatch'
 import { createAiriStreamEventMapper } from './xsai-events'
 
-function buildProviderOptions(request: GenerationRequest, webSearch: boolean): LanguageModelOptions['providerOptions'] {
+function buildProviderOptions(request: GenerationRequest, webSearch: HostedTool | undefined): LanguageModelOptions['providerOptions'] {
   if (request.protocol === 'responses') {
     return {
       ...request.config.providerOptions,
@@ -24,7 +24,7 @@ function buildProviderOptions(request: GenerationRequest, webSearch: boolean): L
         ...request.config.providerOptions?.responses,
         include: ['reasoning.encrypted_content'],
         store: false,
-        ...(webSearch ? { tools: [{ type: 'web_search' }] } : {}),
+        ...(webSearch ? { tools: [webSearch] } : {}),
       },
     }
   }
@@ -81,7 +81,7 @@ export interface StreamTextProtocolResult {
  */
 export function streamTextProtocol(input: {
   request: GenerationRequest
-  webSearch?: boolean
+  webSearch?: HostedTool
   conversation: Conversation
   scope: string
   supportsContentArray: boolean
@@ -89,7 +89,7 @@ export function streamTextProtocol(input: {
   tools?: Tool[]
   initialStep?: ResolvedStep
 }): StreamTextProtocolResult {
-  const initialWebSearch = input.request.protocol === 'responses' && Boolean(input.webSearch)
+  const initialWebSearch = input.request.protocol === 'responses' ? input.webSearch : undefined
   const initialMessages = input.options?.prepareConversation
     ? []
     : conversationToV1Messages(input.conversation, {
@@ -167,10 +167,9 @@ export function streamTextProtocol(input: {
         stepHeaders = next.headers
         const toolsSupported = supportsTools(next.model, nextRequest, input.options)
         stepTools = toolsSupported && next.tools?.length ? trackLocalToolExecutors(next.tools, input.options) : undefined
-        stepWebSearch = nextRequest.protocol === 'responses'
-          && toolsSupported
-          && input.options?.providerTools !== false
-          && nextRequest.webSearch
+        stepWebSearch = nextRequest.protocol === 'responses' && toolsSupported && input.options?.providerTools !== false
+          ? nextRequest.webSearch
+          : undefined
         contentArraySupported = supportsContentArray(next.model, nextRequest, input.options)
         stepTemperature = next.temperature
         stepTopP = next.topP
