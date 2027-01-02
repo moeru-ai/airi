@@ -158,7 +158,6 @@ export function usernamePolicy(db: AuthDatabase, options: UsernamePolicyOptions)
         },
       },
       userUsernameHistory: {
-        modelName: 'user_username_history',
         fields: {
           username: {
             type: 'string',
