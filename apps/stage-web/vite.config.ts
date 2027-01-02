@@ -30,6 +30,7 @@ import { createSettingsSearch } from '@proj-airi/stage-pages/vite/settings-searc
 import { sentrySourceMaps } from '@proj-airi/stage-shared/analytics/sentry-vite'
 import { speakerModel } from '@proj-airi/stage-shared/speaker-model'
 import { kwsModel } from '@proj-airi/stage-ui/libs/voice/kws-model-info'
+import { recipeSigningKeys } from '@proj-airi/stage-ui/vite/recipe-signing-keys'
 import { Download } from '@proj-airi/unplugin-fetch/vite'
 import { DownloadLive2DSDK } from '@proj-airi/unplugin-live2d-sdk/vite'
 import { Sherpaw } from '@proj-airi/vite-plugin-sherpaw'
@@ -43,7 +44,6 @@ const stageUIAssetsRoot = resolve(join(import.meta.dirname, '..', '..', 'package
 const sharedCacheDir = resolve(join(import.meta.dirname, '..', '..', '.cache'))
 const settingsSearch = createSettingsSearch()
 const bffUpstreamApiUrl = env.VITE_SERVER_URL || 'https://api.airi.build'
-const bffUpstreamCloudUrl = env.VITE_CLOUD_URL || 'https://cloud.airi.build'
 const isBffDevMode = env.VITE_AUTH_MODE === 'bff'
 
 function hasFlagEnableMkcert(): boolean {
@@ -218,7 +218,8 @@ export default defineConfig({
             const webRequest = new Request(`${protocol}://${host}${rawUrl}`, { method, headers, body })
             const webResponse = await handleBffRequest(webRequest, {
               UPSTREAM_API_URL: bffUpstreamApiUrl,
-              UPSTREAM_CLOUD_URL: bffUpstreamCloudUrl,
+              // The public keys of signed recipes come from this address too, also when only an `.env` file has it.
+              UPSTREAM_CLOUD_URL: server.config.env.VITE_CLOUD_URL || 'https://cloud.airi.build',
             })
             if (!webResponse) {
               next()
@@ -286,6 +287,9 @@ export default defineConfig({
     Yaml(),
 
     settingsSearch.plugin,
+
+    // A test mounts no signed recipe, so it asks Cloud for no key.
+    ...(env.VITEST ? [] : [recipeSigningKeys()]),
 
     VueMacros({
       plugins: {

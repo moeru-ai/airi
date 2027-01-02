@@ -1,6 +1,7 @@
 import { boolean, foreignKey, index, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
 
 import { jsonValue } from '../libs/json-value'
+import { marketDocumentColumns } from './market-source'
 
 /**
  * The character cards that a user synchronizes between devices.
@@ -23,12 +24,10 @@ export const characterCards = pgTable(
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
     deletedAt: timestamp('deleted_at'),
     /**
-     * The market item that the card came from, or `null` for a card that the user made. The server sets it when the
-     * user gets the item, so an update of the item finds every card of the item through the index.
+     * The market item that the card came from, or `null` for a card that the user made. The store derives it from the
+     * `/extensions/airi/market` field on every write, so an update of the item finds every card of the item.
      */
-    marketItemId: text('market_item_id'),
-    /** The `cloud-events` entry that last wrote the market item into the card. A second delivery of it changes nothing. */
-    marketEventId: text('market_event_id'),
+    ...marketDocumentColumns(),
   },
   table => [
     primaryKey({ name: 'character_cards_pk', columns: [table.ownerId, table.documentId] }),

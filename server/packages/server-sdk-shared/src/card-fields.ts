@@ -1,5 +1,3 @@
-import * as v from 'valibot'
-
 /**
  * How a character card is split into the parts that devices synchronize separately. The client and the server
  * both write cards, so both use these functions. Each key is an RFC 6901 JSON Pointer to the part.
@@ -106,20 +104,3 @@ export function joinCardFields(fields: Record<string, unknown>): Record<string, 
 
   return card
 }
-
-/** The card key that records where a character card came from on the market. */
-export const MARKET_CARD_SOURCE_KEY = '/extensions/airi/market'
-
-const MarketVersionSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1))
-
-/**
- * Where a card came from on the market. The server writes it when the user gets an item, and sets `latestVersion`
- * when the author publishes a newer version than `version`. The user then chooses to update.
- */
-export const MarketCardSourceSchema = v.object({
-  itemId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
-  version: MarketVersionSchema,
-  latestVersion: v.optional(MarketVersionSchema),
-})
-
-export type MarketCardSource = v.InferOutput<typeof MarketCardSourceSchema>

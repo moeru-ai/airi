@@ -1,6 +1,7 @@
 import type { Recipe, RecipeDecision } from '@proj-airi/core-agent'
 import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
+import type { RecipeBlockOf } from './recipe-block'
 import type { RecipeManual } from './recipe-reference'
 
 import { calledRecipeOf } from '@proj-airi/core-agent'
@@ -9,6 +10,7 @@ import { array, description, literal, maxLength, minLength, object, optional, pi
 import { toJsonSchema } from 'xsschema'
 
 import { askedQuestionOf, JUDGE_RECIPE_TOOL_NAME, parseJson } from './judge-recipe'
+import { blockedRecipeReason } from './recipe-block'
 
 export const USE_RECIPE_TOOL_NAME = 'builtIn_useRecipe'
 
@@ -86,7 +88,7 @@ export function describeRecipesForRun(startable: readonly Recipe[], recipes: rea
  * Finds the recipe that a call names among the ones that the turn can start, or the reason that it cannot start. A
  * proposal or a recipe that is off gives its own reason, so the model can tell the owner.
  */
-export function resolveRecipeUse(startable: readonly Recipe[], recipes: readonly Recipe[], key: string): Recipe | Exclude<UseRecipeResult, { status: 'started' | 'loaded' }> {
+export function resolveRecipeUse(startable: readonly Recipe[], recipes: readonly Recipe[], key: string, blockOf?: RecipeBlockOf): Recipe | Exclude<UseRecipeResult, { status: 'started' | 'loaded' }> {
   const usable = startable.map(entry => entry.name)
   // An id names its recipe among all recipes, so the id of a recipe that is off never reaches another one by its name.
   // A name counts only when no recipe has that id.
@@ -94,6 +96,10 @@ export function resolveRecipeUse(startable: readonly Recipe[], recipes: readonly
   const ready = known && startable.find(entry => entry.id === known.id)
   if (ready)
     return ready
+  // A blocked recipe keeps its switch and its approval, so the block comes before them as the reason.
+  const block = known && blockOf?.(known)
+  if (block)
+    return { status: 'refused', name: known.name, usable, reason: blockedRecipeReason(block) }
   if (known && !known.approved)
     return { status: 'pending', name: known.name, usable }
   if (known && !known.enabled)
@@ -110,6 +116,7 @@ interface CreateUseRecipeToolOptions {
   startable: () => readonly Recipe[]
   /** Reads all recipes at call time, so a proposal or a recipe that is off gets its reason. */
   recipes: () => readonly Recipe[]
+  blockOf?: RecipeBlockOf
   /**
    * Starts a background recipe in its own session. It gives `running` when the code word or an answer of this message
    * started the recipe already, so the task never runs twice for one message.
@@ -132,14 +139,14 @@ export async function createUseRecipeTool(options: CreateUseRecipeToolOptions): 
     tool({
       name: USE_RECIPE_TOOL_NAME,
       // The recipe list is the tool's description, so only a run that holds the tool reads it.
-      description: describeRecipesForRun(options.startable(), options.recipes()),
+      description: describeRecipesForRun(options.startable(), options.recipes().filter(recipe => !options.blockOf?.(recipe))),
       inputSchema: parameters,
       strict: true,
       execute: async (rawInput, executeOptions) => {
         const parsed = safeParse(useRecipeParameters, rawInput)
         if (!parsed.success)
           return JSON.stringify({ status: 'unknown', name: '', usable: options.startable().map(entry => entry.name) } satisfies UseRecipeResult)
-        const resolved = resolveRecipeUse(options.startable(), options.recipes(), parsed.output.recipe)
+        const resolved = resolveRecipeUse(options.startable(), options.recipes(), parsed.output.recipe, options.blockOf)
         if ('status' in resolved)
           return JSON.stringify(resolved)
         if (resolved.decision) {
@@ -149,6 +156,10 @@ export async function createUseRecipeTool(options: CreateUseRecipeToolOptions): 
         }
         if (!resolved.background) {
           const manual = await options.load(resolved)
+          // The recipe can stop while its manual loads.
+          const now = resolveRecipeUse(options.startable(), options.recipes(), resolved.id, options.blockOf)
+          if ('status' in now)
+            return JSON.stringify(now)
           return JSON.stringify({ status: 'loaded', name: resolved.name, instructions: manual.instructions, ...(manual.reference ? { cards: manual.reference } : {}) } satisfies UseRecipeResult)
         }
         const task = parsed.output.task.trim()

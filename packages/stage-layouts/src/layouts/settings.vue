@@ -82,9 +82,9 @@ const providerTitle = computed(() => {
   return providersStore.findProviderDefinition(providerId)?.nameLocalize({ t })
 })
 
-/** The name of the recipe of an edit page or a history page. The one shows it as its title, the other as its subtitle. */
+/** The name of the recipe that a page is about. The edit page shows it as its title. The history and the signature show it as their subtitle. */
 const recipeName = computed(() => {
-  const match = /^\/settings\/modules\/memory-long-term-recipes\/([^/]+)(?:\/history)?$/.exec(route.path)
+  const match = /^\/settings\/modules\/memory-long-term-recipes\/([^/]+)(?:\/(?:history|signature))?$/.exec(route.path)
   if (!match || match[1] === 'new')
     return undefined
   const id = decodeURIComponent(match[1]!)

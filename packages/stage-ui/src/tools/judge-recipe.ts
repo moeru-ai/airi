@@ -183,6 +183,9 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
             : REPLY_AS_USUAL
         }
         const manual = await options.load(target)
+        // The recipe can stop while its manual loads.
+        if (!options.recipes().some(recipe => recipe.id === target.id))
+          return REPLY_AS_USUAL
         return { next: [`Follow the steps of "${target.name}":\n${manual.instructions}`, manual.reference].filter(Boolean).join('\n\n'), follow: { kind: 'recipe', name: target.name, mode: 'steps' } }
       }
       default:

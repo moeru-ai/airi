@@ -1,12 +1,11 @@
 import type { Recipe } from '@proj-airi/core-agent'
 import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
+import type { RecipeScriptOf } from '../libs/bubble-cards/recipe-scripts'
 import type { CardScript } from '../libs/bubble-cards/script'
 
 import { errorMessageFrom } from '@moeru/std'
 import { tool } from '@xsai/text'
-
-import { recipeScriptOf } from '../libs/bubble-cards/recipe-scripts'
 
 /** The JSON Schema of a tool whose module gives none: an object without fields. */
 const EMPTY_PARAMETERS: JSONSchema7 = { type: 'object', properties: {}, additionalProperties: false }
@@ -63,10 +62,10 @@ const namesOfList = new WeakMap<readonly Recipe[], Promise<Map<string, Map<strin
  * their tools. The registration of a run and the manual of a recipe read this one map, so the manual names the tool that
  * runs. A module that does not load gives no names.
  */
-export function recipeToolNamesOf(recipes: readonly Recipe[]): Promise<Map<string, Map<string, string>>> {
+export function recipeToolNamesOf(recipes: readonly Recipe[], scriptOf: RecipeScriptOf): Promise<Map<string, Map<string, string>>> {
   let names = namesOfList.get(recipes)
   if (!names) {
-    const naming = nameTools(recipes)
+    const naming = nameTools(recipes, scriptOf)
     const named = naming.then(result => result.names)
     names = named
     namesOfList.set(recipes, named)
@@ -80,14 +79,14 @@ export function recipeToolNamesOf(recipes: readonly Recipe[]): Promise<Map<strin
   return names
 }
 
-async function nameTools(recipes: readonly Recipe[]): Promise<{ names: Map<string, Map<string, string>>, complete: boolean }> {
+async function nameTools(recipes: readonly Recipe[], scriptOf: RecipeScriptOf): Promise<{ names: Map<string, Map<string, string>>, complete: boolean }> {
   const names = new Map<string, Map<string, string>>()
   let complete = true
   const taken = new Set<string>()
   for (const recipe of recipes.filter(recipe => recipe.module)) {
     let script: CardScript
     try {
-      script = await recipeScriptOf(recipe)
+      script = await scriptOf(recipe)
     }
     catch (error) {
       console.warn(`[recipes] The module of the recipe "${recipe.id}" did not load:`, errorMessageFrom(error))
@@ -107,15 +106,17 @@ async function nameTools(recipes: readonly Recipe[]): Promise<{ names: Map<strin
  * does not load gives no tools. `run(input, stored)` also reads the storage of its recipe, and only reads it. The tools
  * keep the module of the turn. A call runs only while `current` gives the recipe with that module.
  */
-export async function createRecipeTools(recipes: readonly Recipe[], current: (id: string) => Recipe | undefined, stored: (recipe: Recipe, script: CardScript) => Promise<unknown>): Promise<ExecutableTool[]> {
+export async function createRecipeTools(recipes: readonly Recipe[], scriptOf: RecipeScriptOf, current: (id: string) => Recipe | undefined, stored: (recipe: Recipe, script: CardScript) => Promise<unknown>): Promise<ExecutableTool[]> {
   const tools: ExecutableTool[] = []
-  const names = await recipeToolNamesOf(recipes)
+  const names = await recipeToolNamesOf(recipes, scriptOf)
   for (const recipe of recipes) {
     const toolNames = names.get(recipe.id)
     if (!toolNames)
       continue
-    // The names loaded this module, so the cache gives the same script.
-    const script = await recipeScriptOf(recipe)
+    // The names loaded this module, so the cache gives the same script. A recipe that stopped since then gives no tools.
+    const script = await scriptOf(recipe).catch(() => undefined)
+    if (!script)
+      continue
     for (const [name, toolName] of toolNames) {
       const description = script.read(['tools', name, 'description'])
       const parameters = script.read(['tools', name, 'parameters'])
@@ -132,7 +133,7 @@ export async function createRecipeTools(recipes: readonly Recipe[], current: (id
           const now = current(recipe.id)
           if (!now || (now.module ?? '') !== (recipe.module ?? ''))
             return JSON.stringify({ error: `The recipe "${recipe.name}" changed its code or turned off after this reply began, so the tool did not run. The tools of its new code come with the next message.` })
-          const script = await recipeScriptOf(now)
+          const script = await scriptOf(now)
           // A tool reads the storage of its recipe, so the character can answer from a history that the cards keep.
           const outcome = script.run(['tools', name, 'run'], input, await stored(now, script))
           return JSON.stringify('error' in outcome ? { error: outcome.error } : { result: outcome.value ?? null })

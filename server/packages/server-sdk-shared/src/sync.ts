@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 
 import { AttachmentIdSchema, ImageThumbnailSchema, WireAttachmentSchema } from './chat'
+import { MarketSourceSchema } from './market-source'
 
 const NonEmptyStringSchema = v.pipe(v.string(), v.minLength(1))
 const IsoTimeSchema = v.pipe(v.string(), v.isoTimestamp())
@@ -186,6 +187,38 @@ export const SyncDocumentSchema = v.object({
 export type SyncDocument = v.InferOutput<typeof SyncDocumentSchema>
 
 /**
+ * The fields of a voice document. A voice holds the configuration of a speech provider, and no file. A device writes
+ * the voice into `modules.speech` of a character card when the character uses it.
+ */
+export const voiceDocumentFields = {
+  /** `VoiceConfigSchema`. */
+  voice: '/voice',
+  /** The name that the user sees. */
+  name: '/name',
+  /** The samples to listen to, as a list of `VoiceSampleSchema`. The audio stays where the market keeps it. */
+  samples: '/samples',
+} as const
+
+/** The value of the `/voice` field. */
+export const VoiceConfigSchema = v.object({
+  provider: NonEmptyStringSchema,
+  voiceId: NonEmptyStringSchema,
+  model: v.optional(v.string()),
+  pitch: v.optional(v.number()),
+  rate: v.optional(v.number()),
+})
+
+export type VoiceConfig = v.InferOutput<typeof VoiceConfigSchema>
+
+/** One sample of a voice: a link to the audio and an optional label. */
+export const VoiceSampleSchema = v.object({
+  url: NonEmptyStringSchema,
+  label: v.optional(v.string()),
+})
+
+export type VoiceSample = v.InferOutput<typeof VoiceSampleSchema>
+
+/**
  * The field-sync kinds of data, and the key of `SyncChangeSet` that carries the documents of each.
  * A new kind of document is one entry here, two tables, and one store. The feed and the pushes read this map.
  */
@@ -198,6 +231,8 @@ export const documentChangeSetKeys = {
   'recipe': 'recipes',
   /** One document for each saved tool card. */
   'tool-card': 'toolCards',
+  /** One document for each voice that the user got from the market. See `voiceDocumentFields`. */
+  'voice': 'voices',
 } as const
 
 export type DocumentSyncCategory = keyof typeof documentChangeSetKeys
@@ -240,7 +275,7 @@ export type ProviderConnection = v.InferOutput<typeof ProviderConnectionSchema>
 
 /** An empty list for each kind of document, to start a change set. The return type fails to compile when a kind is missing. */
 export function emptyDocumentChanges(): Record<DocumentChangeSetKey, SyncDocument[]> {
-  return { characterCards: [], characterMemories: [], settings: [], recipes: [], toolCards: [] }
+  return { characterCards: [], characterMemories: [], settings: [], recipes: [], toolCards: [], voices: [] }
 }
 
 /**
@@ -262,6 +297,9 @@ export const SyncFileSchema = v.object({
   contentType: NonEmptyStringSchema,
   byteSize: v.number(),
   sha256: NonEmptyStringSchema,
+  // The market item that the file came from, or null for a file that the user added. An API from before the field
+  // sends none.
+  market: v.nullish(MarketSourceSchema),
   revision: v.number(),
   createdAt: IsoTimeSchema,
   updatedAt: IsoTimeSchema,
@@ -303,6 +341,9 @@ export const SyncDisplayModelSchema = v.object({
   // The preview image in object storage, or null until a device that has the model sends one. A device signs a download
   // with `POST /api/v1/display-models/:id/preview/download`. An API from before the field sends none.
   preview: v.nullish(DisplayModelPreviewSchema),
+  // The market item that the model came from, with the market cover, or null for a model that the user imported. An
+  // API from before the field sends none.
+  market: v.nullish(v.object({ ...MarketSourceSchema.entries, coverUrl: v.nullable(v.string()) })),
   revision: v.number(),
   createdAt: IsoTimeSchema,
   updatedAt: IsoTimeSchema,

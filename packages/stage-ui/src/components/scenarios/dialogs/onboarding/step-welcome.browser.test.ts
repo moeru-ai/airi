@@ -132,6 +132,8 @@ describe('onboarding public links', () => {
   })
 })
 
+// The welcome step refreshes the starter card at the first start and when the language changes. These tests check
+// that trigger. The `refreshStarterCard` tests in `airi-card.test.ts` check what a refresh writes.
 describe('onboarding language choice', () => {
   /** Renders the welcome step in English, in an app that creates the starter card as a first start does. */
   async function renderWithStarterCard() {
@@ -169,13 +171,14 @@ describe('onboarding language choice', () => {
   it('gives the unedited starter card the cloud template of the chosen language', async () => {
     cloudDefault.mockImplementation(async (options: unknown) => {
       const locale = (options as { query: { locale: string } }).query.locale
-      return { data: { locale, detail: { latest: { content: { card: { name: 'Iru', version: '2.0.0', description: `Market template (${locale})` } } } } } }
+      return { data: { locale, detail: { item: { id: `iru-${locale}` }, latest: { version: 1, content: { card: { name: 'Iru', version: '2.0.0', description: `Market template (${locale})` } } } } } }
     })
     const { cardStore, i18n } = await renderWithStarterCard()
     await expect.poll(() => cardStore.activeCard?.description).toBe('Market template (en)')
 
     i18n.global.locale.value = 'zh-Hans'
 
+    // The store test `gives the starter card the item of the language that the user chose` checks the market source.
     await expect.poll(() => cardStore.activeCard?.description).toBe('Market template (zh-Hans)')
     cloudDefault.mockReset()
     cloudDefault.mockRejectedValue(new Error('No cloud template'))

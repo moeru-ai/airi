@@ -2,6 +2,7 @@ import type { GenericSchema, InferOutput } from 'valibot'
 
 import { defineEventa } from '@moeru/eventa'
 import { createContext as createBroadcastChannelContext } from '@moeru/eventa/adapters/broadcast-channel'
+import { RecipeTokenSchema } from '@proj-airi/server-sdk-shared'
 import { array, boolean, lazy, literal, number, object, optional, parseJson, picklist, pipe, record, safeParse, string, union, unknown } from 'valibot'
 import { shallowReactive } from 'vue'
 
@@ -68,6 +69,11 @@ const rowSchema = object({
     id: string(),
     /** A module for QuickJS with the card scripts. */
     module: optional(string()),
+    /**
+     * The version that the cards show, and the recipe that it belongs to. The card stays in the chat after the change
+     * and the recipe are gone, and a block of that version still keeps its code from running.
+     */
+    version: optional(object({ recipeId: string(), content: optional(string()), signed: optional(RecipeTokenSchema) })),
     cards: array(object({
       name: string(),
       example: object({ data: unknown(), text: string() }),
