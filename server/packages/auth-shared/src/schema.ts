@@ -14,6 +14,9 @@ export const user = pgTable('user', {
   banReason: text('ban_reason'),
   banExpires: timestamp('ban_expires'),
   lastSeenAt: timestamp('last_seen_at'),
+  // The public handle, for example `@name`, stored in lower case. The username plugin of Better Auth owns it.
+  username: text('username').unique(),
+  usernameUpdatedAt: timestamp('username_updated_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at')
     .defaultNow()
@@ -286,7 +289,33 @@ export const oauthClientAssertion = pgTable('oauth_client_assertion', {
   expiresAt: timestamp('expires_at').notNull(),
 })
 
+/**
+ * The handles that a user gave up. Each one points to its user, so an old address can redirect. Nobody else can take
+ * it before `heldUntil`.
+ */
+export const userUsernameHistory = pgTable(
+  'user_username_history',
+  {
+    id: text('id').primaryKey(),
+    username: text('username').notNull().unique(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    heldUntil: timestamp('held_until').notNull(),
+    createdAt: timestamp('created_at').notNull(),
+  },
+  table => [index('userUsernameHistory_userId_idx').on(table.userId)],
+)
+
+export const userUsernameHistoryRelations = relations(userUsernameHistory, ({ one }) => ({
+  user: one(user, {
+    fields: [userUsernameHistory.userId],
+    references: [user.id],
+  }),
+}))
+
 export const userRelations = relations(user, ({ many }) => ({
+  usernameHistory: many(userUsernameHistory),
   sessions: many(session),
   accounts: many(account),
   oauthClients: many(oauthClient),

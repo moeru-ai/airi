@@ -448,6 +448,23 @@ pages:
         saved: 个人资料已更新
       error:
         fallback: 保存失败了，之后再试试？
+      username:
+        label: 用户名
+        placeholder: your_name
+        description:
+          first: 你的公开用户名，会显示在市场等地方。3 到 20 位小写字母、数字或下划线，每 30 天可以改一次。
+          change: 每 30 天可以改一次。旧用户名的链接会跳到新的。
+        action:
+          set: 设置用户名
+          change: 修改用户名
+        message:
+          available: "{'@'}{username} 可以用"
+          saved: 你的用户名现在是 {'@'}{username}
+        error:
+          taken: 这个用户名已经有人用了，换一个试试
+          rules: 用 3 到 20 位小写字母、数字或下划线，开头和结尾是字母或数字。部分名字已保留。
+          tooSoon: 你 30 天内改过用户名，之后再试
+          fallback: 用户名没有保存成功
     connections:
       tab: 已关联的帐户
       title: 已关联的账户
@@ -3087,6 +3104,9 @@ pages:
         recipe_signatures:
           title: 配方签名
           description: 使用账号为配方签名，并查看导入的配方由谁签名。
+        account_username:
+          title: 用户名
+          description: 在设置的账号页为账号设置公开用户名，市场会在你的页面上显示它。
         cloud_announcements:
           title: 云端公告
           description: 在舞台页面显示来自 AIRI Cloud 的公共公告。

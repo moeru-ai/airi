@@ -18,7 +18,7 @@ import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { createAuthMiddleware } from 'better-auth/api'
 import { deleteSessionCookie } from 'better-auth/cookies'
-import { bearer, jwt, magicLink } from 'better-auth/plugins'
+import { bearer, jwt, magicLink, username } from 'better-auth/plugins'
 import { eq } from 'drizzle-orm'
 
 import * as authSchema from '@proj-airi/auth-shared'
@@ -29,6 +29,7 @@ import { banGuard } from './plugins/ban-guard'
 import { bffSessionExchange } from './plugins/bff-session-exchange'
 import { oidcJwtBearer } from './plugins/oidc-jwt-bearer'
 import { steam } from './plugins/steam'
+import { isUsernameAllowed, normalizeUsername, USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH, usernamePolicy } from './plugins/username-policy'
 import { createAppleClientSecret } from './social-authorization'
 
 const logger = useLogger('auth').useGlobalConfig()
@@ -501,6 +502,8 @@ export function createAuth(
     // public OIDC token endpoint at /oauth2/token.
     disabledPaths: [
       '/token',
+      // The handle is a public name, not a sign-in method. Users keep signing in with email or a provider.
+      '/sign-in/username',
     ],
 
     plugins: [
@@ -517,6 +520,22 @@ export function createAuth(
       // `socialProviders` entry — see steam.ts for why this needs to be its
       // own plugin.
       steam({ webApiKey: env.STEAM_PUBLISHER_KEY }),
+      // The public handle of an account, for example `@name`. Users set it in the account settings.
+      username({
+        minUsernameLength: USERNAME_MIN_LENGTH,
+        maxUsernameLength: USERNAME_MAX_LENGTH,
+        usernameNormalization: normalizeUsername,
+        usernameValidator: isUsernameAllowed,
+        // Check the lower-case form, so `Name` is accepted and stored as `name`.
+        validationOrder: { username: 'post-normalization' },
+        // One form of the handle. The display name stays in `name`.
+        displayUsername: false,
+      }),
+      // Must follow username(): it adds the change interval and the history of old handles.
+      usernamePolicy(db, {
+        changeIntervalDays: env.USERNAME_CHANGE_INTERVAL_DAYS,
+        holdDays: env.USERNAME_HOLD_DAYS,
+      }),
       magicLink({
         // NOTICE: better-auth's magic-link callback receives a server-side
         // verification URL ({baseURL}/magic-link/verify?token=...&callbackURL=...).

@@ -7,8 +7,10 @@ import { FluxUsagePanel } from '@proj-airi/stage-ui/components/scenarios/flux'
 import { resolveLinkedAccountOAuthErrorMessageKey, useAnalytics, useLinkedAccounts } from '@proj-airi/stage-ui/composables'
 import { authClient, getAuthSessionBackend } from '@proj-airi/stage-ui/libs/auth'
 import { authedFetch } from '@proj-airi/stage-ui/libs/auth-fetch'
+import { ACCOUNT_USERNAME_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { SERVER_URL } from '@proj-airi/stage-ui/libs/server'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
+import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { Avatar, Button, FieldInput, GhostButton } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
@@ -17,6 +19,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
 import SyncSection from './components/sync-section.vue'
+import UsernameForm from './components/username-form.vue'
 
 type SectionId = 'usage' | 'profile' | 'security' | 'connections' | 'sync' | 'danger'
 
@@ -45,6 +48,8 @@ const {
   trackPasswordResetRequested,
 } = useAnalytics()
 const authStore = useAuthStore()
+const featureFlags = useFeatureFlagsStore()
+const usernameEnabled = computed(() => featureFlags.isEnabled(ACCOUNT_USERNAME_FLAG.key))
 const { isAuthenticated, isSessionVerified, user } = storeToRefs(authStore)
 
 const userName = computed(() => user.value?.name ?? '')
@@ -638,6 +643,8 @@ async function handleConfirmDelete(event: Event) {
                 />
               </div>
             </form>
+
+            <UsernameForm v-if="usernameEnabled && isSessionVerified" />
           </section>
 
           <!-- Security section. Same treatment as Profile — borderless,

@@ -84,6 +84,15 @@ Set `AUTH_MARKET_REDIRECT_URIS` to a comma-separated list of its callback URLs, 
 
 The client gets the same API audience as the AIRI apps, so Cloud accepts its access tokens.
 
+## Usernames
+
+An account can have one public handle, for example `@name`. The username plugin of Better Auth stores it, and `plugins/username-policy.ts` adds the AIRI rules. See `server/docs/ai/adr/2027-01-02-account-username.md`.
+
+- `USERNAME_CHANGE_INTERVAL_DAYS` (default 30): days between two changes of a handle.
+- `USERNAME_HOLD_DAYS` (default 90): days that an old handle stays with its user.
+
+Sign-in with a handle is disabled.
+
 ## Railway
 
 Deploy this as the Auth Railway service. Keep the service Root Directory at

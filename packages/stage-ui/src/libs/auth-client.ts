@@ -1,4 +1,5 @@
 import { DEFAULT_RESPONSE_TIMEOUT_MS, fetchWithResponseTimeout } from '@proj-airi/stage-shared/request-timeout'
+import { usernameClient } from 'better-auth/client/plugins'
 import { createAuthClient } from 'better-auth/vue'
 
 import { getAuthSessionBackend } from './auth-backend'
@@ -11,7 +12,7 @@ function getPersistedAuthToken(): string | null {
 
 export const authClient = createAuthClient({
   baseURL: SERVER_URL,
-  plugins: [steamClient()],
+  plugins: [steamClient(), usernameClient()],
   fetchOptions: {
     // Auth requests get the same response timeout as `authedFetch`. A call that passes its own
     // `customFetchImpl`, for example `authedFetch`, replaces this one.

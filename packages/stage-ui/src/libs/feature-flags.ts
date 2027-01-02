@@ -170,8 +170,21 @@ export const RECIPE_SIGNATURES_FLAG: FeatureFlag = {
   availability: 'cloud',
 }
 
+/**
+ * The handle of the account, for example `@name`, in Settings > Account. The market shows it on the pages of an author.
+ * It starts disabled until Cloud grants rollout access, because it needs the username routes of the Auth service.
+ * See `server/docs/ai/adr/2027-01-02-account-username.md`.
+ */
+export const ACCOUNT_USERNAME_FLAG: FeatureFlag = {
+  key: 'account-username',
+  titleKey: 'settings.pages.system.experimental.features.account_username.title',
+  descriptionKey: 'settings.pages.system.experimental.features.account_username.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
+
 /** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
-export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MARKET_CARD_UPDATES_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG, RECIPE_SIGNATURES_FLAG]
+export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MARKET_CARD_UPDATES_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG, RECIPE_SIGNATURES_FLAG, ACCOUNT_USERNAME_FLAG]
 
 /** The variant of a feature: the saved one while the feature still offers it, otherwise the first one. */
 export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: string | undefined): string | undefined {

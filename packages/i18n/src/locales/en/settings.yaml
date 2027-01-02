@@ -480,6 +480,23 @@ pages:
         saved: Profile updated.
       error:
         fallback: We could not save your changes.
+      username:
+        label: Username
+        placeholder: your_name
+        description:
+          first: Your public handle, for example on the market. Use 3 to 20 lower-case letters, digits, or underscores. You can change it once every 30 days.
+          change: You can change it once every 30 days. Your old username links to the new one.
+        action:
+          set: Set username
+          change: Change username
+        message:
+          available: "{'@'}{username} is available."
+          saved: Your username is now {'@'}{username}.
+        error:
+          taken: This username is taken. Try another one.
+          rules: Use 3 to 20 lower-case letters, digits, or underscores, with a letter or digit at each end. Some names are reserved.
+          tooSoon: You changed your username in the last 30 days. Try again later.
+          fallback: We could not save your username.
     connections:
       tab: Connected accounts
       title: Connected accounts
@@ -3295,6 +3312,9 @@ pages:
         recipe_signatures:
           title: Recipe signatures
           description: Sign your recipes with your account, and see the author of a signed recipe that you import.
+        account_username:
+          title: Username
+          description: Set a public username for your account in Settings, Account. The market shows it on your pages.
         cloud_announcements:
           title: Cloud announcements
           description: Show public announcements from AIRI Cloud on the stage.
