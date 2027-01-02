@@ -13,6 +13,10 @@ export interface VoiceListeningOptions {
    * @default () => true
    */
   continuous?: () => boolean
+  /**
+   * The session for speech, read when the speech starts. Without a value, speech goes to the active session of the window.
+   */
+  sessionId?: () => string | undefined
 }
 
 /**
@@ -37,7 +41,7 @@ export function useVoiceListening(options: VoiceListeningOptions = {}) {
   // The microphone switch closes the microphone for every feature, so a call does not listen while it is off.
   watch(() => hearing.enabled && !devices.off && (voice.callActive || (continuous() && devices.listening && listensContinuously(hearing.inputMode))), (listen) => {
     if (listen)
-      voice.startListening()
+      voice.startListening({ sessionId: options.sessionId })
     else
       void voice.stopListening()
   }, { immediate: true })

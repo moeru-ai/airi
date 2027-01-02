@@ -427,6 +427,58 @@ describe('setupGlobalShortcutService', () => {
     expect(stage.emit).toHaveBeenLastCalledWith(expect.anything(), { id, phase: 'down' })
   })
 
+  it('tells only the voice host which session the visible chat shows', async () => {
+    const m = await setupMocks()
+    const { createContext } = await import('@moeru/eventa')
+    const { electronChatSessionShown, electronVoiceHostChatSessionChanged } = await import('../../../shared/eventa')
+    const service = m.setupGlobalShortcutService()
+
+    function chat() {
+      const context = createContext<ElectronMainContextExtensions, ElectronMainEmitOptions>()
+      const window = Object.assign(new EventEmitter(), {
+        webContents: Object.assign(new EventEmitter(), { isDestroyed: () => false, isCrashed: () => false }),
+        isDestroyed: () => false,
+        isVisible: vi.fn(() => true),
+        isMinimized: vi.fn(() => false),
+      })
+      service.registerChatWindow({ context, window: asBrowserWindow(window) })
+      return { window, show: (sessionId: string) => context.emit(electronChatSessionShown, sessionId) }
+    }
+    const stage = createMockContext()
+    const settings = createMockContext()
+    registerMockWindow(service, settings)
+    const floating = chat()
+    // The chat reports before the stage page loads, so the page asks for the session.
+    floating.show('first')
+    service.registerWindow({ context: asEventaContext(stage), window: asBrowserWindow(createMockWindow()), voiceHost: true })
+    const read = stage.invokeHandlers.get('eventa:invoke:electron:voice-host:chat-session')!
+    const told = () => stage.emit.mock.calls.filter(([event]) => event.id === electronVoiceHostChatSessionChanged.id).map(([, sessionId]) => sessionId)
+    expect(read(undefined)).toBe('first')
+
+    floating.show('second')
+    floating.show('second')
+    expect(told()).toEqual(['second'])
+
+    const workspace = chat()
+    workspace.show('third')
+    floating.window.emit('show')
+    expect(told()).toEqual(['second', 'third', 'second'])
+
+    floating.window.isMinimized.mockReturnValue(true)
+    floating.window.emit('minimize')
+    workspace.window.isVisible.mockReturnValue(false)
+    workspace.window.emit('hide')
+    expect(told()).toEqual(['second', 'third', 'second', 'third', ''])
+    expect(read(undefined)).toBe('')
+
+    floating.window.isMinimized.mockReturnValue(false)
+    floating.window.emit('restore')
+    floating.window.emit('closed')
+    expect(told().slice(5)).toEqual(['second', ''])
+    expect(settings.emit).not.toHaveBeenCalled()
+    expect(settings.invokeHandlers.has('eventa:invoke:electron:voice-host:chat-session')).toBe(false)
+  })
+
   it('unregister removes the active binding', async () => {
     const m = await setupMocks()
     const service = m.setupGlobalShortcutService()

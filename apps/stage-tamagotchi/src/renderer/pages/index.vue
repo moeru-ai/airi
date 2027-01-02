@@ -49,6 +49,7 @@ import { useFullscreenHost } from '../composables/use-fullscreen-host'
 import { provideFullscreenLayout } from '../composables/use-fullscreen-layout'
 import { usePushToTalkShortcut } from '../composables/use-push-to-talk-shortcut'
 import { useScreenAmbientLight } from '../composables/use-screen-ambient-light'
+import { useShownChatSession } from '../composables/use-shown-chat-session'
 import { stageOpaqueAttribute } from '../composables/use-stage-painted-mask'
 import { useControlsIslandStore } from '../stores/controls-island'
 import { useFullscreenStore } from '../stores/fullscreen'
@@ -674,7 +675,8 @@ useModelSettingsRuntimeOwner({
 const voice = useVoiceStore()
 onScopeDispose(voice.connectTools(() => artistryToolReferences))
 const openInlay = useElectronEventaInvoke(electronOpenInlay)
-useVoiceListening()
+const shownChatSession = useShownChatSession()
+useVoiceListening({ sessionId: () => shownChatSession.value })
 usePushToTalkShortcut()
 // The inlay stays shown from startup and draws a capsule when any capture starts.
 // This call shows it again after the user hid it. A failed begin never reaches `capturing`.
