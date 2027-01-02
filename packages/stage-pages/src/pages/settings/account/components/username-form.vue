@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { errorMessageFrom } from '@moeru/std'
-import { authClient, getAuthSessionBackend } from '@proj-airi/stage-ui/libs/auth'
+import { authClient } from '@proj-airi/stage-ui/libs/auth'
 import { authedFetch } from '@proj-airi/stage-ui/libs/auth-fetch'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { Button, FieldInput } from '@proj-airi/ui'

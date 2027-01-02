@@ -1,10 +1,10 @@
 import type { AuthDatabase } from '../db'
 
-import * as schema from '@proj-airi/auth-shared'
-
 import { addDays } from 'date-fns'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import * as schema from '@proj-airi/auth-shared'
 
 import { createAuth } from '../auth'
 import { parseAuthEnv } from '../env'

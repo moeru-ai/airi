@@ -5,9 +5,9 @@ import type { AuthDatabase } from '../db'
 import { randomUUID } from 'node:crypto'
 
 import { userUsernameHistory } from '@proj-airi/auth-shared'
-import { addDays, isAfter } from 'date-fns'
 import { APIError } from 'better-auth'
 import { createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
+import { addDays, isAfter } from 'date-fns'
 import { and, eq, gt } from 'drizzle-orm'
 import { object, optional, safeParse, string } from 'valibot'
 
