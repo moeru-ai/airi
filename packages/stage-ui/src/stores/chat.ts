@@ -31,6 +31,7 @@ import { computed, shallowRef, toRaw } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { getConversationAnalyticsSurface } from '../composables'
+import { useConversationTitle } from '../composables/conversation-title'
 import { useAiriRuntimePrompt } from '../composables/use-airi-runtime-prompt'
 import { getTraceSink, LOCAL_AGENT_ACTOR } from '../composables/use-trace'
 import { modelDeclaresImageInput, useChatVision } from '../composables/vision/use-chat-vision'
@@ -345,6 +346,7 @@ export const useChatStore = defineStore('chat', () => {
   const cardRuntime = useCardRuntimeStore()
   const recipeStorage = useRecipeStorageStore()
   cardRuntime.onReport(report => void notifyConversation(report.sessionId, { source: cardNoticeSource(report.recipe), text: report.text, sentByCard: { source: cardNoticeSource(report.recipe), recipeId: report.recipeId } }, { waitForCompletion: false }))
+  const conversationTitle = useConversationTitle()
 
   /** The persona of a session. A session without one falls back to the stage character. */
   function personaOf(sessionId: string) {
@@ -1596,6 +1598,17 @@ export const useChatStore = defineStore('chat', () => {
     ownedTurnSpans.delete(key)
   }
 
+  /**
+   * The chat model that names a session: the one that its character chats with. A session whose character was deleted
+   * gets no title, because the turn has already ended and no character owns it anymore.
+   */
+  function conversationTitleSelection(sessionId: string) {
+    const selection = runtimeConfig.resolveForSession(sessionId)?.consciousness
+    return selection && isChatSelectionReady(selection.provider, selection.model)
+      ? { providerId: selection.provider, model: selection.model }
+      : undefined
+  }
+
   function getImageDescription(sessionId: string, turnId: string, imageIndex: number) {
     return chatSession.getSessionMessages(sessionId)
       .find(message => ownsProjectedTurn(message, turnId))
@@ -1732,6 +1745,9 @@ export const useChatStore = defineStore('chat', () => {
     onAssistantTurnReady: ({ sessionId, messageText, sessionMessages }) => {
       if (taskContext.isEnabled(sessionId) || !isOwnerTurn(sessionId, sessionMessages))
         return
+      const titleSelection = conversationTitleSelection(sessionId)
+      if (titleSelection)
+        void conversationTitle.nameAfterReply({ sessionId, selection: titleSelection })
       const artistry = runtimeConfig.resolveForSession(sessionId)?.artistry
       if (artistry?.autonomousEnabled && artistry.autonomousTarget === 'assistant')
         void artistryAutonomousStore.runArtistTask(messageText, toProviderHistory(sessionMessages), undefined, sessionId)

@@ -17,6 +17,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./conversation-title": "./src/conversation-title/index.ts",
     "./profile-facts-review": "./src/profile-facts-review/index.ts",
     "./tool-card": "./src/tool-card/index.ts",
     "./voice-end-judge": "./src/voice-end-judge/index.ts",
