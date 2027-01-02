@@ -209,6 +209,16 @@ export function usernamePolicy(db: AuthDatabase, options: UsernamePolicyOptions)
         options: {
           databaseHooks: {
             user: {
+              create: {
+                // A new account can send a handle on sign-up. A held handle is not free for it either.
+                async before(data) {
+                  const body = safeParse(UpdateUserBodySchema, data)
+                  if (!body.success || !body.output.username)
+                    return
+                  if (await findHolder(normalizeUsername(body.output.username), now()))
+                    throw APIError.from('BAD_REQUEST', USERNAME_IS_ALREADY_TAKEN)
+                },
+              },
               update: {
                 async before(data, context) {
                   if (context?.path !== '/update-user' || !('username' in data))

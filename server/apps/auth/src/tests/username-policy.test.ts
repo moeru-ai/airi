@@ -166,6 +166,23 @@ describe('username routes', () => {
     expect(await usernameOf('user-2')).toBe('ada')
   })
 
+  it('keeps a held handle from a new account on sign-up', async () => {
+    await post('/update-user', 'user-1', { username: 'ada' })
+    vi.setSystemTime(addDays(now, 31))
+    await post('/update-user', 'user-1', { username: 'ada_two' })
+
+    const response = await post('/sign-up/email', null, {
+      name: 'New',
+      email: 'new@example.com',
+      password: 'a-long-test-password',
+      username: 'ada',
+    })
+    expect(response.status).toBe(400)
+    expect(await errorCode(response)).toBe('USERNAME_IS_ALREADY_TAKEN')
+    const rows = await db.select({ id: schema.user.id }).from(schema.user).where(eq(schema.user.email, 'new@example.com'))
+    expect(rows).toEqual([])
+  })
+
   it('lets a user take back their own held handle', async () => {
     await post('/update-user', 'user-1', { username: 'ada' })
     vi.setSystemTime(addDays(now, 31))
