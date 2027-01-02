@@ -4,7 +4,7 @@ import { Section } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useMarketItemUpdate } from '@proj-airi/stage-ui/composables/use-market-item-update'
-import { marketSourceOf } from '@proj-airi/stage-ui/libs/market-items'
+import { marketSourceOf, marketTermKeys } from '@proj-airi/stage-ui/libs/market-items'
 import { useAiriCardStore, useBackgroundStore } from '@proj-airi/stage-ui/stores'
 import { Button, Callout } from '@proj-airi/ui'
 import { computed, ref } from 'vue'
@@ -143,7 +143,13 @@ function remove(id: string) {
               <span v-if="background.id === activeBackgroundId" :class="['i-solar:check-circle-bold shrink-0 text-sm']" aria-hidden="true" />
               <span :class="['min-w-0 truncate']">{{ titleOf(background) }}</span>
               <!-- The title gets clipped first, so the source that tells a market background from an upload stays. -->
-              <span v-if="background.marketSource" :class="['shrink-0 whitespace-nowrap opacity-80']" data-market-source :data-market-item="background.marketSource.itemId">
+              <span
+                v-if="background.marketSource"
+                :class="['shrink-0 whitespace-nowrap opacity-80']"
+                :title="background.marketSource.terms ? marketTermKeys(background.marketSource.terms).map(key => t(key)).join(' · ') : undefined"
+                data-market-source
+                :data-market-item="background.marketSource.itemId"
+              >
                 · {{ marketUpdates.canUpdate(background.marketSource) ? t('settings.pages.card.market.has_update') : t('settings.pages.card.market.source') }}
               </span>
             </div>

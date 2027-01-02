@@ -7,7 +7,7 @@ import DOMPurify from 'dompurify'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useDownload } from '@proj-airi/stage-ui/composables/download'
 import { useMarketItemUpdate } from '@proj-airi/stage-ui/composables/use-market-item-update'
-import { marketSourceOf } from '@proj-airi/stage-ui/libs/market-items'
+import { marketSourceOf, marketTermKeys } from '@proj-airi/stage-ui/libs/market-items'
 import { getAiriCardEditorModuleSettings } from '@proj-airi/stage-ui/services/airi-card-editor'
 import { exportAiriCardPackage } from '@proj-airi/stage-ui/services/airi-card-import-export'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
@@ -93,6 +93,8 @@ const displayModel = computed(() => displayModelsStore.displayModels.find(model 
 const marketSource = computed(() => selectedCard.value && marketSourceOf(selectedCard.value.extensions.airi.market))
 const marketUpdates = useMarketItemUpdate()
 const hasMarketUpdate = computed(() => marketUpdates.canUpdate(marketSource.value))
+/** What the author of a character from the market lets the user do with it, or empty for a card that the user made. */
+const marketTerms = computed(() => marketSource.value?.terms ? marketTermKeys(marketSource.value.terms).map(key => t(key)).join(' · ') : '')
 const isUpdatingFromMarket = computed(() => marketUpdates.isUpdating(marketSource.value))
 /**
  * The new version replaces the whole card, the user's own changes too, so the update waits for the user to confirm.
@@ -443,6 +445,9 @@ const proseClasses = [
           </div>
           <p v-if="selectedCard.description" :class="['line-clamp-2 max-w-[46ch] text-[15px] text-primary-800 dark:text-primary-300']">
             {{ selectedCard.description }}
+          </p>
+          <p v-if="marketTerms" :class="['text-xs text-primary-700/80 dark:text-primary-300/80']" data-market-terms>
+            {{ t('settings.pages.card.market.terms.label') }} · {{ marketTerms }}
           </p>
           <div :class="['mt-auto flex flex-wrap gap-2 pt-3']">
             <Button

@@ -665,6 +665,21 @@ pages:
     created_by: created by
     market:
       source: From the market
+      terms:
+        label: Terms of use
+        redistribution:
+          allowed: You can share the file
+          forbidden: No redistribution
+        modification:
+          none: No changes
+          personal: Changes for your own use only
+          share: You can share your changes
+        commercial_use:
+          allowed: Commercial use allowed
+          forbidden: No commercial use
+        attribution:
+          required: Credit the author
+          not_required: No credit needed
       has_update: The author published a new version
       update: Update to the new version
       update_started: Updating. The new version arrives on all your devices soon.
