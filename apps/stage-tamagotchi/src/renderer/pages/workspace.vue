@@ -81,6 +81,7 @@ onMounted(async () => {
         :vrm-scene-class="SCENE_CLASS"
         :spine-scene-class="SCENE_CLASS"
         :tachie-scene-class="SCENE_CLASS"
+        :catchlight-scene-class="SCENE_CLASS"
         :mmd-scene-class="SCENE_CLASS"
       />
     </div>
