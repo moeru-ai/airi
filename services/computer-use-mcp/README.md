@@ -145,7 +145,9 @@ Wayland has no native accessibility tree, so observation omits its staleness war
 `includeChrome` adds page information when CDP is available. Observation does not launch Chrome.
 Pass an empty `arguments` object to use the default observation options.
 On backends other than Wayland, if capture fails, observation returns text without an image and keeps the last successful screenshot in the cache.
-On Wayland, `screenshot_ready` is the only supported verification check. It requests a screenshot and returns PNG metadata. AUV can reuse a frame.
+On Wayland, `screenshot_ready` is the only supported verification check. It requests a screenshot and returns image metadata. AUV can reuse a frame.
+If an inline screenshot exceeds the MCP payload limit, the tool omits the image block and reports the saved file path.
+On AUV displays, captures request logical bounds and fall back from PNG to JPEG when the PNG exceeds 4 MiB.
 Wayland observation and verification allow 120 seconds by default for capture, including Portal consent. Set `COMPUTER_USE_TIMEOUT_MS` to override this deadline.
 
 ### Desktop observation and control
@@ -332,12 +334,12 @@ For a native `targetId` click, the execution record and the trace need a receipt
 If the response is lost after dispatch, `execution.status` is `unknown` and `doNotReplay` is true.
 Another dispatch waits for a fresh observation.
 
-`computer_verify` checks the foreground application, the window title, or PNG markers in a new capture.
+`computer_verify` checks the foreground application, the window title, or image markers in a new capture.
 These checks leave `businessVerification.status` at `unknown`.
 `record_found` identifies an execution ID in the current session trace.
 An unavailable foreground observation returns an error.
 
-`screenshot_ready` reports metadata about the PNG header, final chunk, and dimensions. Image decoding stays unverified.
+`screenshot_ready` reports metadata about the PNG, JPEG, or WebP markers and dimensions. Image decoding stays unverified.
 On `linux-x11`, this check leaves runner taint in place.
 Use `computer_observe` to receive current screen pixels and refresh the screenshot for action preflight.
 

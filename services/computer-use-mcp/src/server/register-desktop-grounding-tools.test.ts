@@ -26,6 +26,7 @@ import { RunStateManager } from '../state'
 import { createDisplayInfo, createLocalExecutionTarget, createTerminalState, createTestConfig, samplePngScreenshot } from '../test-fixtures'
 import { writeScreenshotArtifact } from '../utils/screenshot'
 import { createExecuteAction } from './action-executor'
+import { MAX_INLINE_SCREENSHOT_BASE64_BYTES } from './content'
 import { registerDesktopGroundingTools } from './register-desktop-grounding'
 
 const { captureDesktopGroundingMock } = vi.hoisted(() => ({
@@ -203,6 +204,80 @@ describe('registerDesktopGroundingTools', () => {
         mimeType: 'image/png',
       }),
     ])
+  })
+
+  it('preserves compressed JPEG mimeType and omits oversized inline screenshots (Issue #4039)', async () => {
+    const { runtime, executeAction } = createRuntime()
+    const { server, invoke } = createMockServer()
+    registerDesktopGroundingTools({ server, runtime, executeAction })
+
+    const jpegSof = Buffer.alloc(11)
+    jpegSof[0] = 0xFF
+    jpegSof[1] = 0xC0
+    jpegSof.writeUInt16BE(9, 2)
+    jpegSof[4] = 8
+    jpegSof.writeUInt16BE(1080, 5)
+    jpegSof.writeUInt16BE(1920, 7)
+    jpegSof[9] = 3
+    jpegSof[10] = 1
+    const jpegBase64 = Buffer.concat([Buffer.from([0xFF, 0xD8]), jpegSof, Buffer.from([0xFF, 0xD9])]).toString('base64')
+
+    captureDesktopGroundingMock.mockResolvedValueOnce({
+      snapshotId: 'dg_jpeg',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: jpegBase64,
+        mimeType: 'image/jpeg',
+        path: '/tmp/shot.jpg',
+        capturedAt: new Date().toISOString(),
+        width: 1920,
+        height: 1080,
+      },
+      targetCandidates: [],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    })
+    const jpegResult = await invoke('computer_observe', {})
+    expect(jpegResult.content).toEqual([
+      expect.objectContaining({ type: 'text' }),
+      { type: 'image', data: jpegBase64, mimeType: 'image/jpeg' },
+    ])
+
+    runtime.executor.takeScreenshot = vi.fn().mockResolvedValue({
+      dataBase64: jpegBase64,
+      mimeType: 'image/jpeg',
+      path: '/tmp/verify.jpg',
+      width: 1920,
+      height: 1080,
+      placeholder: false,
+      capturedAt: new Date().toISOString(),
+    })
+    const verifyResult = await invoke('computer_verify', { check: 'screenshot_ready' })
+    expect(verifyResult.structuredContent).toMatchObject({ status: 'window_state_matched' })
+
+    captureDesktopGroundingMock.mockResolvedValueOnce({
+      snapshotId: 'dg_huge',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: 'A'.repeat(MAX_INLINE_SCREENSHOT_BASE64_BYTES + 4),
+        mimeType: 'image/png',
+        path: '/tmp/huge.png',
+        capturedAt: new Date().toISOString(),
+        width: 5120,
+        height: 2160,
+      },
+      targetCandidates: [],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    })
+    const hugeResult = await invoke('computer_observe', {})
+    expect(hugeResult.content).toHaveLength(1)
+    expect(hugeResult.content[0]).toMatchObject({
+      type: 'text',
+      text: expect.stringContaining('/tmp/huge.png'),
+    })
   })
 
   it('does not refocus before computer_observe', async () => {

@@ -184,9 +184,11 @@ export interface WindowObservation {
   }
 }
 
+export type ScreenshotMimeType = 'image/png' | 'image/jpeg' | 'image/webp'
+
 export interface ScreenshotArtifact {
   dataBase64: string
-  mimeType: 'image/png'
+  mimeType: ScreenshotMimeType
   path: string
   publicUrl?: string
   observationRef?: string
