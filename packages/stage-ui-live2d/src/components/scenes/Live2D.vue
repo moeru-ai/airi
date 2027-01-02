@@ -239,7 +239,7 @@ defineExpose({
     return live2dCanvasRef.value?.captureFrame()
   },
   /**
-   * The fitted model at view scale 1, in canvas pixels: its height and the y of its centre.
+   * The fitted model at view scale 1, in canvas pixels: its size and the y of its centre.
    * Framing code uses it to place a part of the model without knowing the fit rules.
    */
   modelFit: () => {
@@ -247,6 +247,7 @@ defineExpose({
     if (!model?.initialModelHeight)
       return undefined
     return {
+      width: model.modelNormalizeParams.scale * model.initialModelWidth,
       height: model.modelNormalizeParams.scale * model.initialModelHeight,
       centerY: model.modelNormalizeParams.y,
     }

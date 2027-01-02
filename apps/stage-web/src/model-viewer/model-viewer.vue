@@ -195,12 +195,13 @@ const live2dExpressions = computed(() => live2d.expressions.enabled.value.map(ex
 function frameLive2d(next: ModelViewerFraming) {
   const fit = live2dScene.value?.modelFit()
   const canvas = canvasHeight.value
-  if (!fit || !canvas)
+  if (!fit || !canvas || !canvasWidth.value)
     return
   const height = fit.height / canvas
+  const width = fit.width / canvasWidth.value
   const center = fit.centerY / canvas
   const faceShare = 0.215
-  const fullScale = 0.94 / height
+  const fullScale = 0.94 / Math.max(height, width)
   const faceScale = Math.min(3, 4.4 / height)
   const framings: Record<ModelViewerFraming, { y: number, scale: number }> = {
     full: { y: (center - 0.5) * 100, scale: fullScale },
@@ -234,9 +235,17 @@ function applyFraming() {
 }
 
 // The framings depend on the canvas shape, so a resized iframe frames the model again.
+// Live2D waits for its renderer to fit the model to the new canvas, so it watches the fit instead of the window.
 watch([canvasWidth, canvasHeight], () => {
-  if (lifecycle === 'ready')
-    applyFraming()
+  if (lifecycle === 'ready' && query?.format === 'vrm')
+    frameVrm(framing.value)
+})
+watch(() => {
+  const fit = live2dScene.value?.modelFit()
+  return fit && `${fit.width}:${fit.height}:${fit.centerY}`
+}, () => {
+  if (lifecycle === 'ready' && query?.format === 'live2d')
+    frameLive2d(framing.value)
 })
 
 // === Commands ===
