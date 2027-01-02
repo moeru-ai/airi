@@ -3,18 +3,50 @@ import type { LanguageModel, LanguageModelOptions, Message, StepEndDoneEvent, St
 
 import type { AssistantTurn, Conversation } from '../messages/types'
 import type { StreamEvent, StreamOptions } from '../types/llm'
+import type { DecisionBudget } from './decision-budget'
 import type { ResolvedStep } from './request-context'
 
 import { hasToolCall, not, streamText } from '@xsai/text'
 
 import { measureContextBudget, resolveContextBudgetLimits } from '../messages/context-budget'
 import { conversationToV1Messages, toResponsesProjectedRequest } from '../messages/v1-messages'
-import { DecisionStepLimitReached } from './decision-budget'
 import { createGeneration } from './generation'
 import { createContinuationScope, supportsContentArray, supportsTools } from './request-context'
 import { RequestSwitch } from './request-switch'
 import { createTaskDispatch, trackLocalToolExecutors } from './task-dispatch'
 import { createAiriStreamEventMapper } from './xsai-events'
+
+function extractSystemText(content: Extract<Message, { role: 'system' }>['content']): string {
+  if (typeof content === 'string')
+    return content
+  if (Array.isArray(content))
+    return content.map(part => part.type === 'text' ? part.text : '').join('')
+  return ''
+}
+
+export function mergeLeadingSystemMessages(messages: readonly Message[], instruction?: string): Message[] {
+  const trimmedInstruction = instruction?.trim()
+  const hasMidSystem = messages.some((msg, idx) => idx > 0 && msg.role === 'system')
+  if (!trimmedInstruction && !hasMidSystem)
+    return [...messages]
+  const systemParts: string[] = []
+  const nonSystem: Message[] = []
+  for (const msg of messages) {
+    if (msg.role === 'system') {
+      const text = extractSystemText(msg.content).trim()
+      if (text)
+        systemParts.push(text)
+    }
+    else {
+      nonSystem.push(msg)
+    }
+  }
+  if (trimmedInstruction)
+    systemParts.push(trimmedInstruction)
+  if (systemParts.length === 0)
+    return nonSystem
+  return [{ role: 'system', content: systemParts.join('\n\n') }, ...nonSystem]
+}
 
 function buildProviderOptions(request: GenerationRequest, webSearch: boolean): LanguageModelOptions['providerOptions'] {
   if (request.protocol === 'responses') {
@@ -80,6 +112,7 @@ export interface StreamTextProtocolResult {
  * Uses v1 `prepareStep` directly without mutating request options.
  */
 export function streamTextProtocol(input: {
+  budget: DecisionBudget
   request: GenerationRequest
   webSearch?: boolean
   conversation: Conversation
@@ -88,15 +121,19 @@ export function streamTextProtocol(input: {
   options?: StreamOptions
   tools?: Tool[]
   initialStep?: ResolvedStep
+  onEvent: (event: StreamEvent) => Promise<void>
 }): StreamTextProtocolResult {
   const initialWebSearch = input.request.protocol === 'responses' && Boolean(input.webSearch)
-  const initialMessages = input.options?.prepareConversation
+  const rawInitialMessages = input.options?.prepareConversation
     ? []
     : conversationToV1Messages(input.conversation, {
         protocol: input.request.protocol,
         supportsContentArray: input.supportsContentArray,
         scope: input.scope,
       })
+  const initialMessages = input.request.protocol === 'chat-completions'
+    ? mergeLeadingSystemMessages(rawInitialMessages)
+    : rawInitialMessages
 
   const generation = createGeneration({
     protocol: input.request.protocol,
@@ -120,7 +157,7 @@ export function streamTextProtocol(input: {
   const stream = streamText(guardModel(input.request.model), {
     input: initialMessages,
     headers: input.options?.headers,
-    signal: input.options?.abortSignal,
+    signal: input.budget.signal,
     temperature: input.options?.temperature,
     topP: input.options?.topP,
     maxOutputTokens: input.options?.maxTokens,
@@ -131,13 +168,13 @@ export function streamTextProtocol(input: {
     toolChoice: callerToolChoice([]),
     // A configured budget stops only after the current model step settles all tool calls.
     stopWhen: not(hasToolCall()),
-    prepareStep: async ({ steps }) => {
+    prepareStep: async ({ input: currentInput, signal, steps }) => {
+      input.budget.bindSignal(signal)
       const completed = generation.snapshot(steps)
       input.options?.abortSignal?.throwIfAborted()
       const completedSteps = (input.options?.generationRoundOffset ?? 0) + steps.length
-      if (input.options?.maxSteps !== undefined && completedSteps >= input.options.maxSteps) {
-        throw new DecisionStepLimitReached(completed, input.options.maxSteps, completedSteps)
-      }
+      const instruction = await input.budget.review(completed, completedSteps, input.onEvent)
+      input.options?.abortSignal?.throwIfAborted()
 
       const resolveStep = input.options?.resolveStep
       let next: ResolvedStep | undefined
@@ -179,6 +216,7 @@ export function streamTextProtocol(input: {
 
       const stepProviderOptions = buildProviderOptions(stepRequest, stepWebSearch)
       const stepReasoningEffort = stepRequest.config.reasoningEffort
+      input.budget.setAvailableTools((stepTools ?? []).map(t => t.name))
       const hasAnyTools = Boolean(stepTools?.length || stepWebSearch)
       const stepToolChoice = !next || hasAnyTools ? callerToolChoice(steps) : undefined
 
@@ -242,6 +280,15 @@ export function streamTextProtocol(input: {
         }) ?? conversation
         input.options?.abortSignal?.throwIfAborted()
         stepInput = project(conversation)
+      }
+      if (stepRequest.protocol === 'chat-completions') {
+        const candidate = stepInput ?? currentInput
+        const hasMidSystem = candidate.some((msg, idx) => idx > 0 && msg.role === 'system')
+        if (instruction?.trim() || hasMidSystem)
+          stepInput = mergeLeadingSystemMessages(candidate, instruction)
+      }
+      else if (instruction) {
+        stepInput = [...(stepInput ?? currentInput), { role: 'system', content: instruction }]
       }
       if (dispatch && stepInput)
         dispatch.expectInput(stepInput)

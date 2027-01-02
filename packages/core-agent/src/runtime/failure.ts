@@ -3,7 +3,7 @@ import type { ChatFailure } from '../types/chat'
 import { HttpError, XSAIError } from '@xsai/shared'
 
 import { ContextAdmissionError } from '../messages/context-token-usage'
-import { DecisionStepLimitReached } from './decision-budget'
+import { DecisionStop } from './decision-budget'
 
 /** A send that cannot start because the chat is not set up, for example a character without a chat model. */
 export class ChatSetupError extends Error {
@@ -45,7 +45,7 @@ export function classifyFailure(error: unknown): ChatFailure | undefined {
   // `withRequestTimeout` in stage-shared aborts a request with this DOMException name.
   if (error instanceof DOMException && error.name === 'TimeoutError')
     return { origin: 'network', timeout: true }
-  if (error instanceof ContextAdmissionError || error instanceof DecisionStepLimitReached)
+  if (error instanceof ContextAdmissionError || error instanceof DecisionStop)
     return { origin: 'agent-loop' }
   return undefined
 }

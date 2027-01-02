@@ -543,7 +543,7 @@ describe('responses generation', () => {
   })
 })
 
-it('stores a checkpoint after the default decision-step budget', async () => {
+it('stores a checkpoint after an explicit decision-step budget', async () => {
   const toolSteps = 35
   let requestCount = 0
   const execute = vi.fn(() => 'done')
@@ -558,6 +558,7 @@ it('stores a checkpoint after the default decision-step budget', async () => {
     }),
     conversation: { turns: [] },
     options: {
+      maxSteps: 30,
       tools: [tool({ name: 'repeat', inputSchema: { type: 'object', properties: {} }, execute })],
       onGeneratedTurn,
     },

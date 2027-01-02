@@ -113,6 +113,9 @@ describe('mcp Agent execution prompt', () => {
     expect(MCP_AGENT_EXECUTION_PROMPT).toContain('Complete safe, authorized steps and verify their effects before you report a blocker for later gameplay.')
     expect(MCP_AGENT_EXECUTION_PROMPT).toContain('Do not claim that a requested app is unavailable or a game cannot be played based only on a supported-app list.')
     expect(MCP_AGENT_EXECUTION_PROMPT).toContain('Do not repeat an action after a lost or unclear result. Inspect the current state first.')
+    expect(MCP_AGENT_EXECUTION_PROMPT).toContain('Prefer a simple read-only terminal_exec command for local file')
+    expect(MCP_AGENT_EXECUTION_PROMPT).toContain('Use computer_observe and computer_act for visual or GUI tasks')
+    expect(MCP_AGENT_EXECUTION_PROMPT).toContain('Do not rephrase it or switch to a GUI to bypass the same refusal')
   })
 })
 

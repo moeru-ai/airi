@@ -2,7 +2,7 @@ import { HttpError, XSAIError } from '@xsai/shared'
 import { describe, expect, it } from 'vitest'
 
 import { ContextAdmissionError } from '../messages/context-token-usage'
-import { DecisionStepLimitReached } from './decision-budget'
+import { DecisionStop } from './decision-budget'
 import { ChatSetupError, classifyFailure, NetworkFailure } from './failure'
 
 describe('classifyFailure', () => {
@@ -14,7 +14,7 @@ describe('classifyFailure', () => {
     expect(classifyFailure(new XSAIError('network-error', 'Failed to fetch', { cause: new TypeError('Failed to fetch') }))).toEqual({ origin: 'network' })
     expect(classifyFailure(new DOMException('No response within 75000 ms', 'TimeoutError'))).toEqual({ origin: 'network', timeout: true })
     expect(classifyFailure(new ContextAdmissionError({ inputTokens: 10, outputReserveTokens: 0, contextWindowTokens: 5, source: 'estimated', model: 'model-a', providerId: 'live' }))).toEqual({ origin: 'agent-loop' })
-    expect(classifyFailure(new DecisionStepLimitReached({ type: 'assistant', id: 't', status: 'completed', rounds: [] }, 30, 30))).toEqual({ origin: 'agent-loop' })
+    expect(classifyFailure(new DecisionStop({ type: 'assistant', id: 't', status: 'completed', rounds: [] }, { type: 'step-limit', maxSteps: 30, completedSteps: 30 }))).toEqual({ origin: 'agent-loop' })
   })
 
   it('leaves an error of no known origin untagged, whatever its text says', () => {
