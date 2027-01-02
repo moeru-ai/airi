@@ -272,4 +272,138 @@ describe('revenuecat subscriber client', () => {
       expect(await statusOf(client.hasRenewingSubscription('user-1'))).toBe(502)
     })
   })
+
+  describe('fetchEntitlementProducts', () => {
+    it('expands active products per entitlement, marks inactive entitlements archived, and caches for 60s', async () => {
+      let now = 1_000
+      let calls = 0
+      const client = createRevenuecatSubscriberClient({
+        ...production,
+        apiKey: 'sk_v2',
+        projectId: 'proj1',
+        sellsSubscriptions: true,
+        now: () => now,
+        fetch: async (input) => {
+          calls++
+          expect(String(input)).toBe('https://api.revenuecat.com/v2/projects/proj1/entitlements?limit=100&expand=items.product')
+          return Response.json({
+            items: [
+              {
+                lookup_key: 'airi_go',
+                state: 'active',
+                products: {
+                  items: [
+                    { store_identifier: 'airi_go_monthly_v3', state: 'active' },
+                    { store_identifier: 'airi_go_legacy', state: 'inactive' },
+                  ],
+                },
+              },
+              {
+                lookup_key: 'airi_pro',
+                state: 'inactive',
+                products: { items: [] },
+              },
+            ],
+            next_page: null,
+          })
+        },
+      })
+
+      const first = await client.fetchEntitlementProducts()
+      expect(first).toEqual([
+        { lookupKey: 'airi_go', archived: false, productIds: ['airi_go_monthly_v3'] },
+        { lookupKey: 'airi_pro', archived: true, productIds: [] },
+      ])
+      expect(calls).toBe(1)
+
+      // Within 60s TTL, cached response is reused.
+      now += 30_000
+      expect(await client.fetchEntitlementProducts()).toEqual(first)
+      expect(calls).toBe(1)
+
+      // After TTL expires, RevenueCat is queried again.
+      now += 31_000
+      expect(await client.fetchEntitlementProducts()).toEqual(first)
+      expect(calls).toBe(2)
+    })
+
+    it('follows inner products.next_page pagination for an entitlement', async () => {
+      const client = createRevenuecatSubscriberClient({
+        ...production,
+        apiKey: 'sk_v2',
+        projectId: 'proj1',
+        sellsSubscriptions: true,
+        fetch: async (input) => {
+          const reqUrl = String(input)
+          if (reqUrl.endsWith('/entitlements?limit=100&expand=items.product')) {
+            return Response.json({
+              items: [
+                {
+                  lookup_key: 'airi_go',
+                  state: 'active',
+                  products: {
+                    items: [{ store_identifier: 'airi_go_page1', state: 'active' }],
+                    next_page: '/v2/projects/proj1/entitlements/entl_go/products?starting_after=prod1',
+                  },
+                },
+              ],
+              next_page: null,
+            })
+          }
+          expect(reqUrl).toBe('https://api.revenuecat.com/v2/projects/proj1/entitlements/entl_go/products?starting_after=prod1')
+          return Response.json({
+            items: [
+              { store_identifier: 'airi_go_page2', state: 'active' },
+              { store_identifier: 'airi_go_old', state: 'inactive' },
+            ],
+            next_page: null,
+          })
+        },
+      })
+
+      expect(await client.fetchEntitlementProducts()).toEqual([
+        { lookupKey: 'airi_go', archived: false, productIds: ['airi_go_page1', 'airi_go_page2'] },
+      ])
+    })
+
+    it('coalesces concurrent entitlement catalog refreshes into one upstream request', async () => {
+      let calls = 0
+      let resolveFetch!: (res: Response) => void
+      const client = createRevenuecatSubscriberClient({
+        ...production,
+        apiKey: 'sk_v2',
+        projectId: 'proj1',
+        sellsSubscriptions: true,
+        fetch: async () => {
+          calls++
+          return await new Promise<Response>((resolve) => {
+            resolveFetch = resolve
+          })
+        },
+      })
+
+      const p1 = client.fetchEntitlementProducts()
+      const p2 = client.fetchEntitlementProducts()
+      resolveFetch(Response.json({
+        items: [{ lookup_key: 'airi_go', state: 'active', products: { items: [{ store_identifier: 'airi_go_monthly_v3', state: 'active' }] } }],
+        next_page: null,
+      }))
+
+      const [r1, r2] = await Promise.all([p1, p2])
+      expect(calls).toBe(1)
+      expect(r1).toEqual([{ lookupKey: 'airi_go', archived: false, productIds: ['airi_go_monthly_v3'] }])
+      expect(r2).toEqual(r1)
+    })
+
+    it('returns an empty list when RevenueCat is not configured', async () => {
+      const client = createRevenuecatSubscriberClient({
+        ...production,
+        apiKey: null,
+        projectId: null,
+        sellsSubscriptions: false,
+      })
+
+      expect(await client.fetchEntitlementProducts()).toEqual([])
+    })
+  })
 })

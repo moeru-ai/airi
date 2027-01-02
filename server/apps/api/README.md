@@ -199,9 +199,7 @@ and `REVENUECAT_PROJECT_ID`, and calls
 `BillingService.syncCapacitor`. A new period resets the bucket to the quota.
 A known period keeps its spent Flux and takes the reported end time.
 No active Capacitor expires the bucket now.
-Product-to-Capacitor mapping lives in ConfigKV `REVENUECAT_CAPACITORS`. The client lists only mapped one-month products.
-Any other subscription uses the plan quota, that is, the one quota of the mapped products of its entitlement.
-This covers a promotional grant, which has no product, and a store product outside the map, such as a yearly or replaced one.
+Plan quotas live in ConfigKV `CAPACITOR_PLAN_QUOTAS` (entitlement lookup key → per-period Flux quota). When configured, every subscription or promotional grant of an entitlement gets its plan quota directly, and `GET /api/v1/revenuecat/catalog` joins RevenueCat's active entitlement products with `CAPACITOR_PLAN_QUOTAS` so store product changes in RevenueCat need no server mapping updates. When `CAPACITOR_PLAN_QUOTAS` is unset, the server falls back to the legacy product map `REVENUECAT_CAPACITORS`.
 The server grants only the subscriptions of `REVENUECAT_ENVIRONMENT`, which is `production` by default.
 `REVENUECAT_SANDBOX_USER_IDS` lists the test accounts whose sandbox subscriptions production also grants.
 A missed webhook delays the grant until the next webhook for that
