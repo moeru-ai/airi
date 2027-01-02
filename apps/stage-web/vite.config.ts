@@ -139,6 +139,11 @@ export default defineConfig({
   build: {
     manifest: true,
     rolldownOptions: {
+      // The model viewer is a second page. Other sites embed it to show a model with the app renderers.
+      input: {
+        'main': resolve(import.meta.dirname, 'index.html'),
+        'model-viewer': resolve(import.meta.dirname, 'model-viewer.html'),
+      },
       output: {
         codeSplitting: {
           groups: [
@@ -394,6 +399,7 @@ export default defineConfig({
             modifyURLPrefix: { 'index.html': './' },
             navigateFallback: './',
             navigateFallbackDenylist: [
+              /^\/model-viewer/,
               /^\/docs\//,
               /^\/ui\//,
               /^\/remote-assets\//,

@@ -23,6 +23,39 @@ Keep the page in the foreground. Reloading the page clears the recording.
 For device comparisons, use the same scene, model, warm-up period, and recording duration.
 The development server and the visible overlay affect performance, so record these conditions with the results.
 
+## Model viewer page
+
+`/model-viewer` shows one VRM or Live2D model with the stage renderers of the app. Other sites embed it in an iframe, so a model looks there as it does in AIRI.
+
+- Use it to preview a model outside the app, for example on a market item page.
+- Do not use it inside the app. The stage and the model settings page already render models.
+
+The page mounts only the renderers. It has no router, sign-in, onboarding, or analytics.
+It clears the saved view of the model at each load, so every visit starts at the app defaults.
+
+Give the model in the query:
+
+| Parameter | Value |
+| --- | --- |
+| `src` | An `https` URL of the file. The server must allow CORS. |
+| `format` | `vrm`, or `live2d` for a Live2D zip |
+| `background` | A hex colour painted behind the model. The default is `#f5f5f5`. |
+
+Drive it with the Eventa window-message adapter on channel `airi:model-viewer`, with the iframe window as the target.
+`src/model-viewer/protocol.ts` defines the channel and the events. A site outside this repository copies the ids.
+
+| Command event | Effect |
+| --- | --- |
+| `eventa:event:model-viewer:set-background` | `{ color }` paints another colour behind the model. |
+| `eventa:event:model-viewer:set-framing` | `{ framing }` is `full`, `half`, or `face`, set with the view controls of the app. |
+| `eventa:event:model-viewer:play-expression` | `{ name }` plays one expression for three seconds, as a chat reply does. |
+| `eventa:event:model-viewer:play-mouth-test` | Plays a silent test voice through the lip sync of the app. |
+
+The viewer answers with `progress` (`{ ratio }`), `ready` (`{ expressions }`), `expressions`, and `failed` (`{ message }`), under the same id prefix.
+A Live2D model registers its expressions after it shows, so `expressions` sends the list again when it changes.
+For a VRM, the expressions are the emotions that AIRI plays while it chats. For Live2D, they are the expressions of the model.
+The framings follow the size of the iframe. Give the iframe `allow="autoplay"`, because the mouth test needs a running audio context.
+
 ## Authentication and BFF proxy
 
 Cloudflare Workers deployments run `apps/stage-web/src/worker/index.ts` as a stateless same-origin BFF with `VITE_AUTH_MODE=bff`.
