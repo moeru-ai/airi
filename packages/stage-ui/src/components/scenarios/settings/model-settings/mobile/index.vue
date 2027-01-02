@@ -2,7 +2,7 @@
 import type { DisplayModel } from '../../../../../stores/display-models'
 import type { ModelSettingsRuntimeSnapshot } from '../runtime'
 
-import { createLive2D, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
+import { createLive2D, defaultLive2DMaxFps, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
 import { BottomDrawer, Button, Checkbox, ProgressiveBlur } from '@proj-airi/ui'
 import { useTimeoutFn } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
@@ -187,7 +187,7 @@ const changedTools = computed(() => {
     'motion-source': live2dMotionDriver.value !== 'universal',
     'expressions': live2dExpressionEnabled.value,
     'shadow': !live2dShadowEnabled.value,
-    'frame-rate': live2dMaxFps.value !== 0,
+    'frame-rate': live2dMaxFps.value !== defaultLive2DMaxFps,
     'render-scale': live2dRenderScale.value !== 2,
   }
   return changed
