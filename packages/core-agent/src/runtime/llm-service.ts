@@ -111,12 +111,14 @@ async function streamOnce({
   const mergedTools = supportedTools ? [...builtinTools, ...customTools] : []
   const tools = mergedTools.length > 0 ? mergedTools : undefined
 
+  // Auxiliary tasks turn provider tools off, and a model without tool support cannot search either.
+  const searchAllowed = supportedTools && options?.providerTools !== false
   const scope = createContinuationScope(request.config, { ...options, providerId: initialStep?.providerId ?? options?.providerId })
 
   const streamResult = request.protocol === 'responses'
     ? streamResponses({
         request,
-        webSearch: supportedTools && options?.providerTools !== false ? hostedSearchOf(request) : undefined,
+        searchAllowed,
         conversation,
         scope,
         options,
@@ -126,6 +128,7 @@ async function streamOnce({
     : request.protocol === 'chat-completions'
       ? streamChatCompletions({
           request,
+          searchAllowed,
           conversation,
           scope,
           options,
@@ -135,7 +138,7 @@ async function streamOnce({
         })
       : streamTextProtocol({
           request,
-          webSearch: supportedTools && options?.providerTools !== false ? hostedSearchOf(request) : undefined,
+          searchAllowed,
           conversation,
           scope,
           options,

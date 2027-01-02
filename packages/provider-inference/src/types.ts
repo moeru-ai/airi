@@ -38,7 +38,16 @@ export interface HostedWebSearch {
 
 /** A resolved request selects exactly one wire protocol before context projection. */
 export type GenerationRequest
-  = { protocol: 'chat-completions', model: LanguageModel, config: GenerationRequestConfig }
+  = {
+    protocol: 'chat-completions'
+    model: LanguageModel
+    config: GenerationRequestConfig
+    /**
+     * The same model with the search fields of the provider in its body. Chat Completions has no per-request search
+     * declaration, so Core Agent picks this model only where provider tools are allowed.
+     */
+    searchModel?: LanguageModel
+  }
     | {
       protocol: 'responses'
       model: LanguageModel

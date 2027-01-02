@@ -42,6 +42,11 @@ export function hostedSearchOf(request: GenerationRequest): HostedTool | undefin
   return request.protocol === 'chat-completions' ? undefined : request.webSearch
 }
 
+/** The model of a request step. A Chat Completions request searches only through its search model. */
+function modelOf(request: GenerationRequest, searchAllowed: boolean): LanguageModel {
+  return request.protocol === 'chat-completions' && searchAllowed ? request.searchModel ?? request.model : request.model
+}
+
 function toStepResult(event: StepEndDoneEvent): StepResult {
   const { type: _type, ...rest } = event
   const content = event.message.content
@@ -92,7 +97,8 @@ export interface StreamTextProtocolResult {
  */
 export function streamTextProtocol(input: {
   request: GenerationRequest
-  webSearch?: HostedTool
+  /** Whether the request can use the hosted search of its provider. */
+  searchAllowed?: boolean
   conversation: Conversation
   scope: string
   supportsContentArray: boolean
@@ -100,7 +106,8 @@ export function streamTextProtocol(input: {
   tools?: Tool[]
   initialStep?: ResolvedStep
 }): StreamTextProtocolResult {
-  const initialWebSearch = input.request.protocol === 'chat-completions' ? undefined : input.webSearch
+  const initialSearchAllowed = Boolean(input.searchAllowed)
+  const initialWebSearch = initialSearchAllowed ? hostedSearchOf(input.request) : undefined
   const initialMessages = input.options?.prepareConversation
     ? []
     : conversationToV1Messages(input.conversation, {
@@ -128,7 +135,7 @@ export function streamTextProtocol(input: {
   const initialTools = trackLocalToolExecutors(input.tools, input.options)
   let stepCount = 0
 
-  const stream = streamText(guardModel(input.request.model), {
+  const stream = streamText(guardModel(modelOf(input.request, initialSearchAllowed)), {
     input: initialMessages,
     headers: input.options?.headers,
     signal: input.options?.abortSignal,
@@ -155,6 +162,7 @@ export function streamTextProtocol(input: {
       let stepRequest: GenerationRequest = input.request
       let stepHeaders = input.options?.headers
       let stepTools: Tool[] | undefined = initialTools
+      let stepSearchAllowed = initialSearchAllowed
       let stepWebSearch = initialWebSearch
       let contentArraySupported = input.supportsContentArray
       let stepTemperature = input.options?.temperature
@@ -178,9 +186,8 @@ export function streamTextProtocol(input: {
         stepHeaders = next.headers
         const toolsSupported = supportsTools(next.model, nextRequest, input.options)
         stepTools = toolsSupported && next.tools?.length ? trackLocalToolExecutors(next.tools, input.options) : undefined
-        stepWebSearch = toolsSupported && input.options?.providerTools !== false
-          ? hostedSearchOf(nextRequest)
-          : undefined
+        stepSearchAllowed = toolsSupported && input.options?.providerTools !== false
+        stepWebSearch = stepSearchAllowed ? hostedSearchOf(nextRequest) : undefined
         contentArraySupported = supportsContentArray(next.model, nextRequest, input.options)
         stepTemperature = next.temperature
         stepTopP = next.topP
@@ -264,7 +271,7 @@ export function streamTextProtocol(input: {
       }, input.scope)
 
       return {
-        model: guardModel(stepRequest.model),
+        model: guardModel(modelOf(stepRequest, stepSearchAllowed)),
         headers: stepHeaders,
         ...(stepInput !== undefined ? { input: stepInput } : {}),
         tools: stepTools,

@@ -3,6 +3,7 @@ import type { Fetch } from '@xsai/shared'
 
 import type { AssistantTurn } from '../messages/types'
 
+import { chat } from '@xsai/text-chat'
 import { messages } from '@xsai/text-messages'
 import { expect, it } from 'vitest'
 
@@ -82,4 +83,27 @@ it('declares the hosted search tool on Messages, keeps its citations, and replay
   await streamFrom({ model: 'claude-test', chatProvider, conversation: { turns: [...user, structuredClone(generatedTurn)] }, options: { maxTokens: 1024 } })
   const replayed = requests[1].messages.find(message => message.role === 'assistant')?.content
   expect(replayed).toEqual(expect.arrayContaining([search, results, expect.objectContaining({ type: 'text', text: 'Sunny.' })]))
+})
+
+it('searches on Chat Completions only where provider tools are allowed', async () => {
+  const urls: string[] = []
+  const fetch: Fetch = async (request) => {
+    urls.push(request.url)
+    return new Response('data: {"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+  }
+  const chatProvider: GenerationProvider = {
+    generation: model => ({
+      protocol: 'chat-completions',
+      model: chat({ model, baseURL: 'https://plain.example.test/v1/', fetch }),
+      searchModel: chat({ model, baseURL: 'https://search.example.test/v1/', fetch }),
+      config: { model, baseURL: 'https://plain.example.test/v1/' },
+    }),
+  }
+  const conversation = { turns: readTurns([{ id: 'user', role: 'user', segments: [{ type: 'text', text: 'Hi' }] }]) }
+
+  await streamFrom({ model: 'qwen-test', chatProvider, conversation })
+  await streamFrom({ model: 'qwen-test', chatProvider, conversation, options: { providerTools: false } })
+  await streamFrom({ model: 'qwen-test', chatProvider, conversation, options: { supportsTools: false } })
+
+  expect(urls.map(url => new URL(url).host)).toEqual(['search.example.test', 'plain.example.test', 'plain.example.test'])
 })

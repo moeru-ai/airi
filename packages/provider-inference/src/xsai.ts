@@ -113,7 +113,7 @@ export function createCatalogProvider(
     const baseURL = resolveBaseURL(wireProtocol, model)
     const search = options.webSearch?.(baseURL)
     const { extraBody, reasoningEffort } = fieldsOf(options, model, chatOptions)
-    const languageModel = bound.text(model, { protocol: wireProtocol, extraBody: protocol === 'chat-completions' ? withChatSearch(extraBody, search) : extraBody })
+    const languageModel = bound.text(model, { protocol: wireProtocol, extraBody })
     const config = {
       apiKey: options.apiKey,
       baseURL,
@@ -126,7 +126,13 @@ export function createCatalogProvider(
       return { config, model: languageModel, protocol, webSearch: search?.tools?.responses }
     if (protocol === 'messages')
       return { config, model: languageModel, protocol, webSearch: search?.tools?.messages }
-    return { config, model: languageModel, protocol }
+    const searchBody = search?.chatBody && withChatSearch(extraBody, search)
+    return {
+      config,
+      model: languageModel,
+      protocol,
+      ...(searchBody ? { searchModel: bound.text(model, { protocol: wireProtocol, extraBody: searchBody }) } : {}),
+    }
   }
 
   return {
@@ -170,7 +176,7 @@ export function createOpenAICompatibleProvider(
     const httpOptions: HttpOptions = {
       apiKey: options.apiKey,
       baseURL: options.baseURL,
-      extraBody: protocol === 'chat-completions' ? withChatSearch(extraBody, search) : extraBody,
+      extraBody,
       fetch: options.fetch,
       headers: options.headers,
       model,
@@ -192,10 +198,12 @@ export function createOpenAICompatibleProvider(
       }
     }
 
+    const searchBody = search?.chatBody && withChatSearch(extraBody, search)
     return {
       config,
       model: chat(httpOptions),
       protocol: 'chat-completions',
+      ...(searchBody ? { searchModel: chat({ ...httpOptions, extraBody: searchBody }) } : {}),
     }
   }
 
