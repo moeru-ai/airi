@@ -25,6 +25,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { currentUtcMonth } from '../../../utils/checkin-calendar'
+import { resolveStreakBonusHint } from './daily-check-in-streak-hint'
 
 export interface DailyCheckInFeedback {
   tone: 'success' | 'warning' | 'danger'
@@ -111,6 +112,17 @@ const summaryMeta = computed(() => {
     longest: numberFormat.value.format(props.calendar.longestStreak),
     total: numberFormat.value.format(props.calendar.totalDays),
     flux: numberFormat.value.format(props.calendar.totalGrantedFlux),
+  })
+})
+
+const streakBonusHint = computed(() => {
+  const hint = resolveStreakBonusHint(props.calendar)
+  if (!hint)
+    return ''
+  return t(`settings.pages.flux.checkIn.${hint.key}`, {
+    bonus: numberFormat.value.format(hint.bonus),
+    next: numberFormat.value.format(hint.next),
+    max: numberFormat.value.format(hint.max),
   })
 })
 
@@ -244,6 +256,13 @@ function formatDayTooltip(dayKey: string): string | undefined {
             <template v-else>
               &nbsp;<span :class="['absolute inset-y-0 left-0 w-44']"><Skeleton :class="['size-full rounded-md']" /></span>
             </template>
+          </p>
+          <p
+            v-if="streakBonusHint"
+            data-testid="daily-checkin-streak-bonus-hint"
+            :class="['text-xs tabular-nums', 'text-primary-600 dark:text-primary-300']"
+          >
+            {{ streakBonusHint }}
           </p>
         </div>
 
