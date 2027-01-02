@@ -81,6 +81,7 @@ import { setupChatWindowManager } from './windows/chat'
 import { setupControlsMenuWindowManager } from './windows/controls-menu'
 import { isDesktopOverlayEnabled, setupDesktopOverlayWindow } from './windows/desktop-overlay'
 import { setupDevtoolsWindow } from './windows/devtools'
+import { setupDockOverlayWindowManager } from './windows/dock-overlay'
 import { setupEditorWindowManager } from './windows/editor'
 import { setupInlayWindowReusable } from './windows/inlay'
 import { setupMainWindow } from './windows/main'
@@ -613,6 +614,12 @@ app.whenReady().then(async () => {
     build: ({ dependsOn }) => setupCardWindows(dependsOn),
   })
 
+  // Registers the Dock Mode handlers. The overlay window is created only when docking starts.
+  const dockOverlayWindow = injeca.provide('windows:dock-overlay', {
+    dependsOn: { serverChannel, i18n },
+    build: ({ dependsOn }) => setupDockOverlayWindowManager(dependsOn),
+  })
+
   const captionWindow = injeca.provide('windows:caption', {
     dependsOn: { mainWindow, serverChannel, i18n },
     build: async ({ dependsOn }) => setupCaptionWindowManager(dependsOn),
@@ -633,7 +640,7 @@ app.whenReady().then(async () => {
   }
 
   injeca.invoke({
-    dependsOn: { mainWindow, tray, serverChannel, airiHttpServer, godotStageManager, pluginHost, mcpManager, approvalGrantHandlers, onboardingWindow: onboardingWindowManager, widgetsWindow: widgetsManager, spotlightWindow, artistryConfig },
+    dependsOn: { mainWindow, tray, serverChannel, airiHttpServer, godotStageManager, pluginHost, mcpManager, approvalGrantHandlers, onboardingWindow: onboardingWindowManager, widgetsWindow: widgetsManager, spotlightWindow, artistryConfig, dockOverlayWindow },
     callback: async (deps) => {
       const { context } = createContext(ipcMain)
       setupHomeAssistant(context)
