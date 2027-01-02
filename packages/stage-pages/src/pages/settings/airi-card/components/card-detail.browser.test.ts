@@ -14,6 +14,14 @@ import { createI18n } from 'vue-i18n'
 
 import CardDetail from './card-detail.vue'
 
+// The update gets the market item again on Cloud. The test replaces that one request, the network boundary of the
+// update, so it sees whether the card would be replaced without a Cloud server.
+const { acquireMarketItem } = vi.hoisted(() => ({ acquireMarketItem: vi.fn(async (_itemId: string) => {}) }))
+vi.mock('@proj-airi/stage-ui/libs/market-items', async importOriginal => ({
+  ...await importOriginal<typeof import('@proj-airi/stage-ui/libs/market-items')>(),
+  acquireMarketItem,
+}))
+
 import 'virtual:uno.css'
 
 function signIn(auth: ReturnType<typeof useAuthStore>) {
@@ -152,51 +160,42 @@ describe('card detail history', () => {
     const itemId = 'item-luna'
 
     // A card from the market whose author published version 2. The update gets the item again on Cloud, and
-    // account sync then writes the new version over the card. The acquire request is the replacement.
+    // account sync then writes the new version over the card. So the acquire call is the replacement.
     async function renderMarketCard() {
       const rendered = await renderDetail()
       const cards = useAiriCardStore(pinia)
       cards.cards.get(rendered.cardId)!.extensions.airi.market = { itemId, version: 1, latestVersion: 2 }
       signIn(useAuthStore(pinia))
       vi.spyOn(useFeatureFlagsStore(pinia), 'isEnabled').mockImplementation(key => key === MARKET_CARD_UPDATES_FLAG.key)
-      const acquired: string[] = []
-      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = input instanceof Request ? input.url : String(input)
-        const method = input instanceof Request ? input.method : init?.method
-        if (method === 'POST' && url.endsWith(`/v1/market/items/${itemId}/acquire`)) {
-          acquired.push(itemId)
-          return Response.json({})
-        }
-        return new Response(null, { status: 404 })
-      })
+      acquireMarketItem.mockClear()
       await rendered.screen.rerender({ cardId: rendered.cardId })
       await expect.element(rendered.screen.getByRole('button', { name: 'Update to the new version' })).toBeVisible()
-      return { ...rendered, acquired }
+      return rendered
     }
 
     it('replaces the card only after the user confirms', async () => {
-      const { screen, acquired } = await renderMarketCard()
+      const { screen } = await renderMarketCard()
 
       await screen.getByRole('button', { name: 'Update to the new version' }).click()
       // The user sees what the update replaces before anything leaves the device.
       await expect.element(screen.getByText('Update to the new version?')).toBeVisible()
       await expect.element(screen.getByText('Your own changes to this character are replaced too', { exact: false })).toBeVisible()
-      expect(acquired).toEqual([])
+      expect(acquireMarketItem).not.toHaveBeenCalled()
 
       await screen.getByRole('button', { name: 'Update', exact: true }).click()
 
-      await expect.poll(() => acquired).toEqual([itemId])
+      await expect.poll(() => acquireMarketItem.mock.calls).toEqual([[itemId]])
     })
 
     it('keeps the card as it is when the user cancels', async () => {
-      const { screen, cardId, acquired } = await renderMarketCard()
+      const { screen, cardId } = await renderMarketCard()
 
       await screen.getByRole('button', { name: 'Update to the new version' }).click()
       await expect.element(screen.getByText('Update to the new version?')).toBeVisible()
       await screen.getByRole('button', { name: 'Cancel', exact: true }).click()
 
       await expect.element(screen.getByText('Update to the new version?')).not.toBeInTheDocument()
-      expect(acquired).toEqual([])
+      expect(acquireMarketItem).not.toHaveBeenCalled()
       expect(useAiriCardStore(pinia).cards.get(cardId)?.extensions.airi.market).toEqual({ itemId, version: 1, latestVersion: 2 })
     })
   })
