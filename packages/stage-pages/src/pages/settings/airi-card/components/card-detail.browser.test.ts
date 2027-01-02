@@ -1,8 +1,10 @@
 import en from '@proj-airi/i18n/locales/en'
 
+import { MARKET_CARD_UPDATES_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
 import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
+import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useSyncPreferencesStore } from '@proj-airi/stage-ui/stores/sync-preferences'
 import { createPinia, disposePinia } from 'pinia'
@@ -144,5 +146,58 @@ describe('card detail history', () => {
 
     await expect.poll(() => useAiriCardStore(pinia).cards.get(cardId)?.extensions.airi.modules.activeBackgroundId).toBe(backgroundId)
     backgroundStore.entries = new Map()
+  })
+
+  describe('update to the new market version', () => {
+    const itemId = 'item-luna'
+
+    // A card from the market whose author published version 2. The update gets the item again on Cloud, and
+    // account sync then writes the new version over the card. The acquire request is the replacement.
+    async function renderMarketCard() {
+      const rendered = await renderDetail()
+      const cards = useAiriCardStore(pinia)
+      cards.cards.get(rendered.cardId)!.extensions.airi.market = { itemId, version: 1, latestVersion: 2 }
+      signIn(useAuthStore(pinia))
+      vi.spyOn(useFeatureFlagsStore(pinia), 'isEnabled').mockImplementation(key => key === MARKET_CARD_UPDATES_FLAG.key)
+      const acquired: string[] = []
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input)
+        const method = input instanceof Request ? input.method : init?.method
+        if (method === 'POST' && url.endsWith(`/v1/market/items/${itemId}/acquire`)) {
+          acquired.push(itemId)
+          return Response.json({})
+        }
+        return new Response(null, { status: 404 })
+      })
+      await rendered.screen.rerender({ cardId: rendered.cardId })
+      await expect.element(rendered.screen.getByRole('button', { name: 'Update to the new version' })).toBeVisible()
+      return { ...rendered, acquired }
+    }
+
+    it('replaces the card only after the user confirms', async () => {
+      const { screen, acquired } = await renderMarketCard()
+
+      await screen.getByRole('button', { name: 'Update to the new version' }).click()
+      // The user sees what the update replaces before anything leaves the device.
+      await expect.element(screen.getByText('Update to the new version?')).toBeVisible()
+      await expect.element(screen.getByText('Your own changes to this character are replaced too', { exact: false })).toBeVisible()
+      expect(acquired).toEqual([])
+
+      await screen.getByRole('button', { name: 'Update', exact: true }).click()
+
+      await expect.poll(() => acquired).toEqual([itemId])
+    })
+
+    it('keeps the card as it is when the user cancels', async () => {
+      const { screen, cardId, acquired } = await renderMarketCard()
+
+      await screen.getByRole('button', { name: 'Update to the new version' }).click()
+      await expect.element(screen.getByText('Update to the new version?')).toBeVisible()
+      await screen.getByRole('button', { name: 'Cancel', exact: true }).click()
+
+      await expect.element(screen.getByText('Update to the new version?')).not.toBeInTheDocument()
+      expect(acquired).toEqual([])
+      expect(useAiriCardStore(pinia).cards.get(cardId)?.extensions.airi.market).toEqual({ itemId, version: 1, latestVersion: 2 })
+    })
   })
 })
