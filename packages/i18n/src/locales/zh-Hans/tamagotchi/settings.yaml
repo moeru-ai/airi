@@ -322,6 +322,10 @@ devtools:
           next-track: 选择下一轨道
         timeline-label: 动作时间轴
         timeline-help: 拖动标尺定位播放位置，滚轮缩放，拖动轨道的空白处平移。双击选中的曲线添加控制点，双击控制点删除它。每个视线目标关键帧会持续到下一个关键帧。
+        playhead: 播放头
+        resize-labels: 调整轨道名称栏的宽度
+        timeline-items: 叠加层和关键帧
+        keyframe-item: '{time} 处的关键帧，值为 {value}'
         overlay-count: '{count} 个叠加层'
         controls:
           add: 添加
@@ -343,10 +347,6 @@ devtools:
           bodyZ: 身体 Z
           mouthForm: 嘴形
           mouthOpen: 张嘴程度
-        playhead: 播放头
-        resize-labels: 调整轨道名称栏的宽度
-        timeline-items: 叠加层和关键帧
-        keyframe-item: '{time} 处的关键帧，值为 {value}'
       var:
         title: VAR 待机动作生成器
         description: 拟合已录制的动作，再生成新的待机序列。
@@ -580,10 +580,10 @@ devtools:
         running: 运行中
         idle: 空闲
         records: '{count} 条记录'
+        tokens: '{count} 个 token'
         late: '{count} 条迟到'
         reordered: '{count} 条乱序'
         reordered-description: 时钟换算后排到了起因之前的记录数。
-        tokens: '{count} 个 token'
       collection:
         title: 在内存中保留最近的 IO Trace
         description: 保留最近 30 分钟、最多 16 MB 的追踪记录，打开 IO 追踪时也能看到之前发生的事件。

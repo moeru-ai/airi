@@ -238,8 +238,6 @@ devtools:
         signal: สัญญาณขาเข้า
         mouth-open: การอ้าปาก
         input-volume-threshold: เกณฑ์ระดับเสียงขาเข้า
-        random-close-delay: เวลาหน่วงการปิดแบบสุ่ม
-        random-close-probability: ความน่าจะเป็นในการปิดแบบสุ่ม
         actions:
           start: เริ่มรับอินพุต
           stop: หยุดรับอินพุต

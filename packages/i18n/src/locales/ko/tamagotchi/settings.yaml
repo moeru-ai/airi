@@ -238,8 +238,6 @@ devtools:
         signal: 입력 신호
         mouth-open: 입 벌림
         input-volume-threshold: 입력 볼륨 임계값
-        random-close-delay: 무작위 닫기 지연
-        random-close-probability: 무작위 닫기 확률
         actions:
           start: 입력 시작
           stop: 입력 중지

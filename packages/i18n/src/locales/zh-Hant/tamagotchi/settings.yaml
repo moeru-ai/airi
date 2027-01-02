@@ -238,8 +238,6 @@ devtools:
         signal: 輸入訊號
         mouth-open: 嘴巴張開
         input-volume-threshold: 輸入音量閾值
-        random-close-delay: 隨機閉嘴延遲
-        random-close-probability: 隨機閉嘴機率
         actions:
           start: 開始輸入
           stop: 停止輸入
