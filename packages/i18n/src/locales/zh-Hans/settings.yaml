@@ -458,8 +458,8 @@ pages:
           set: 设置用户名
           change: 修改用户名
         message:
-          available: '@{username} 可以用'
-          saved: 你的用户名现在是 @{username}
+          available: "{'@'}{username} 可以用"
+          saved: 你的用户名现在是 {'@'}{username}
         error:
           taken: 这个用户名已经有人用了，换一个试试
           rules: 用 3 到 20 位小写字母、数字或下划线，开头和结尾是字母或数字。部分名字已保留。

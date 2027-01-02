@@ -490,8 +490,8 @@ pages:
           set: Set username
           change: Change username
         message:
-          available: '@{username} is available.'
-          saved: Your username is now @{username}.
+          available: "{'@'}{username} is available."
+          saved: Your username is now {'@'}{username}.
         error:
           taken: This username is taken. Try another one.
           rules: Use 3 to 20 lower-case letters, digits, or underscores, with a letter or digit at each end. Some names are reserved.
