@@ -1,4 +1,4 @@
-import type { Live2DMouth } from '@proj-airi/model-driver-lipsync/shared'
+import type { Frame } from '@proj-airi/model-driver-lipsync'
 import type { Cubism4InternalModel, InternalModel } from 'pixi-live2d-display/cubism4'
 import type { Ref } from 'vue'
 
@@ -9,7 +9,7 @@ import type { Live2DFocusBiasController, Live2DFocusTarget } from './focus-bias'
 import type { Live2DMotionSpringController } from './motion-control-spring'
 import type { Live2DTouchReactionOffsets } from './touch'
 
-import { mouthReleaseBlend, mouthReleaseSeconds, smoothMouthWeight } from '@proj-airi/model-driver-lipsync/shared'
+import { mouthReleaseSeconds, mouthReleaseStrength } from '@proj-airi/model-driver-lipsync'
 import { defineProfileSetting, getProfileSettingValue } from '@proj-airi/stage-shared/storage'
 
 import { sampleLive2DBreath } from '../../stores/motion-control'
@@ -799,12 +799,10 @@ export function useMotionUpdatePluginManualControl(
 
 /** Restore the base mouth before other writes. Apply speech after motion and expressions. */
 export function useMotionUpdatePluginsLipSync(
-  sampleMouth: (deltaSeconds: number) => Readonly<Live2DMouth> | undefined,
-  speechActive: Readonly<Ref<boolean>>,
+  sampleMouth: () => Pick<Frame, 'open' | 'form'> | undefined,
 ): { restoreBase: (model: CubismModel) => void, layer: MotionManagerPlugin } {
   // The closed jaw holds briefly before an idle motion can reopen it.
   const handoffHoldSeconds = 0.5
-  let wasSpeaking = false
   let releaseRemainingSeconds = 0
   let holdRemainingSeconds = 0
   let speechOpen = 0
@@ -837,33 +835,33 @@ export function useMotionUpdatePluginsLipSync(
 
   const layer: MotionManagerPlugin = ({ model, timeDelta }) => {
     const deltaSeconds = Math.max(0, timeDelta)
-    const target = speechActive.value ? sampleMouth(deltaSeconds) : undefined
-    if (speechActive.value && (target || wasSpeaking)) {
-      const targetOpen = target?.mouthOpen ?? 0
-      const targetForm = target?.mouthForm ?? 0
-      if (releaseRemainingSeconds > 0 || holdRemainingSeconds > 0) {
-        speechOpen = smoothMouthWeight(renderedOpen, targetOpen, deltaSeconds)
-        speechForm = smoothMouthWeight(renderedForm, targetForm, deltaSeconds, 0.02)
+    const target = sampleMouth()
+    if (target) {
+      // The stage limits jaw travel independently of the signed mouth form.
+      const open = Math.min(0.7, target.open)
+      if (holdRemainingSeconds > 0 && releaseRemainingSeconds < mouthReleaseSeconds) {
+        // Ease the first frame of an interrupted handoff from the last rendered pose.
+        const blend = -Math.expm1(-deltaSeconds / 0.02)
+        speechOpen = renderedOpen + (open - renderedOpen) * blend
+        speechForm = renderedForm + (target.form - renderedForm) * blend
       }
       else {
-        speechOpen = targetOpen
-        speechForm = targetForm
+        speechOpen = open
+        speechForm = target.form
       }
 
-      wasSpeaking = true
       releaseRemainingSeconds = mouthReleaseSeconds
       holdRemainingSeconds = handoffHoldSeconds
       applyMouth(model, speechOpen, speechForm)
       return
     }
 
-    wasSpeaking = false
     const holdDeltaSeconds = Math.max(0, deltaSeconds - releaseRemainingSeconds)
     releaseRemainingSeconds = Math.max(0, releaseRemainingSeconds - deltaSeconds)
     if (releaseRemainingSeconds > 0) {
-      const blend = mouthReleaseBlend(releaseRemainingSeconds)
+      const strength = mouthReleaseStrength(releaseRemainingSeconds)
       const motionForm = model.getParameterValueById('ParamMouthForm')
-      applyMouth(model, speechOpen * (1 - blend), speechForm * (1 - blend) + motionForm * blend)
+      applyMouth(model, speechOpen * strength, speechForm * strength + motionForm * (1 - strength))
       return
     }
 

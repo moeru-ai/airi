@@ -18,7 +18,7 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
-            provider: playwright({ launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] } }),
+            provider: playwright(),
             instances: [
               { browser: 'chromium' },
             ],

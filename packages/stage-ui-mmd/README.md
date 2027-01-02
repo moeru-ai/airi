@@ -16,10 +16,9 @@ reaching feature parity with the Live2D and VRM renderers:
 - **Importable, mappable motions**: import VMD clips (persisted to IndexedDB,
   synced across windows), set one as the looping idle, preview any as a
   one-shot, remove them, and map AIRI emotions to gesture motions.
-- **Morph-based lip-sync** driven by Pyoko vowel weights, mapping audio
-  frames to the canonical あいうえお mouth morphs, with per-slot morph
-  remapping for non-standard models. The scene returns control to VMD and
-  emotion morphs after speech ends.
+- **Lip sync** maps the five vowel weights to the あ, い, う, え, お mouth
+  morphs in order. You can remap each vowel for models with different morph names.
+  After speech ends, VMD and emotion morphs regain control of the mouth.
 - **Emotion expressions** via morph cross-fades.
 - **Looking-at modes** (camera / cursor / disabled) with idle saccades, plus
   procedural blink.
@@ -46,15 +45,16 @@ import { MMDScene, useMMD } from '@proj-airi/stage-ui-mmd'
 ```vue
 <MMDScene
   v-model:state="state"
-  :audio-context="audioContext"
   :model-src="modelUrl"
   :cursor-position="cursorPosition"
-  :connect-speech="connectSpeech"
-  :speech-active="speechActive"
+  :lip-sync="lipSync"
   :enable-orbit-controls="true"
   @error="onError"
 />
 ```
+
+The optional `lipSync` function returns a mouth pose for the current frame
+or `undefined` to let the animation take over.
 
 The component exposes `canvasElement()`, `captureFrame()`,
 `setEmotion(name, intensity)`, `listMorphs()`, and `listMotions()`.

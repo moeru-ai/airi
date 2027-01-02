@@ -30,6 +30,7 @@ import StageAvatarModelDownload from './stage-avatar-model-download.vue'
 import StageAvatarModelMissing from './stage-avatar-model-missing.vue'
 import StageRenderError from './stage-render-error.vue'
 
+import { useLipSync } from '../../composables/audio/lip-sync'
 // import { useDuckDb } from '../../composables/use-duck-db'
 import { Emotion, EMOTION_EmotionMotionName_value, EMOTION_VRMExpressionName_value, EmotionThinkMotionName } from '../../constants/emotions'
 import { useLive2DStageMotionMagic } from '../../features/motions/live2d/use-live2d-stage-motion-magic'
@@ -417,8 +418,11 @@ const avatarTouchAggregator = createAvatarTouchAggregator({
 // Speech analysis connects before the user volume, so lowering it does not change mouth motion.
 const speechDestination = audioContext.createGain()
 speechDestination.connect(audioContext.destination)
-/** Connects a renderer node, for example the VRM or MMD lip sync worklet, to the played speech. */
-const connectSpeech = voice.connectSpeechNode
+const lipSync = useLipSync(audioContext, nowSpeaking, () => {
+  const renderer = stageModelRenderer.value
+  if (showStage.value && (renderer === 'live2d' || renderer === 'vrm' || renderer === 'mmd'))
+    return voice.connectSpeechNode
+})
 // setTargetAtTime smooths slider drags into the gain, so volume changes do not click.
 watch(speechVolume, (volume) => {
   speechDestination.gain.setTargetAtTime(volume, audioContext.currentTime, 0.05)
@@ -678,9 +682,7 @@ defineExpose({
         :model-id="stageModelSelected"
         :background-url="activeBackgroundUrl"
         :cursor-position="cursorPosition"
-        :audio-context="audioContext"
-        :connect-speech="connectSpeech"
-        :speech-active="nowSpeaking"
+        :lip-sync="lipSync"
         :paused="paused"
         :theme-colors-hue="themeColorsHue"
         :theme-colors-hue-dynamic="themeColorsHueDynamic"
@@ -708,9 +710,7 @@ defineExpose({
         :paused="paused"
         :show-axes="stageViewControlsEnabled"
         :enable-orbit-controls="props.enableOrbitControls"
-        :audio-context="audioContext"
-        :connect-speech="connectSpeech"
-        :speech-active="nowSpeaking"
+        :lip-sync="lipSync"
         @error="reportStageRenderError"
         @vrm-interact="onVRMInteract"
       />
@@ -766,9 +766,7 @@ defineExpose({
         :paused="paused"
         :cursor-position="cursorPosition"
         :enable-orbit-controls="props.enableOrbitControls"
-        :audio-context="audioContext"
-        :connect-speech="connectSpeech"
-        :speech-active="nowSpeaking"
+        :lip-sync="lipSync"
         @error="reportStageRenderError"
       />
       <div

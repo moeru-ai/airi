@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Application } from '@pixi/app'
 import type { Filter } from '@pixi/core'
+import type { LipSync } from '@proj-airi/model-driver-lipsync'
 import type {
   AmbientLightEnvironment,
   AmbientLightFilterOptions,
@@ -57,7 +58,6 @@ import {
 } from '../../../composables/live2d'
 import { useFitModel } from '../../../composables/live2d/fit-model'
 import { IdleMotionPose } from '../../../composables/live2d/idle-motion-pose'
-import { useLive2DLipSync } from '../../../composables/live2d/lip-sync'
 import { Emotion, EmotionNeutralMotionName } from '../../../constants/emotions'
 import { useLive2D } from '../../../contexts/live2d'
 import { ScreenAmbientLightFilter } from '../../../filters/screen-ambient-light'
@@ -68,9 +68,7 @@ const props = withDefaults(defineProps<{
   modelId?: string
 
   app?: Application
-  audioContext?: AudioContext
-  connectSpeech?: (node: AudioNode) => () => void
-  speechActive?: boolean
+  lipSync?: LipSync
   width: number
   height: number
   paused?: boolean
@@ -101,7 +99,6 @@ const props = withDefaults(defineProps<{
   screenAmbientLightStrength?: number
   screenAmbientLightSquint?: number
 }>(), {
-  speechActive: false,
   paused: false,
   focusAt: () => ({ x: 0, y: 0 }),
   eyeTracking: false,
@@ -166,8 +163,6 @@ const model = shallowRef<Live2DModel<PixiLive2DInternalModel>>()
 let restoreMouthBeforeUpdate: (() => void) | undefined
 const initialModelWidth = ref<number>(0)
 const initialModelHeight = ref<number>(0)
-const speechActive = toRef(props, 'speechActive')
-const sampleMouth = useLive2DLipSync(toRef(props, 'audioContext'), toRef(props, 'connectSpeech'), speechActive)
 const lastUpdateTime = ref(0)
 
 const { isDark: dark } = useTheme()
@@ -474,7 +469,7 @@ async function performModelLoad() {
 
     const beatSyncPlugins = useMotionUpdatePluginsBeatSync(beatSync, beatSyncIsLayered)
     const idlePose = new IdleMotionPose(coreModel.getModel())
-    const lipSyncPlugins = useMotionUpdatePluginsLipSync(sampleMouth, speechActive)
+    const lipSyncPlugins = useMotionUpdatePluginsLipSync(() => props.lipSync?.())
     const restoreBaseMouth = () => lipSyncPlugins.restoreBase(coreModel)
     restoreMouthBeforeUpdate = restoreBaseMouth
     motionManagerUpdate.register(beatSyncPlugins.pre, 'pre')

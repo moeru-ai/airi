@@ -1,7 +1,4 @@
-import type { Live2DLipSync } from './live2d'
-import type { Live2DMouth } from './shared'
-
-import { createLive2DLipSync } from './live2d'
+import { createLipSyncTap } from './runtime'
 
 /** Input settings for Live2D lip sync from system audio. */
 export interface SystemAudioLipSyncOptions {
@@ -10,7 +7,9 @@ export interface SystemAudioLipSyncOptions {
 }
 
 /** One visualization and motion sample from system audio. */
-export interface SystemAudioLipSyncOutput extends Live2DMouth {
+export interface SystemAudioLipSyncOutput {
+  mouthOpen: number
+  mouthForm: number
   /** Peak frequency-bin amplitude normalized to the range from 0 to 1. */
   inputLevel: number
 }
@@ -33,7 +32,7 @@ interface Session {
   callbacks: SystemAudioLipSyncCallbacks
   stream?: MediaStream
   source?: MediaStreamAudioSourceNode
-  lipSync?: Live2DLipSync
+  lipSync?: Awaited<ReturnType<typeof createLipSyncTap>>
   frameId?: number
 }
 
@@ -102,9 +101,9 @@ export class SystemAudioLipSync implements SystemAudioLipSyncDriver {
       const frequencies = new Uint8Array(analyser.frequencyBinCount)
       source.connect(analyser)
 
-      const lipSync = await createLive2DLipSync(context, { cap: 1 })
+      const lipSync = await createLipSyncTap(context)
       if (this.session !== session) {
-        await lipSync.dispose()
+        lipSync.dispose()
         return
       }
       session.lipSync = lipSync
@@ -122,16 +121,14 @@ export class SystemAudioLipSync implements SystemAudioLipSyncDriver {
         }, { once: true })
       }
 
-      const updateOutput = (frameAtMs: number) => {
+      const updateOutput = () => {
         analyser.getByteFrequencyData(frequencies)
         const inputLevel = frequencies.reduce((peak, value) => Math.max(peak, value), 0) / 255
-        // Keep the worklet snapshot and frame clock current even when the meter gates the pose.
-        const mouth = lipSync.getMouth(frameAtMs)
-        const audible = inputLevel >= this.inputVolumeThreshold
+        const frame = inputLevel >= this.inputVolumeThreshold ? lipSync.latest : undefined
         session.callbacks.onOutput({
           inputLevel,
-          mouthOpen: audible ? mouth.mouthOpen : 0,
-          mouthForm: audible ? mouth.mouthForm : 0,
+          mouthOpen: frame?.open ?? 0,
+          mouthForm: frame?.form ?? 0,
         })
         if (this.session === session)
           session.frameId = requestAnimationFrame(updateOutput)
@@ -159,7 +156,7 @@ export class SystemAudioLipSync implements SystemAudioLipSyncDriver {
     if (session.frameId !== undefined)
       cancelAnimationFrame(session.frameId)
     session.source?.disconnect()
-    void session.lipSync?.dispose()
+    session.lipSync?.dispose()
     session.stream?.getTracks().forEach(track => track.stop())
     if (session.context.state !== 'closed')
       void session.context.close()

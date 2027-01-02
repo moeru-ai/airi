@@ -1,83 +1,45 @@
-import type { VRMCore } from '@pixiv/three-vrm-core'
-import type { LipSyncAnalyzer } from '@proj-airi/model-driver-lipsync/runtime'
-import type { Vowel } from '@proj-airi/model-driver-lipsync/shared'
-import type { Ref } from 'vue'
+import type { VRMExpressionManager } from '@pixiv/three-vrm-core'
+import type { Frame } from '@proj-airi/model-driver-lipsync'
 
-import { observeLipSync } from '@proj-airi/model-driver-lipsync/runtime'
-import { VowelBlend, vowels } from '@proj-airi/model-driver-lipsync/shared'
-import { shallowRef, watch } from 'vue'
+import { VowelBlend } from '@proj-airi/model-driver-lipsync'
 
-const VRM_EXPRESSION_BY_VOWEL: Record<Vowel, string> = {
-  a: 'aa',
-  i: 'ih',
-  u: 'ou',
-  e: 'ee',
-  o: 'oh',
-}
+/** VRM expressions for the input vowels A, I, U, E, O, in that order. */
+const visemes = ['aa', 'ih', 'ou', 'ee', 'oh'] as const
 
-/** Apply vowel weights to VRM expressions while speech owns the mouth. */
-export function useVRMLipSync(
-  audioContext: Readonly<Ref<AudioContext | undefined>>,
-  connectSpeech: Readonly<Ref<((node: AudioNode) => () => void) | undefined>>,
-  speechActive: Readonly<Ref<boolean | undefined>>,
-) {
-  const isLipSyncActive = shallowRef(false)
-  const blend = new VowelBlend()
-  let analyzer: LipSyncAnalyzer | undefined
-  let ownedExpressions: VRMCore['expressionManager']
+/** Owns the five mouth expressions during speech and releases them before the emote update. */
+export class VRMLipSync {
+  private readonly blend = new VowelBlend()
+  private owner?: VRMExpressionManager
 
-  function releaseVisemes() {
-    isLipSyncActive.value = false
-    if (!ownedExpressions)
-      return
-
-    for (const vowel of vowels)
-      ownedExpressions.setValue(VRM_EXPRESSION_BY_VOWEL[vowel], 0)
-    ownedExpressions = undefined
+  get active() {
+    return this.owner !== undefined
   }
 
-  watch([audioContext, connectSpeech], ([context, connect], _, onCleanup) => {
-    if (!context || !connect)
+  clear() {
+    if (!this.owner)
       return
 
-    const stop = observeLipSync(context, connect, (result) => {
-      analyzer = result
-    }, error => console.error('[stage-ui-three] Failed to start VRM lip sync.', error))
+    for (const name of visemes)
+      this.owner.setValue(name, 0)
+    this.owner = undefined
+    this.blend.clear()
+  }
 
-    onCleanup(() => {
-      analyzer = undefined
-      releaseVisemes()
-      blend.clear()
-      stop()
-    })
-  }, { immediate: true })
+  update(expressions: VRMExpressionManager | undefined, vowels: Frame['vowels'] | undefined, deltaSeconds: number) {
+    if (this.owner !== expressions)
+      this.clear()
+    if (!expressions)
+      return
 
-  watch(speechActive, (active) => {
-    if (!active)
-      analyzer?.reset()
-  }, { flush: 'sync' })
-
-  function update(vrm?: Pick<VRMCore, 'expressionManager'>, deltaSeconds = 0.016) {
-    const expressions = vrm?.expressionManager
-    if (ownedExpressions !== expressions)
-      releaseVisemes()
-    if (!expressions) {
-      blend.clear()
+    const weights = this.blend.update(vowels, deltaSeconds)
+    if (!weights) {
+      this.clear()
       return
     }
 
-    const active = speechActive.value === true
-    const strength = blend.update(active, active ? analyzer?.read(deltaSeconds) : undefined, deltaSeconds)
-    if (strength === 0) {
-      releaseVisemes()
-      return
-    }
-
-    ownedExpressions = expressions
-    for (const vowel of vowels)
-      expressions.setValue(VRM_EXPRESSION_BY_VOWEL[vowel], blend.weights[vowel] * strength)
-    isLipSyncActive.value = true
+    this.owner = expressions
+    const strength = this.blend.strength
+    for (let i = 0; i < visemes.length; i++)
+      expressions.setValue(visemes[i], weights[i] * strength)
   }
-
-  return { isLipSyncActive, update }
 }

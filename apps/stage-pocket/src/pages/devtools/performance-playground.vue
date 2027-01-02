@@ -5,6 +5,7 @@ import type { EmotionPayload } from '@proj-airi/stage-ui/constants/emotions'
 import { createPlaybackManager, createSpeechPipeline } from '@proj-airi/pipelines-audio'
 import { ThreeScene } from '@proj-airi/stage-ui-three'
 import { animations } from '@proj-airi/stage-ui-three/assets/vrm'
+import { useLipSync } from '@proj-airi/stage-ui/composables/audio/lip-sync'
 import { useEmotionsMessageQueue } from '@proj-airi/stage-ui/composables/queues'
 import { EMOTION_EmotionMotionName_value, EMOTION_VRMExpressionName_value, EmotionThinkMotionName } from '@proj-airi/stage-ui/constants/emotions'
 import { bindSpeakingStateToPlaybackManager } from '@proj-airi/stage-ui/libs/speech/playback-speaking-state'
@@ -84,6 +85,7 @@ emotionMessageQueue.on('dequeue', (token) => {
 
 const { mouthOpenSize } = storeToRefs(useSpeakingStore())
 const nowSpeaking = ref(false)
+const lipSync = useLipSync(audioContext, nowSpeaking, () => stageModelRenderer.value === 'vrm' ? connectSpeech : undefined)
 const logLines = ref<string[]>([])
 const chatInput = ref('')
 const chatOrchestrator = useChatStore()
@@ -289,9 +291,7 @@ onUnmounted(() => {
           :model-id="stageModelSelected"
           :model-src="stageModelSelectedUrl"
           :idle-animation="animations.idleLoop.toString()"
-          :audio-context="audioContext"
-          :connect-speech="connectSpeech"
-          :speech-active="nowSpeaking"
+          :lip-sync="lipSync"
           :show-axes="stageViewControlsEnabled"
           :paused="false"
           @error="console.error"

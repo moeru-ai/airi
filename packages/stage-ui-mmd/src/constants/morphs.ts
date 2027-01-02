@@ -59,7 +59,6 @@ export const MORPH_CANDIDATES: Record<MorphSlot, readonly string[]> = {
 
 /** Vowel slots in the order used by the lip-sync mixer. */
 export const VOWEL_SLOTS = ['vowelA', 'vowelI', 'vowelU', 'vowelE', 'vowelO'] as const
-export type VowelSlot = typeof VOWEL_SLOTS[number]
 
 /** A single weighted morph target produced by an emotion definition. */
 export interface MorphInfluence {

@@ -8,6 +8,7 @@
 */
 
 import type { VRM } from '@pixiv/three-vrm'
+import type { LipSync } from '@proj-airi/model-driver-lipsync'
 import type { PresenceBubblePalette, PresenceBubbleState } from '@proj-airi/stage-shared'
 import type { TresContext } from '@tresjs/core'
 import type { DirectionalLight, SphericalHarmonics3, Texture, WebGLRenderer, WebGLRenderTarget } from 'three'
@@ -62,12 +63,7 @@ import { presenceBubblePaletteKey } from './presence-bubble-palette'
 const props = withDefaults(defineProps<{
   /** Drives the bubble above the character. */
   presence?: PresenceBubbleState
-  /** The context that creates the lip sync node. It must be the context of the played speech. */
-  audioContext?: AudioContext
-  /** Connects the lip sync node to the played speech and returns the disconnection. */
-  connectSpeech?: (node: AudioNode) => () => void
-  /** Whether speech is currently audible. Required when `connectSpeech` is set. */
-  speechActive?: boolean
+  lipSync?: LipSync
   cursorPosition?: { x: number, y: number }
   /**
    * Scene painted behind the model, inside this canvas rather than under it, so one
@@ -1086,9 +1082,7 @@ defineExpose({
       </Suspense>
       <VRMModel
         ref="modelRef"
-        :audio-context="props.audioContext"
-        :connect-speech="props.connectSpeech"
-        :speech-active="props.speechActive"
+        :lip-sync="props.lipSync"
         :cursor-position="props.cursorPosition"
         :last-committed-model-id="lastCommittedModelId"
         :model-id="requestedModelIdentity?.modelId ?? props.modelId"

@@ -7,6 +7,7 @@
 */
 
 import type { VRM } from '@pixiv/three-vrm'
+import type { LipSync } from '@proj-airi/model-driver-lipsync'
 import type {
   Group,
   Material,
@@ -53,7 +54,6 @@ import {
 
   shallowRef,
 
-  toRef,
   toRefs,
   watch,
 
@@ -78,7 +78,7 @@ import { loadVrm } from '../../composables/vrm/core'
 import { useVRMEmote } from '../../composables/vrm/expression'
 import { createVrmInteractionColliders } from '../../composables/vrm/interaction'
 import { resolveInternalVrmHooks } from '../../composables/vrm/internal-hooks'
-import { useVRMLipSync } from '../../composables/vrm/lip-sync'
+import { VRMLipSync } from '../../composables/vrm/lip-sync'
 import {
   createThreeRendererMemorySnapshot,
   createVrmSceneSummarySnapshot,
@@ -110,12 +110,7 @@ import {
   * - modelRotationY: The rotation of the model (y-axis)
 */
 const props = withDefaults(defineProps<{
-  /** The context that creates the lip sync node. It must be the context of the played speech. */
-  audioContext?: AudioContext
-  /** Connects the lip sync node to the played speech and returns the disconnection. */
-  connectSpeech?: (node: AudioNode) => () => void
-  /** Whether speech is currently audible. Required when `connectSpeech` is set. */
-  speechActive?: boolean
+  lipSync?: LipSync
   cursorPosition?: { x: number, y: number }
   /** The stable identity of the last model that completed scene binding. */
   lastCommittedModelId?: string
@@ -158,8 +153,6 @@ const emit = defineEmits<{
 }>()
 
 const {
-  audioContext,
-  connectSpeech,
   lastCommittedModelId,
   modelId,
   modelSrc,
@@ -215,7 +208,7 @@ const idleEyeSaccades = useIdleEyeSaccades()
 // deep-unwraps nested refs/computed (e.g. isEmoteActive) and breaks reads
 // like vrmEmote.value.isEmoteActive.value in the render loop.
 const vrmEmote = shallowRef<ReturnType<typeof useVRMEmote>>()
-const vrmLipSync = useVRMLipSync(audioContext, connectSpeech, toRef(props, 'speechActive'))
+const vrmLipSync = new VRMLipSync()
 
 // For sky box update
 const nprProgramVersion = ref(0)
@@ -320,6 +313,7 @@ function getActiveManagedVrmInstance() {
 }
 
 function clearActiveManagedVrmRefs() {
+  vrmLipSync.clear()
   vrmAnimationMixer.value = undefined
   vrmEmote.value = undefined
   vrm.value = undefined
@@ -498,21 +492,11 @@ function bindManagedVrmInstanceRenderLoop() {
       blink.update(activeVrm, delta, { suppress: isEmoteActive })
     })
     const lipSyncMs = measureFrameStep(tracingEnabled, () => {
-      vrmLipSync.update(activeVrm, delta)
+      vrmLipSync.update(activeVrm?.expressionManager, props.lipSync?.()?.vowels, delta)
     })
-    // Read after lipSyncMs, not before: vrmLipSync.update() is what flips
-    // this flag for the current frame. Reading it earlier in the frame would
-    // hand the emote a stale value from the previous frame, letting it
-    // overwrite the mouth morph lip sync just wrote on the first frame of an
-    // utterance.
-    const isLipSyncActive = vrmLipSync.isLipSyncActive?.value ?? false
     const emoteMs = measureFrameStep(tracingEnabled, () => {
-      // Runs after lip sync: while speech is active the emote yields viseme
-      // mouth morphs (skipVisemes), and once lip sync falls silent the emote
-      // re-asserts its mouth targets over lip sync's zeroed weights. The
-      // state machine keeps advancing either way, so emotion transitions and
-      // the reset timeout stay in sync during long utterances.
-      vrmEmote.value?.update(delta, { skipVisemes: isLipSyncActive })
+      // Advance emotions even when speech owns the visemes for this frame.
+      vrmEmote.value?.update(delta, { skipVisemes: vrmLipSync.active })
     })
     const expressionMs = measureFrameStep(tracingEnabled, () => {
       activeVrm?.expressionManager?.update()

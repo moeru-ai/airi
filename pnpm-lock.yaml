@@ -1159,8 +1159,8 @@ catalogs:
       specifier: ^0.3.25
       version: 0.3.25
     pyoko-web:
-      specifier: 0.5.0
-      version: 0.5.0
+      specifier: 0.6.0
+      version: 0.6.0
     quickjs-emscripten:
       specifier: ^0.32.0
       version: 0.32.0
@@ -4486,7 +4486,7 @@ importers:
     dependencies:
       pyoko-web:
         specifier: 'catalog:'
-        version: 0.5.0
+        version: 0.6.0
     devDependencies:
       '@vitest/browser-playwright':
         specifier: catalog:vitest
@@ -6048,9 +6048,6 @@ importers:
       '@types/three':
         specifier: 'catalog:'
         version: 0.187.0
-      '@vitest/browser-playwright':
-        specifier: catalog:vitest
-        version: 4.1.12(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(playwright@1.66.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)
       vitest:
         specifier: catalog:vitest
         version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))
@@ -19233,8 +19230,8 @@ packages:
     resolution: {integrity: sha512-BbubeCEyTuQjVMakvJQ/Sxbc93F2pwmbsxONT/ZRrwU7Ua38d8unYTwXpTVLAKJ4BDuH9IGztCjQcd/N/39Dvg==}
     engines: {node: '>=16.0.0'}
 
-  pyoko-web@0.5.0:
-    resolution: {integrity: sha512-tebQFx0QXQBaN8rHdEOKjxiNadvSzQdefjOTg0HpTQbEHVQqwJs/prja6UOCDVbK5URyEdtSQVfwErDaonsffA==}
+  pyoko-web@0.6.0:
+    resolution: {integrity: sha512-neFNsbUw0BGLkAb4BhnLD0qmSjlk3n/vU/QcVg5CNW0n0Xt3HllFmcUoVkeHEO1LhEHq/Q1U7i6ySKm6QawAzQ==}
 
   qified@0.10.1:
     resolution: {integrity: sha512-+Owyggi9IxT1ePKGafcI87ubSmxol6smwJ+RAHDQlx9+9cPwFWDiKFFCPuWhr9ignlGpZ9vDQLw67N4dcTVFEA==}
@@ -35708,7 +35705,7 @@ snapshots:
 
   pvutils@1.2.0: {}
 
-  pyoko-web@0.5.0: {}
+  pyoko-web@0.6.0: {}
 
   qified@0.10.1:
     dependencies:

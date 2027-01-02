@@ -390,9 +390,9 @@ export const useVoiceStore = defineStore('voice', () => {
   /**
    * Connects a Web Audio node, for example a lip sync worklet, to the played speech until the returned function runs.
    *
-   * The connection is an output plugin, so it follows a replaced playback and survives until its owner leaves.
+   * The output plugin follows playback changes. Await its removal before reusing the same node.
    */
-  function connectSpeechNode(node: AudioNode): () => void {
+  function connectSpeechNode(node: AudioNode) {
     speechNodeCount += 1
     const handle = controller.use({
       name: `speech-node:${speechNodeCount}`,
@@ -401,7 +401,11 @@ export const useVoiceStore = defineStore('voice', () => {
         return undefined
       },
     }, { onError: event => report(event.error) })
-    return () => void handle.dispose()
+    return async () => {
+      const result = await handle.dispose()
+      if (result.status === 'failed')
+        throw new AggregateError(result.errors, 'Failed to disconnect speech')
+    }
   }
 
   /**
