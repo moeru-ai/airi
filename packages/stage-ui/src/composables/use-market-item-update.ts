@@ -1,7 +1,7 @@
 import type { MarketItemSource } from '../libs/market-items'
 
 import { storeToRefs } from 'pinia'
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 
@@ -15,6 +15,8 @@ import { useFeatureFlagsStore } from '../stores/feature-flags'
  *
  * The update reaches Cloud, so the notice rolls out behind `market-card-updates`. The source of an item shows without
  * the flag. The update gets the item again, and account sync brings the new version to every device.
+ *
+ * A character asks first: `requestUpdate` holds the item, and only `confirmUpdate` replaces it.
  */
 export function useMarketItemUpdate() {
   const { t } = useI18n()
@@ -49,5 +51,23 @@ export function useMarketItemUpdate() {
     }
   }
 
-  return { canUpdate, isUpdating, update }
+  /** The item that waits for the user to confirm its update. The new version replaces the user's own changes too. */
+  const pendingUpdate = shallowRef<MarketItemSource>()
+
+  function requestUpdate(source: MarketItemSource | undefined) {
+    if (canUpdate(source) && !isUpdating(source))
+      pendingUpdate.value = source
+  }
+
+  async function confirmUpdate() {
+    const source = pendingUpdate.value
+    pendingUpdate.value = undefined
+    await update(source)
+  }
+
+  function cancelUpdate() {
+    pendingUpdate.value = undefined
+  }
+
+  return { canUpdate, isUpdating, update, pendingUpdate, requestUpdate, confirmUpdate, cancelUpdate }
 }

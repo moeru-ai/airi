@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { Button } from '@proj-airi/ui'
 import {
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -35,9 +34,11 @@ function handleCancel() {
   emit('cancel')
 }
 
+// The confirm comes before the close. A parent that cancels on every close can still read the item that waits.
+// `AlertDialogAction` would close the dialog before this handler runs, so the button closes it itself.
 function handleConfirm() {
-  emit('update:modelValue', false)
   emit('confirm')
+  emit('update:modelValue', false)
 }
 </script>
 
@@ -64,13 +65,11 @@ function handleConfirm() {
               @click="handleCancel"
             />
           </AlertDialogCancel>
-          <AlertDialogAction as-child>
-            <Button
-              :label="t('settings.pages.card.market.update_confirm_confirm')"
-              variant="primary"
-              @click="handleConfirm"
-            />
-          </AlertDialogAction>
+          <Button
+            :label="t('settings.pages.card.market.update_confirm_confirm')"
+            variant="primary"
+            @click="handleConfirm"
+          />
         </div>
       </AlertDialogContent>
     </AlertDialogPortal>

@@ -94,12 +94,17 @@ const marketSource = computed(() => selectedCard.value && marketSourceOf(selecte
 const marketUpdates = useMarketItemUpdate()
 const hasMarketUpdate = computed(() => marketUpdates.canUpdate(marketSource.value))
 const isUpdatingFromMarket = computed(() => marketUpdates.isUpdating(marketSource.value))
-const showMarketUpdateConfirm = shallowRef(false)
 /**
- * Gets the latest version of the market item after the user confirms. The new version replaces the whole card, the
- * user's own changes too. Account sync brings it to every device, this one too.
+ * The new version replaces the whole card, the user's own changes too, so the update waits for the user to confirm.
+ * Account sync then brings it to every device, this one too.
  */
-const handleMarketUpdate = () => marketUpdates.update(marketSource.value)
+const showMarketUpdateConfirm = computed({
+  get: () => !!marketUpdates.pendingUpdate.value,
+  set: (open) => {
+    if (!open)
+      marketUpdates.cancelUpdate()
+  },
+})
 
 const isActivating = shallowRef(false)
 const isExportingCard = shallowRef(false)
@@ -456,7 +461,7 @@ const proseClasses = [
               :label="t('settings.pages.card.market.update')"
               :disabled="isUpdatingFromMarket"
               :loading="isUpdatingFromMarket"
-              @click="showMarketUpdateConfirm = true"
+              @click="marketUpdates.requestUpdate(marketSource)"
             />
             <Button
               icon="i-solar:pen-2-linear"
@@ -782,7 +787,7 @@ const proseClasses = [
     <UpdateFromMarketDialog
       v-model="showMarketUpdateConfirm"
       :card-name="selectedCard?.name"
-      @confirm="handleMarketUpdate"
+      @confirm="marketUpdates.confirmUpdate()"
     />
   </div>
 </template>

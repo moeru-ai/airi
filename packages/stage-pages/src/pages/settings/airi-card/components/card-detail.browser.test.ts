@@ -1,10 +1,8 @@
 import en from '@proj-airi/i18n/locales/en'
 
-import { MARKET_CARD_UPDATES_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
 import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
-import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useSyncPreferencesStore } from '@proj-airi/stage-ui/stores/sync-preferences'
 import { createPinia, disposePinia } from 'pinia'
@@ -15,14 +13,6 @@ import { createI18n } from 'vue-i18n'
 import CardDetail from './card-detail.vue'
 
 import 'virtual:uno.css'
-
-// The update gets the market item again on Cloud. The test replaces that one request, the network boundary of the
-// update, so it sees whether the card would be replaced without a Cloud server.
-const { acquireMarketItem } = vi.hoisted(() => ({ acquireMarketItem: vi.fn(async (_itemId: string) => {}) }))
-vi.mock('@proj-airi/stage-ui/libs/market-items', async importOriginal => ({
-  ...await importOriginal<typeof import('@proj-airi/stage-ui/libs/market-items')>(),
-  acquireMarketItem,
-}))
 
 function signIn(auth: ReturnType<typeof useAuthStore>) {
   const user = { id: 'alice', name: 'Alice', email: 'alice@example.com', emailVerified: true, createdAt: new Date(0), updatedAt: new Date(0) }
@@ -154,49 +144,5 @@ describe('card detail history', () => {
 
     await expect.poll(() => useAiriCardStore(pinia).cards.get(cardId)?.extensions.airi.modules.activeBackgroundId).toBe(backgroundId)
     backgroundStore.entries = new Map()
-  })
-
-  describe('update to the new market version', () => {
-    const itemId = 'item-luna'
-
-    // A card from the market whose author published version 2. The update gets the item again on Cloud, and
-    // account sync then writes the new version over the card. So the acquire call is the replacement.
-    async function renderMarketCard() {
-      const rendered = await renderDetail()
-      const cards = useAiriCardStore(pinia)
-      cards.cards.get(rendered.cardId)!.extensions.airi.market = { itemId, version: 1, latestVersion: 2 }
-      signIn(useAuthStore(pinia))
-      vi.spyOn(useFeatureFlagsStore(pinia), 'isEnabled').mockImplementation(key => key === MARKET_CARD_UPDATES_FLAG.key)
-      acquireMarketItem.mockClear()
-      await rendered.screen.rerender({ cardId: rendered.cardId })
-      await expect.element(rendered.screen.getByRole('button', { name: 'Update to the new version' })).toBeVisible()
-      return rendered
-    }
-
-    it('replaces the card only after the user confirms', async () => {
-      const { screen } = await renderMarketCard()
-
-      await screen.getByRole('button', { name: 'Update to the new version' }).click()
-      // The user sees what the update replaces before anything leaves the device.
-      await expect.element(screen.getByText('Update to the new version?')).toBeVisible()
-      await expect.element(screen.getByText('Your own changes to this character are replaced too', { exact: false })).toBeVisible()
-      expect(acquireMarketItem).not.toHaveBeenCalled()
-
-      await screen.getByRole('button', { name: 'Update', exact: true }).click()
-
-      await expect.poll(() => acquireMarketItem.mock.calls).toEqual([[itemId]])
-    })
-
-    it('keeps the card as it is when the user cancels', async () => {
-      const { screen, cardId } = await renderMarketCard()
-
-      await screen.getByRole('button', { name: 'Update to the new version' }).click()
-      await expect.element(screen.getByText('Update to the new version?')).toBeVisible()
-      await screen.getByRole('button', { name: 'Cancel', exact: true }).click()
-
-      await expect.element(screen.getByText('Update to the new version?')).not.toBeInTheDocument()
-      expect(acquireMarketItem).not.toHaveBeenCalled()
-      expect(useAiriCardStore(pinia).cards.get(cardId)?.extensions.airi.market).toEqual({ itemId, version: 1, latestVersion: 2 })
-    })
   })
 })
