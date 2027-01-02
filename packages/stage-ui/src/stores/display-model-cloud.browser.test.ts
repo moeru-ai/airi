@@ -194,6 +194,25 @@ describe('display model sync across windows', () => {
     expect(imported?.type === 'file' && await imported.file.text()).toBe('pmd')
   })
 
+  // ROOT CAUSE:
+  //
+  // Each import made a new model, so importing one file twice gave two models with the same bytes. A character that
+  // used both published two identical market items.
+  //
+  // We fixed this by giving back the model that already holds the bytes.
+  it('gives back the existing model when the same file is imported again', async () => {
+    createFakeServer()
+    const store = await openWindow(createSyncedPiniaPlugin({ namespace, leadership: 'leader-only' }))
+
+    const first = await store.addDisplayModel(DisplayModelFormat.PMD, new File(['same bytes'], 'first.pmd'))
+    const second = await store.addDisplayModel(DisplayModelFormat.PMD, new File(['same bytes'], 'second.pmd'))
+    const other = await store.addDisplayModel(DisplayModelFormat.PMD, new File(['more bytes'], 'other.pmd'))
+
+    expect(second.id).toBe(first.id)
+    expect(other.id).not.toBe(first.id)
+    expect(store.displayModels.filter(model => model.type === 'file').map(model => model.id).sort()).toEqual([first.id, other.id].sort())
+  })
+
   // A model from the market gets new bytes under the same id when the user updates it. The device kept the old copy,
   // because it never compared the bytes.
   it('drops a local copy whose checksum differs from the account, so it downloads again', async () => {

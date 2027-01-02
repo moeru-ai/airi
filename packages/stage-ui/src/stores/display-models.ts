@@ -9,7 +9,7 @@ import { defineStore, getActivePinia } from 'pinia'
 import { computed, getCurrentScope, ref, watch } from 'vue'
 
 import { displayModelsRepo } from '../database/repos/display-models.repo'
-import { downloadVerified } from '../libs/file-transfer/transfer'
+import { downloadVerified, sha256Hex } from '../libs/file-transfer/transfer'
 import { requestDisplayModelDownload, requestDisplayModelPreviewDownload } from '../services/display-model-sync'
 import { resolveCloudOwnerId, useDisplayModelCloudStore } from './display-model-cloud'
 
@@ -241,8 +241,33 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     return undefined
   }
 
+  /**
+   * The model of this device with the same format and the same bytes as `file`. Only models of the same size are
+   * hashed, so an import reads no other file.
+   */
+  async function findSameFile(format: DisplayModelFormat, file: File) {
+    const candidates = displayModels.value.filter((model): model is DisplayModelFile => model.type === 'file' && model.format === format && model.file.size === file.size)
+    if (!candidates.length)
+      return undefined
+    const sha256 = await sha256Hex(file)
+    for (const candidate of candidates) {
+      if ((candidate.sha256 ?? await sha256Hex(candidate.file)) === sha256)
+        return candidate
+    }
+    return undefined
+  }
+
+  /**
+   * Imports a model file. A file that this device already holds gives back that model, so a second import does not
+   * make a second model of the same bytes. Each character would otherwise point at its own copy, and the market would
+   * publish each copy as a separate item.
+   */
   async function addDisplayModel(format: DisplayModelFormat, file: File) {
     await until(displayModelsFromIndexedDBLoading).toBe(false)
+    const existing = await findSameFile(format, file)
+    if (existing)
+      return existing
+
     const newDisplayModel: DisplayModelFile = { id: `display-model-${nanoid()}`, format, type: 'file', file, name: file.name, importedAt: Date.now() }
 
     newDisplayModel.previewImage = await generatePreview(format, file)
