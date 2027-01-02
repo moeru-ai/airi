@@ -44,6 +44,8 @@ import { createIOTraceHubConfig } from './configs/io-trace-hub'
 import { createIOTraceRecordingConfig } from './configs/io-trace-recording'
 import { emitAppBeforeQuit, emitAppWindowAllClosed } from './libs/bootkit/lifecycle'
 import { getRendererRoot, setElectronMainDirname } from './libs/electron/location'
+import { isLocalAppURL } from './libs/electron/url'
+import { requireMainFrameSender } from './libs/electron/window-context'
 import { createI18n } from './libs/i18n'
 import { setupAppleSpeechTranscriptionService } from './services/airi/apple-speech-transcription'
 import { setupAppleVisionService } from './services/airi/apple-vision'
@@ -63,6 +65,9 @@ import { recordHubRecords } from './services/airi/io-trace-recording/hub'
 import { setupMcpManager } from './services/airi/mcp-servers'
 import { reviewAutoApproval } from './services/airi/mcp-servers/auto-review-client'
 import { deliverTerminalNotice } from './services/airi/mcp-servers/terminal-notice'
+import { MemoryHost } from './services/airi/memory-host'
+import { registerMemoryHostHandlers } from './services/airi/memory-ipc'
+import { MemoryProfile } from './services/airi/memory-profile'
 import { setupExtensionHost } from './services/airi/plugins'
 import { createBuiltInExtensionKits } from './services/airi/plugins/kits'
 import { setupArtistryBridge } from './services/airi/widgets/artistry-bridge'
@@ -288,7 +293,7 @@ app.whenReady().then(async () => {
 
   setupSherpawModelAssetsProtocol(getRendererRoot)
   setupSherpawModelAssets(createContext(ipcMain).context)
-  setupElectronAuthManager(createContext(ipcMain).context)
+  const memoryAuth = setupElectronAuthManager(createContext(ipcMain).context)
   defineInvokeHandler(createContext(ipcMain).context, electronErrorReportingSet, enabled => errorReporting.setEnabled(Boolean(enabled)))
   setupPermissionHandlers(session.defaultSession, hasSelectedScreenCaptureSource)
 
@@ -330,6 +335,40 @@ app.whenReady().then(async () => {
     // Translated locales hold only the strings that are translated, so a missing
     // key shows English, as it does in the renderers.
     build: ({ dependsOn }) => createI18n({ messages, locale: dependsOn.appConfig.get()?.language, fallbackLocale: 'en' }),
+  })
+
+  const memoryHost = injeca.provide('modules:memory-host', {
+    dependsOn: { i18n },
+    build: async ({ on, dependsOn }) => {
+      const host = new MemoryHost()
+      let profile: MemoryProfile | undefined
+      let unsubscribe: (() => void) | undefined
+      if (import.meta.env.MODE === 'memory-test') {
+        const { bindTestProfile } = await import('./services/airi/memory-test-profile')
+        await bindTestProfile(host, import.meta.env.MAIN_VITE_MEMORY_TEST_SHA256 ?? '', dependsOn.i18n)
+      }
+      else if (app.isPackaged && import.meta.env.MAIN_VITE_MEMORY_SHA256) {
+        profile = new MemoryProfile(host, import.meta.env.MAIN_VITE_MEMORY_SHA256, dependsOn.i18n, () => memoryAuth.getSnapshot())
+        unsubscribe = memoryAuth.subscribe(() => profile?.clear())
+      }
+      const transport = createContext(ipcMain)
+      registerMemoryHostHandlers(transport.context, host, (options) => {
+        const sender = requireMainFrameSender(options)
+        const url = new URL(sender.getURL())
+        const trusted = url.protocol === 'file:'
+          ? fileURLToPath(url) === join(getRendererRoot(), 'index.html')
+          : !app.isPackaged && isLocalAppURL(url.href)
+        if (!trusted)
+          throw new Error('Memory requires a local AIRI surface')
+        return sender
+      }, profile)
+      on('stop', async () => {
+        unsubscribe?.()
+        transport.dispose()
+        await host.stop()
+      })
+      return host
+    },
   })
 
   const serverChannel = injeca.provide('modules:channel-server', {
@@ -633,7 +672,7 @@ app.whenReady().then(async () => {
   }
 
   injeca.invoke({
-    dependsOn: { mainWindow, tray, serverChannel, airiHttpServer, godotStageManager, pluginHost, mcpManager, approvalGrantHandlers, onboardingWindow: onboardingWindowManager, widgetsWindow: widgetsManager, spotlightWindow, artistryConfig },
+    dependsOn: { mainWindow, tray, memoryHost, serverChannel, airiHttpServer, godotStageManager, pluginHost, mcpManager, approvalGrantHandlers, onboardingWindow: onboardingWindowManager, widgetsWindow: widgetsManager, spotlightWindow, artistryConfig },
     callback: async (deps) => {
       const { context } = createContext(ipcMain)
       setupHomeAssistant(context)

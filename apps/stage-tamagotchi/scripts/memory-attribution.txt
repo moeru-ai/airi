@@ -1,0 +1,30 @@
+AIRI local memory for Windows x64
+
+Multilingual E5 small by Liang Wang and collaborators. Original repository
+https://huggingface.co/intfloat/multilingual-e5-small/tree/614241f622f53c4eeff9890bdc4f31cfecc418b3
+MIT, initialized from Microsoft Multilingual MiniLM L12 H384
+6e8c1ec6b4ec4e3fc6eb7d2cd834fcd582b61daf. See e5-repo-license.txt
+for the Microsoft UniLM MIT notice.
+
+AIRI exported the original model.safetensors checkpoint to ONNX,
+quantized the vocabulary and dense layers for CPU inference and
+serialized the encoder with ONNX Runtime 1.27.0.
+The build normalizes kernel type metadata for deterministic output.
+Original SHA-256 1a55775f53449dac10a2bcbc312469fac40b96d53198c407081a831f81c98477
+CPU INT8 ONNX SHA-256 786836c297712527af4ca77f3166297f24f82b63a8250c1af7e88c0c06effe98
+Runtime ORT SHA-256 71194d3cbe5b9f0f555d55ad0dee259ad97192d08b12a07f31153182fa0eaa7a
+
+AIRI converted the intfloat tokenizer JSON into compact UTOK data
+with vocabulary, scores, special tokens and normalization rules.
+The XLM-R vocabulary comes from Facebook AI
+https://huggingface.co/FacebookAI/xlm-roberta-base/tree/e73636d4f797dec63c3081bb6ed5c7b0bb3f2089
+See fairseq.txt for Facebook's MIT notice. The implementation uses
+Node Unicode normalization. See unicode.txt and node-license.txt.
+SentencePiece is credited for the source format and normalization
+conventions. See sentencepiece.txt for its Apache 2.0 terms.
+
+Node.js 26.12.1 including SQLite and ICU. See node-license.txt.
+Microsoft ONNX Runtime 1.27.0, CPU runtime and Node binding.
+See ort-mit.txt, ort-third-party.txt.
+Each installed package includes its own license or uses the ONNX Runtime notices.
+For type-fest the MIT option applies.

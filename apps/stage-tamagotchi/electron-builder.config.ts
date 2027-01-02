@@ -3,9 +3,14 @@
 import type { Configuration } from 'electron-builder'
 
 import { execSync } from 'node:child_process'
+import { cp, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { env } from 'node:process'
 
+import { Arch } from 'electron-builder'
 import { isMacOS } from 'std-env'
+
+import { verifyMemoryRelease } from './src/main/services/airi/memory-release'
 
 function hasXcode26OrAbove() {
   if (!isMacOS)
@@ -114,7 +119,33 @@ export default {
     '**/*.node',
     '**/node_modules/@auv-js/cli-*/bin/**',
   ],
+  async afterPack({ electronPlatformName, appOutDir, arch }) {
+    const bundled = env.AIRI_MEMORY_BUNDLE
+    const root = bundled ?? env.AIRI_MEMORY_TEST_ROOT
+    const digest = bundled ? env.MAIN_VITE_MEMORY_SHA256 : env.AIRI_MEMORY_TEST_SHA256
+    if (!root && !digest && !env.MAIN_VITE_MEMORY_SHA256)
+      return
+    if (!root || !digest || electronPlatformName !== 'win32' || arch !== Arch.x64)
+      throw new Error('Memory packaging requires a complete Windows x64 release')
+    if (bundled && (env.AIRI_MEMORY_TEST_ROOT || env.AIRI_MEMORY_TEST_SHA256 || env.MAIN_VITE_MEMORY_TEST_SHA256))
+      throw new Error('Cannot combine private and test memory builds')
+    if (bundled) {
+      const main = await readFile(join('out', 'bundle', 'main', 'index.mjs'), 'utf8')
+      if (!main.includes(digest))
+        throw new Error('The desktop build does not pin this memory release')
+    }
+    // The normal resource filter drops the runtime's own node_modules.
+    await verifyMemoryRelease(root, digest)
+    const target = join(appOutDir, 'resources', 'memory-runtime')
+    await cp(root, target, { recursive: true, force: false, errorOnExist: true })
+    await verifyMemoryRelease(target, digest)
+  },
   extraResources: [
+    {
+      from: 'resources',
+      to: 'memory-host',
+      filter: ['memory-service.mjs', 'local-memory.mjs'],
+    },
     {
       from: '../../engines/stage-tamagotchi-godot/out/${os}',
       to: 'godot-stage',

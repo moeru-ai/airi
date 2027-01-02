@@ -1,0 +1,44 @@
+{
+  "model": {
+    "name": "model.safetensors",
+    "size": 470641600,
+    "sha": "1a55775f53449dac10a2bcbc312469fac40b96d53198c407081a831f81c98477",
+    "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/model.safetensors"
+  },
+  "tokenizer": {
+    "name": "tokenizer.json",
+    "size": 17082730,
+    "sha": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+    "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/tokenizer.json"
+  },
+  "config": {
+    "name": "config.json",
+    "size": 655,
+    "sha": "69137736cab8b8903a07fe8afaafdda25aac55415a12a55d1bffa9f581abf959",
+    "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/config.json"
+  },
+  "tokenizerConfig": {
+    "name": "tokenizer_config.json",
+    "size": 443,
+    "sha": "a1d6bc8734a6f635dc158508bef000f8e2e5a759c7d92f984b2c86e5ff53425b",
+    "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/tokenizer_config.json"
+  },
+  "pooling": {
+    "name": "1_Pooling-config.json",
+    "size": 200,
+    "sha": "987f7a67a38fa564c849bb5d277c52ab9088a84368fc0be31a354125aebb12a0",
+    "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/1_Pooling/config.json"
+  },
+  "specialTokens": {
+    "name": "special_tokens_map.json",
+    "size": 167,
+    "sha": "d05497f1da52c5e09554c0cd874037a083e1dc1b9cfd48034d1c717f1afc07a7",
+    "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/special_tokens_map.json"
+  },
+  "sentence": {
+    "name": "sentence_bert_config.json",
+    "size": 57,
+    "sha": "948201d8329907aae938fa62f9ceeed53f5694dacc2b87b9f3b78b37ee986529",
+    "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/sentence_bert_config.json"
+  }
+}

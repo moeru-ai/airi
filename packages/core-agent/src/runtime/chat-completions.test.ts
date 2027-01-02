@@ -9,6 +9,32 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { streamFrom } from './llm-service'
 
+it('checks local tool permission after dispatch and before the executor starts', async () => {
+  const execute = vi.fn(() => 'changed')
+  const approveLocalTool = vi.fn(async () => false)
+  let requests = 0
+  const fetch: Fetch = async () => {
+    const chunk = ++requests === 1
+      ? { choices: [{ index: 0, delta: { tool_calls: [
+          { index: 0, id: 'action', type: 'function', function: { name: 'update', arguments: '{}' } },
+        ] }, finish_reason: 'tool_calls' }] }
+      : { choices: [{ index: 0, delta: { content: 'Cancelled.' }, finish_reason: 'stop' }] }
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+  }
+  const baseURL = 'https://example.com/v1/'
+  await streamFrom({
+    model: 'test',
+    chatProvider: { generation: model => ({ protocol: 'chat-completions', model: chat({ model, baseURL, fetch }), config: { model, baseURL } }) },
+    conversation: { turns: [] },
+    options: {
+      approveLocalTool,
+      tools: [tool({ name: 'update', inputSchema: { type: 'object', properties: {} }, execute })],
+    },
+  })
+  expect(approveLocalTool).toHaveBeenCalledWith('update', {})
+  expect(execute).not.toHaveBeenCalled()
+})
+
 // https://github.com/moeru-ai/airi/pull/2477
 it('records real Chat SDK rounds and keeps failed tool results on their invocation', async () => {
   const requests: { messages: unknown[] }[] = []

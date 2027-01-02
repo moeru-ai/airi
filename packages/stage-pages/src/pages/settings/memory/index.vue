@@ -8,6 +8,8 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
+import LocalSettings from '../../../components/memory-management/local-settings.vue'
+
 const { t } = useI18n()
 const { enabled } = storeToRefs(useMemoryStore())
 const featureFlags = useFeatureFlagsStore()
@@ -39,8 +41,9 @@ const entries = computed(() => [
 
 <template>
   <div :class="['flex flex-col', 'gap-4']">
-    <div :class="['rounded-xl', 'bg-neutral-100 dark:bg-neutral-900', 'p-4']">
+    <div :class="['rounded-xl', 'bg-neutral-100 dark:bg-neutral-900', 'flex flex-col gap-5 p-4']">
       <FieldCheckbox v-model="enabled" :label="t('settings.pages.modules.memory-long-term.enable')" :description="t('settings.pages.modules.memory-long-term.enable-description')" />
+      <LocalSettings />
     </div>
     <RouterLink
       v-for="entry in entries"

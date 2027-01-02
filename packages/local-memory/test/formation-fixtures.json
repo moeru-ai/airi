@@ -1,0 +1,388 @@
+{
+  "select": {
+    "version": "airi-formation/1",
+    "type": "select",
+    "scope": {
+      "user": "synthetic-user",
+      "character": "synthetic-a",
+      "session": "session-a"
+    },
+    "consentEpoch": 1,
+    "authorizationEpoch": 1,
+    "enabled": true
+  },
+  "valid": {
+    "event": {
+      "version": "airi-formation/1",
+      "operation": "op-1",
+      "scope": {
+        "user": "synthetic-user",
+        "character": "synthetic-a",
+        "session": "session-a"
+      },
+      "consentEpoch": 1,
+      "authorizationEpoch": 1,
+      "turn": "turn-1",
+      "userMessage": {
+        "id": "message-1",
+        "revision": 1,
+        "at": 100,
+        "contentRef": "source-1",
+        "sha256": "0b848d5bacc4fe482bebcc7651d89f6c1ecf683773e0e528077bad5f36a059e2"
+      },
+      "assistantMessage": {
+        "id": "reply-1",
+        "revision": 1,
+        "at": 101
+      },
+      "completion": "committed",
+      "mode": "durable",
+      "classification": "ordinary",
+      "intent": "observe"
+    },
+    "content": "I prefer tea."
+  },
+  "invalid": [
+    {
+      "event": {
+        "version": "airi-formation/1",
+        "operation": "op-1",
+        "scope": {
+          "user": "synthetic-user",
+          "character": "synthetic-a",
+          "session": "session-a"
+        },
+        "consentEpoch": 1,
+        "authorizationEpoch": 1,
+        "turn": "turn-1",
+        "userMessage": {
+          "id": "message-1",
+          "revision": 1,
+          "at": 100,
+          "contentRef": "source-1",
+          "sha256": "0b848d5bacc4fe482bebcc7651d89f6c1ecf683773e0e528077bad5f36a059e2"
+        },
+        "assistantMessage": {
+          "id": "reply-1",
+          "revision": 1,
+          "at": 101
+        },
+        "completion": "streaming",
+        "mode": "durable",
+        "classification": "ordinary",
+        "intent": "observe"
+      },
+      "content": "I prefer tea."
+    },
+    {
+      "event": {
+        "version": "airi-formation/1",
+        "operation": "op-1",
+        "scope": {
+          "user": "synthetic-user",
+          "character": "synthetic-a",
+          "session": "session-a"
+        },
+        "consentEpoch": 1,
+        "authorizationEpoch": 1,
+        "turn": "turn-1",
+        "userMessage": {
+          "id": "message-1",
+          "revision": 1,
+          "at": 100,
+          "contentRef": "source-1",
+          "sha256": "0b848d5bacc4fe482bebcc7651d89f6c1ecf683773e0e528077bad5f36a059e2"
+        },
+        "assistantMessage": {
+          "id": "reply-1",
+          "revision": 1,
+          "at": 101
+        },
+        "completion": "interrupted",
+        "mode": "durable",
+        "classification": "ordinary",
+        "intent": "observe"
+      },
+      "content": "I prefer tea."
+    },
+    {
+      "event": {
+        "version": "airi-formation/1",
+        "operation": "op-1",
+        "scope": {
+          "user": "synthetic-user",
+          "character": "synthetic-a",
+          "session": "session-a"
+        },
+        "consentEpoch": 1,
+        "authorizationEpoch": 1,
+        "turn": "turn-1",
+        "userMessage": {
+          "id": "message-1",
+          "revision": 1,
+          "at": 100,
+          "contentRef": "source-1",
+          "sha256": "0b848d5bacc4fe482bebcc7651d89f6c1ecf683773e0e528077bad5f36a059e2"
+        },
+        "assistantMessage": {
+          "id": "reply-1",
+          "revision": 1,
+          "at": 101
+        },
+        "completion": "regenerating",
+        "mode": "durable",
+        "classification": "ordinary",
+        "intent": "observe"
+      },
+      "content": "I prefer tea."
+    },
+    {
+      "event": {
+        "version": "airi-formation/1",
+        "operation": "op-1",
+        "scope": {
+          "user": "synthetic-user",
+          "character": "synthetic-a",
+          "session": "session-a"
+        },
+        "consentEpoch": 1,
+        "authorizationEpoch": 1,
+        "turn": "turn-1",
+        "userMessage": {
+          "id": "message-1",
+          "revision": 1,
+          "at": 100,
+          "contentRef": "source-1",
+          "sha256": "0b848d5bacc4fe482bebcc7651d89f6c1ecf683773e0e528077bad5f36a059e2"
+        },
+        "assistantMessage": {
+          "id": "reply-1",
+          "revision": 1,
+          "at": 101
+        },
+        "completion": "partial-transcript",
+        "mode": "durable",
+        "classification": "ordinary",
+        "intent": "observe"
+      },
+      "content": "I prefer tea."
+    },
+    {
+      "event": {
+        "version": "airi-formation/1",
+        "operation": "op-1",
+        "scope": {
+          "user": "synthetic-user",
+          "character": "synthetic-a",
+          "session": "session-a"
+        },
+        "consentEpoch": 1,
+        "authorizationEpoch": 1,
+        "turn": "turn-1",
+        "userMessage": {
+          "id": "message-1",
+          "revision": 1,
+          "at": 100,
+          "contentRef": "source-1",
+          "sha256": "0b848d5bacc4fe482bebcc7651d89f6c1ecf683773e0e528077bad5f36a059e2"
+        },
+        "assistantMessage": {
+          "id": "reply-1",
+          "revision": 1,
+          "at": 101
+        },
+        "completion": "persistence-failed",
+        "mode": "durable",
+        "classification": "ordinary",
+        "intent": "observe"
+      },
+      "content": "I prefer tea."
+    },
+    {
+      "event": {
+        "version": "airi-formation/1",
+        "operation": "op-1",
+        "scope": {
+          "user": "synthetic-user",
+          "character": "synthetic-a",
+          "session": "session-a"
+        },
+        "consentEpoch": 1,
+        "authorizationEpoch": 1,
+        "turn": "turn-1",
+        "userMessage": {
+          "id": "message-1",
+          "revision": 1,
+          "at": 100,
+          "contentRef": "source-1",
+          "sha256": "0b848d5bacc4fe482bebcc7651d89f6c1ecf683773e0e528077bad5f36a059e2"
+        },
+        "assistantMessage": {
+          "id": "reply-1",
+          "revision": 1,
+          "at": 101
+        },
+        "completion": "committed",
+        "mode": "task",
+        "classification": "ordinary",
+        "intent": "observe"
+      },
+      "content": "I prefer tea."
+    },
+    {
+      "event": {
+        "version": "airi-formation/1",
+        "operation": "op-1",
+        "scope": {
+          "user": "synthetic-user",
+          "character": "synthetic-a",
+          "session": "session-a"
+        },
+        "consentEpoch": 1,
+        "authorizationEpoch": 1,
+        "turn": "turn-1",
+        "userMessage": {
+          "id": "message-1",
+          "revision": 1,
+          "at": 100,
+          "contentRef": "source-1",
+          "sha256": "0b848d5bacc4fe482bebcc7651d89f6c1ecf683773e0e528077bad5f36a059e2"
+        },
+        "assistantMessage": {
+          "id": "reply-1",
+          "revision": 1,
+          "at": 101
+        },
+        "completion": "committed",
+        "mode": "ephemeral",
+        "classification": "ordinary",
+        "intent": "observe"
+      },
+      "content": "I prefer tea."
+    },
+    {
+      "event": {
+        "version": "airi-formation/1",
+        "operation": "op-1",
+        "scope": {
+          "user": "synthetic-user",
+          "character": "synthetic-a",
+          "session": "session-a"
+        },
+        "consentEpoch": 1,
+        "authorizationEpoch": 1,
+        "turn": "turn-1",
+        "userMessage": {
+          "id": "message-1",
+          "revision": 1,
+          "at": 100,
+          "contentRef": "source-1",
+          "sha256": "0b848d5bacc4fe482bebcc7651d89f6c1ecf683773e0e528077bad5f36a059e2"
+        },
+        "assistantMessage": {
+          "id": "reply-1",
+          "revision": 1,
+          "at": 101
+        },
+        "completion": "committed",
+        "mode": "durable",
+        "classification": "sensitive",
+        "intent": "observe"
+      },
+      "content": "I prefer tea."
+    },
+    {
+      "event": {
+        "version": "airi-formation/1",
+        "operation": "op-1",
+        "scope": {
+          "user": "synthetic-user",
+          "character": "synthetic-a",
+          "session": "session-a"
+        },
+        "consentEpoch": 1,
+        "authorizationEpoch": 1,
+        "turn": "turn-1",
+        "userMessage": {
+          "id": "message-1",
+          "revision": 1,
+          "at": 100,
+          "contentRef": "source-1",
+          "sha256": "0b848d5bacc4fe482bebcc7651d89f6c1ecf683773e0e528077bad5f36a059e2"
+        },
+        "assistantMessage": {
+          "id": "reply-1",
+          "revision": 1,
+          "at": 101
+        },
+        "completion": "committed",
+        "mode": "durable",
+        "classification": "disallowed",
+        "intent": "observe"
+      },
+      "content": "I prefer tea."
+    },
+    {
+      "event": {
+        "version": "airi-formation/1",
+        "operation": "op-1",
+        "scope": {
+          "user": "synthetic-user",
+          "character": "synthetic-a",
+          "session": "session-a"
+        },
+        "consentEpoch": 1,
+        "authorizationEpoch": 0,
+        "turn": "turn-1",
+        "userMessage": {
+          "id": "message-1",
+          "revision": 1,
+          "at": 100,
+          "contentRef": "source-1",
+          "sha256": "0b848d5bacc4fe482bebcc7651d89f6c1ecf683773e0e528077bad5f36a059e2"
+        },
+        "assistantMessage": {
+          "id": "reply-1",
+          "revision": 1,
+          "at": 101
+        },
+        "completion": "committed",
+        "mode": "durable",
+        "classification": "ordinary",
+        "intent": "observe"
+      },
+      "content": "I prefer tea."
+    },
+    {
+      "event": {
+        "version": "airi-formation/1",
+        "operation": "op-1",
+        "scope": {
+          "user": "synthetic-user",
+          "character": "synthetic-a",
+          "session": "session-a"
+        },
+        "consentEpoch": 1,
+        "authorizationEpoch": 1,
+        "turn": "turn-1",
+        "userMessage": {
+          "id": "message-1",
+          "revision": 1,
+          "at": 100,
+          "contentRef": "source-1",
+          "sha256": "0b848d5bacc4fe482bebcc7651d89f6c1ecf683773e0e528077bad5f36a059e2"
+        },
+        "assistantMessage": {
+          "id": "reply-1",
+          "revision": 1,
+          "at": 101
+        },
+        "completion": "committed",
+        "mode": "durable",
+        "classification": "ordinary",
+        "intent": "observe"
+      },
+      "content": "Changed content"
+    }
+  ]
+}

@@ -9,6 +9,7 @@ interface GenerationProtocolDefinition {
 export const generationProtocolDefinitions = {
   'chat-completions': { label: 'Chat Completions' },
   'responses': { label: 'Responses API' },
+  'gemini': { label: 'Gemini GenerateContent' },
   'messages': { label: 'Messages API' },
 } as const satisfies Record<GenerationRequest['protocol'], GenerationProtocolDefinition>
 

@@ -16,6 +16,10 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./formation-contract-v1": "./src/formation-contract-v1.ts",
+    "./memory-policy": "./src/memory-policy.ts",
+    "./memory-formation": "./src/memory-formation.ts",
+    "./memory-management": "./src/memory-management.ts",
     "./auth": "./src/auth/index.ts",
     "./analytics/app-origins": "./src/analytics/app-origins.ts",
     "./analytics/posthog": "./src/analytics/posthog.ts",
