@@ -182,7 +182,15 @@ describe('resolveLlmTools', () => {
     beforeEach(() => {
       sendSparkCommandEventMock.mockReset()
       useModsServerChannelStoreMock.mockReset()
-      useModsServerChannelStoreMock.mockReturnValue({ send: sendSparkCommandEventMock })
+      useModsServerChannelStoreMock.mockReturnValue({ send: sendSparkCommandEventMock, commandModules: [{ name: 'minecraft-bot', identity: { kind: 'plugin', id: 'minecraft-bot-1' } }] })
+    })
+
+    it('omits the tool while no module that takes commands is connected', async () => {
+      useModsServerChannelStoreMock.mockReturnValue({ send: sendSparkCommandEventMock, commandModules: [] })
+
+      const tools = await resolveLlmTools({ builtInTools: [], webSearchTools: [], customTools: [], activeTools: [] })
+
+      expect(tools.map(toolNameFrom)).not.toContain('builtIn_emitSparkCommand')
     })
 
     async function resolveSparkCommandTool() {

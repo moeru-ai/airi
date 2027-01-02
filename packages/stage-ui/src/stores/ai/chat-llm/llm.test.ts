@@ -186,14 +186,20 @@ describe('useLLM', () => {
     streamFromMock.mockImplementation(async (input: StreamFromOptions) => {
       toolNames = await resolvedToolNames(input)
     })
+    mcpMock.mockImplementation(async () => [{ ...customTool, name: 'built-in-tool' }])
 
-    await useLLM().stream('model-a', provider, helloTurns, {
-      tools: [customTool],
-      resolveStep: async () => ({ model: 'model-b', chatProvider: provider, providerId: 'test', systemPrompt: '' }),
-    })
+    try {
+      await useLLM().stream('model-a', provider, helloTurns, {
+        tools: [customTool],
+        resolveStep: async () => ({ model: 'model-b', chatProvider: provider, providerId: 'test', systemPrompt: '' }),
+      })
+    }
+    finally {
+      mcpMock.mockImplementation(async () => [])
+    }
 
     expect(toolNames).toContain('custom-tool')
-    expect(toolNames).toContain('builtIn_emitSparkCommand')
+    expect(toolNames).toContain('built-in-tool')
   })
 
   it('merges runtime-registered tools from the llm-tools store into the builtin tool resolver', async () => {

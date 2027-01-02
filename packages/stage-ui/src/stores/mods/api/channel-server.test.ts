@@ -197,6 +197,30 @@ describe('channel-server store reconnect', () => {
     ]))
   })
 
+  it('lists the connected modules that take commands, without the stage windows', async () => {
+    const store = useModsServerChannelStore()
+
+    const initializePromise = store.initialize({ token: 'secret' })
+    const client = serverSdkMocks.MockClient.instances.at(-1)!
+    client.simulateAuthenticated()
+    await initializePromise
+    expect(store.commandModules).toEqual([])
+
+    const game = { name: 'minecraft-bot', identity: { kind: 'plugin', id: 'minecraft-bot-1' } }
+    client.options.onAnyMessage({ type: 'registry:modules:sync', data: { modules: [
+      { name: 'proj-airi:stage-web', identity: { kind: 'plugin', id: 'stage-web-1' } },
+      game,
+    ] } })
+    expect(store.commandModules).toEqual([game])
+
+    client.simulateTransientDisconnect()
+    expect(store.commandModules).toEqual([])
+
+    client.simulateReady()
+    client.options.onAnyMessage({ type: 'registry:modules:sync', data: { modules: [] } })
+    expect(store.commandModules).toEqual([])
+  })
+
   it('uses explicit heartbeat settings to avoid client/server timeout mismatch', async () => {
     const store = useModsServerChannelStore()
 
