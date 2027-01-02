@@ -21790,6 +21790,7 @@ packages:
 
   zwitch@2.0.4:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
+
 snapshots:
 
   '@1natsu/wait-element@5.0.0':
@@ -29517,19 +29518,6 @@ snapshots:
   '@xsai-apple-speech/transcription-electron-plugin@0.1.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)':
     dependencies:
       '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
-      '@xsai-apple-speech/transcription': 0.1.3(@xsai/generate-transcription@0.5.0-beta.8)
-      '@xsai/generate-transcription': 0.5.0-beta.8
-    optionalDependencies:
-      electron: 43.10.1(supports-color@10.2.2)
-    transitivePeerDependencies:
-      - '@tauri-apps/api'
-      - h3
-      - hono
-      - web-worker
-
-  '@xsai-apple-speech/transcription-electron-plugin@0.1.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)':
-    dependencies:
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@xsai-apple-speech/transcription': 0.1.3(@xsai/generate-transcription@0.5.0-beta.8)
       '@xsai/generate-transcription': 0.5.0-beta.8
     optionalDependencies:
