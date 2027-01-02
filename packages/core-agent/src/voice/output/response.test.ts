@@ -241,7 +241,7 @@ describe('voiceController output', () => {
     } }) })
     const response = controller.openResponse({ sessionId: 'alice', turnId: 'stream-slots' })
     const speech = response.openSpeech({ purpose: 'answer' })
-    await speech.write('One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.\n\nSix.\n\n')
+    speech.write('One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.\n\nSix.\n\n')
     speech.end()
     await expect.poll(() => requested.length).toBe(4)
     await new Promise(resolve => setTimeout(resolve, 20))
@@ -254,6 +254,227 @@ describe('voiceController output', () => {
     }
     expect((await speech.done).status).toBe('finished')
     expect(await response.finish()).toBe('finished')
+    await controller.close()
+  })
+
+  it('cancels queued streamed segments and skips waiting segments after interruption', async () => {
+    const requested: string[] = []
+    const cancelled: string[] = []
+    const rawStreams: ReadableStream<PcmBlock>[] = []
+    const firstReading = Promise.withResolvers<void>()
+    const stopEntered = Promise.withResolvers<void>()
+    const firstCleanup = Promise.withResolvers<void>()
+    const requestIds: string[] = []
+    const resultIds: string[] = []
+    const playback = new Playback({
+      nowMs: () => 0,
+      play: (clip) => {
+        const reader = (clip.audio as ReadableStream<PcmBlock>).getReader()
+        const done = (async () => {
+          firstReading.resolve()
+          let result = await reader.read()
+          while (!result.done)
+            result = await reader.read()
+          reader.releaseLock()
+          return { throughMs: 10 }
+        })()
+        return {
+          done,
+          stop: async () => {
+            stopEntered.resolve()
+            await reader.cancel('Playback stopped')
+            return { throughMs: 10 }
+          },
+        }
+      },
+    })
+    const controller = new VoiceController({
+      speech: () => ({
+        playback,
+        synthesize: async (request) => {
+          const text = request.text.trim()
+          requested.push(text)
+          const stream = new ReadableStream<PcmBlock>({
+            cancel() {
+              cancelled.push(text)
+              if (text === 'One.')
+                return firstCleanup.promise
+            },
+          })
+          rawStreams.push(stream)
+          return stream
+        },
+      }),
+      recordInterruption: async () => ({ status: 'queued' }),
+    })
+    const turn = { sessionId: 'alice', turnId: 'barge-in-stream' }
+    const response = controller.openResponse(turn)
+    response.subscribe((event) => {
+      if (event.type === 'tts-request')
+        requestIds.push(event.segmentId)
+      else if (event.type === 'tts-result')
+        resultIds.push(event.segmentId)
+    })
+    const speech = response.openSpeech({ purpose: 'answer' })
+    speech.write('One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.\n\nSix.\n\n')
+    speech.end()
+
+    await expect.poll(() => requested).toEqual(['One.', 'Two.', 'Three.', 'Four.'])
+    await firstReading.promise
+
+    const interruption = controller.interrupt({ turns: [turn], cause: 'speech-input' })
+    let silenced = false
+    void interruption.silenced.then(() => {
+      silenced = true
+    })
+
+    await stopEntered.promise
+    await expect.poll(() => cancelled.length).toBe(4)
+    expect(cancelled).toEqual(expect.arrayContaining(['One.', 'Two.', 'Three.', 'Four.']))
+    // Driver stop still awaits the underlying source cleanup even though abort started cancellation first.
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(silenced).toBe(false)
+
+    firstCleanup.resolve()
+    await interruption.silenced
+    expect(await response.finish()).toBe('interrupted')
+    expect(requested).toEqual(['One.', 'Two.', 'Three.', 'Four.'])
+    expect(requestIds).toHaveLength(4)
+    expect(resultIds).toEqual(requestIds)
+    await expect.poll(() => rawStreams.every(stream => !stream.locked)).toBe(true)
+    await controller.close()
+  })
+
+  it('cancels a queued streamed segment when its producer cancels before an earlier producer ends', async () => {
+    const firstDone = Promise.withResolvers<{ throughMs: number }>()
+    const secondWrapped = Promise.withResolvers<void>()
+    const cancelled: string[] = []
+    let secondStream: ReadableStream<PcmBlock> | undefined
+    const playback = new Playback({
+      nowMs: () => 0,
+      play: () => ({ done: firstDone.promise, stop: async () => ({ throughMs: 0 }) }),
+    })
+    const controller = new VoiceController({
+      speech: () => ({
+        playback,
+        synthesize: async (request) => {
+          const text = request.text.trim()
+          if (text === 'First.')
+            return new Blob([text])
+          secondStream = new ReadableStream<PcmBlock>({
+            cancel() {
+              cancelled.push(text)
+            },
+          })
+          return secondStream
+        },
+      }),
+    })
+    const response = controller.openResponse({ sessionId: 'alice', turnId: 'cancel-second-stream' })
+    response.subscribe((event) => {
+      if (event.type === 'tts-result' && event.status === 'audio' && secondStream)
+        secondWrapped.resolve()
+    })
+    const first = response.openSpeech({ purpose: 'first' })
+    const second = response.openSpeech({ purpose: 'second' })
+    first.write('First.')
+    first.end()
+    second.write('Second.')
+    second.end()
+
+    await secondWrapped.promise
+    second.cancel('Replaced')
+    await expect.poll(() => cancelled).toEqual(['Second.'])
+    await expect.poll(() => secondStream?.locked).toBe(false)
+
+    firstDone.resolve({ throughMs: 1 })
+    expect(await response.finish()).toBe('finished')
+    await controller.close()
+  })
+
+  it('does not treat consumer cancellation during a pending streamed read as a synthesis error', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const reading = Promise.withResolvers<void>()
+    const playback = new Playback({
+      nowMs: () => 0,
+      play: (clip) => {
+        const reader = (clip.audio as ReadableStream<PcmBlock>).getReader()
+        const done = (async () => {
+          reading.resolve()
+          let result = await reader.read()
+          while (!result.done)
+            result = await reader.read()
+          reader.releaseLock()
+          return { throughMs: 0 }
+        })()
+        return {
+          done,
+          stop: async () => {
+            await reader.cancel('Playback stopped')
+            return { throughMs: 0 }
+          },
+        }
+      },
+    })
+    const controller = new VoiceController({
+      speech: () => ({
+        playback,
+        synthesize: async () => new ReadableStream<PcmBlock>({
+          pull() {
+            return new Promise<void>(() => {})
+          },
+        }, { highWaterMark: 0 }),
+      }),
+    })
+    const response = controller.openResponse({ sessionId: 'alice', turnId: 'stop-during-pull' })
+    const speech = response.openSpeech({ purpose: 'answer' })
+    speech.write('Hello.')
+    speech.end()
+
+    await reading.promise
+    await response.playback.stop({ fadeMs: 0 })
+    expect((await speech.done).status).toBe('finished')
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+    await controller.close()
+  })
+
+  it('releases the slot and emits one failed result when synthesis returns a locked stream', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const requested: string[] = []
+    const results: Array<{ segmentId: string, status: string }> = []
+    const playback = new Playback({
+      nowMs: () => 0,
+      play: () => ({ done: Promise.resolve({ throughMs: 1 }), stop: async () => ({ throughMs: 0 }) }),
+    })
+    const controller = new VoiceController({
+      speech: () => ({
+        playback,
+        synthesize: async (request) => {
+          const text = request.text.trim()
+          requested.push(text)
+          if (text === 'Five.')
+            return new Blob([text])
+          const locked = new ReadableStream<PcmBlock>({})
+          locked.getReader()
+          return locked
+        },
+      }),
+    })
+    const response = controller.openResponse({ sessionId: 'alice', turnId: 'locked-stream' })
+    response.subscribe((event) => {
+      if (event.type === 'tts-result')
+        results.push({ segmentId: event.segmentId, status: event.status })
+    })
+    const speech = response.openSpeech({ purpose: 'answer' })
+    speech.write('One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.\n\n')
+    speech.end()
+
+    expect((await speech.done).status).toBe('finished')
+    expect(await response.finish()).toBe('finished')
+    expect(requested).toEqual(['One.', 'Two.', 'Three.', 'Four.', 'Five.'])
+    expect(results.map(item => item.status)).toEqual(['failed', 'failed', 'failed', 'failed', 'audio'])
+    warn.mockRestore()
     await controller.close()
   })
 

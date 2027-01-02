@@ -83,42 +83,75 @@ function holdStreamedAudio(audio: ReadableStream<PcmBlock>, signal: AbortSignal,
   const reader = audio.getReader()
   let released = false
   let hadAudio = false
-  const end = () => {
+  let consumerCancelled = false
+  let cancellation: Promise<void> | undefined
+  const listener = new AbortController()
+  const cancelReader = (reason?: unknown) => {
+    if (!cancellation) {
+      // Reuse one cancel promise so a driver stop after abort still awaits the underlying cleanup.
+      cancellation = reader.cancel(reason).catch(() => {}).finally(() => {
+        reader.releaseLock()
+      })
+    }
+    return cancellation
+  }
+  const end = (cancel = false) => {
     if (released)
       return
     released = true
-    signal.removeEventListener('abort', end)
+    listener.abort()
+    if (cancel)
+      void cancelReader('Speech synthesis cancelled')
     hooks.release()
   }
-  // Playback can discard a stream without reading it. The abort of the response then frees the slot.
-  signal.addEventListener('abort', end, { once: true })
+  // Playback can discard a stream without reading it. The abort of the response then frees the slot and cancels the source.
+  signal.addEventListener('abort', () => end(true), { once: true, signal: listener.signal })
   if (signal.aborted)
-    end()
+    end(true)
   return new ReadableStream<PcmBlock>({
     async pull(controller) {
+      let result: ReadableStreamReadResult<PcmBlock>
       try {
-        const result = await reader.read()
-        if (result.done) {
-          end()
-          controller.close()
-          return
-        }
-        if (!hadAudio) {
-          hadAudio = true
-          hooks.onAudio()
-        }
-        controller.enqueue(result.value)
+        result = await reader.read()
       }
       catch (cause) {
         end()
+        if (cancellation) {
+          await cancellation
+          if (consumerCancelled)
+            return
+        }
+        reader.releaseLock()
+        if (consumerCancelled)
+          return
         if (!signal.aborted)
           hooks.onError(cause, hadAudio)
         controller.close()
+        return
       }
+      if (consumerCancelled)
+        return
+      if (result.done || released || signal.aborted) {
+        end()
+        if (cancellation) {
+          await cancellation
+          if (consumerCancelled)
+            return
+        }
+        reader.releaseLock()
+        controller.close()
+        return
+      }
+      if (!hadAudio) {
+        hadAudio = true
+        hooks.onAudio()
+      }
+      controller.enqueue(result.value)
     },
     cancel(reason) {
+      consumerCancelled = true
       end()
-      return reader.cancel(reason).catch(() => {})
+      return cancelReader(reason)
     },
   })
 }
@@ -240,24 +273,34 @@ export class SpeechStream {
       ttsMaxConcurrent: SYNTHESIS_SLOTS,
       tts: async (request, signal) => {
         const { segmentId } = request
-        response.emit({ type: 'tts-request', segmentId, text: request.text, reason: request.reason })
         const synthesisSignal = AbortSignal.any([signal, this.signal, response.signal])
+        if (synthesisSignal.aborted)
+          return null
         await slots.acquire()
         let held = false
         try {
-          const audio = await output.synthesize(request, synthesisSignal)
-          const aborted = signal.aborted || this.signal.aborted || response.signal.aborted
-          response.emit({ type: 'tts-result', segmentId, status: aborted ? 'cancelled' : audio ? 'audio' : 'no-audio' })
-          if (aborted && audio instanceof ReadableStream)
-            void audio.cancel('Speech synthesis cancelled').catch(() => {})
-          if (aborted || !(audio instanceof ReadableStream)) {
-            if (!aborted && audio)
-              this.synthesized = true
-            return aborted ? null : audio
+          if (synthesisSignal.aborted)
+            return null
+          response.emit({ type: 'tts-request', segmentId, text: request.text, reason: request.reason })
+          if (synthesisSignal.aborted) {
+            response.emit({ type: 'tts-result', segmentId, status: 'cancelled' })
+            return null
           }
-          held = true
+          const audio = await output.synthesize(request, synthesisSignal)
+          if (synthesisSignal.aborted) {
+            if (audio instanceof ReadableStream)
+              void audio.cancel('Speech synthesis cancelled').catch(() => {})
+            response.emit({ type: 'tts-result', segmentId, status: 'cancelled' })
+            return null
+          }
+          if (!(audio instanceof ReadableStream)) {
+            if (audio)
+              this.synthesized = true
+            response.emit({ type: 'tts-result', segmentId, status: audio ? 'audio' : 'no-audio' })
+            return audio
+          }
           // A streamed segment has audio only when its first block arrives. A body can fail before that.
-          return holdStreamedAudio(audio, synthesisSignal, {
+          const streamed = holdStreamedAudio(audio, synthesisSignal, {
             release: () => slots.release(),
             onAudio: () => {
               this.synthesized = true
@@ -269,12 +312,14 @@ export class SpeechStream {
                 this.synthesisError ??= error
             },
           })
+          held = true
+          response.emit({ type: 'tts-result', segmentId, status: 'audio' })
+          return streamed
         }
         catch (cause) {
           const error = errorFromCause(cause, 'Speech synthesis failed')
           // A provider rejects when its signal aborts. A stop or an interruption is a cancellation, not a failure.
-          const aborted = signal.aborted || this.signal.aborted || response.signal.aborted
-          if (aborted) {
+          if (synthesisSignal.aborted) {
             response.emit({ type: 'tts-result', segmentId, status: 'cancelled' })
             return null
           }
