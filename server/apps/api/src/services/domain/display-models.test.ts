@@ -168,7 +168,7 @@ describe('displayModelService', () => {
     const service = createService({ maxFileBytes: zipBytes.length, quotaBytes: zipBytes.length * 2 })
     await upload(service, 'owner')
     const pushed: string[] = []
-    service.onSyncPush(push => pushed.push(...push.event.changes.displayModels.map(model => model.id)))
+    service.onSyncPush(push => pushed.push(...(push.event.changes.displayModels ?? []).map(model => model.id)))
 
     const copy = await service.reserveUpload('owner', reserveInput(zipBytes, { id: 'display-model-b', requestId: 'req-2', name: 'Copy' }))
     expect(copy.upload).toBeNull()
