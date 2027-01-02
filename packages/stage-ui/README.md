@@ -323,6 +323,16 @@ The tool requests five results by default, with a maximum of ten. It uses summar
 Results retain source links and site icons in the existing search cards. Search requests time out after 15 seconds and stop when the turn stops.
 An API error fails the tool call without switching services. Use another search service when your network cannot reach the selected endpoint.
 
+## Generation tool policy
+
+Pass `toolsEnabled: false` to `useLLM().stream` for a generation that must not use tools.
+The Stage adapter skips caller and built-in tool loading, including when `resolveStep` supplies live settings.
+It still reads the current model, provider, system prompt, and sampling parameters.
+Core omits tools, tool choice, and Responses web search from the request.
+
+An absent or `true` value keeps existing tool behavior. This option does not change compatibility caches or stored tool results.
+Use this option for request policy, not as a provider-side security sandbox.
+
 ## Chat sampling
 
 In **Settings → Modules → Consciousness**, custom temperature and Top P are off

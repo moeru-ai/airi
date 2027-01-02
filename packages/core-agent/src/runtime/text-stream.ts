@@ -110,7 +110,9 @@ export function streamTextProtocol(input: {
   // The caller's tool choice applies to the first model request of the generation. A choice that forces a tool
   // call on every request leaves the model no way to answer. A configured step budget is handled after tool settlement.
   const callerToolChoice = (steps: readonly StepResult[]) =>
-    steps.length === 0 && !input.options?.generationRoundOffset ? input.options?.toolChoice : undefined
+    input.options?.toolsEnabled === false
+      ? undefined
+      : steps.length === 0 && !input.options?.generationRoundOffset ? input.options?.toolChoice : undefined
 
   const dispatch = createTaskDispatch(input.options)
   const guardModel = (model: LanguageModel) => dispatch ? dispatch.wrap(model) : model

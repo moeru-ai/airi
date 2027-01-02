@@ -18,6 +18,11 @@
 
 When a caller supplies `resolveStep`, `streamFrom` reads current settings before each model request. It resolves the first request before projecting the conversation. A continuation scope change starts a new SDK stream. Completed rounds and usage remain in one assistant turn. The callback returns the current tools and header overrides for each request.
 
+Set `StreamOptions.toolsEnabled` to `false` for a generation that must not use tools, such as a background greeting.
+The runtime skips caller and built-in tool resolvers. All protocols omit tools and tool choice. Responses also omits provider web search.
+This policy takes priority over capability overrides and live tools from `resolveStep`. It does not change compatibility caches or stored tool results.
+An absent or `true` value keeps the existing tool policy. This option controls requests, not provider-side access or a security sandbox.
+
 `prepareConversation` runs before every provider request, including tool continuations. It receives the original context plus every settled generation round.
 Its target includes the resolved request, native continuation scope, and `measureContextBytes` for context and current tool schemas.
 The byte measurement uses the protocol projection and current system prompt. It is not a provider token count.
