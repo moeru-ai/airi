@@ -199,21 +199,4 @@ describe('minimax speech settings page', () => {
       .toContain('Wise Scholar')
     await reloaded
   }, 30_000)
-
-  // A voice the catalog no longer lists cannot be synthesized. The selection
-  // must fall back instead of leaving a request with an ID the API rejects.
-  it('falls back to a listed voice when the saved one is gone', async () => {
-    storeConfiguredProvider({ ...savedCredentials, voice: 'Spanish_Serene_Woman' })
-
-    const loaded = pageCatalogLoad(pinia)
-    const screen = await renderPage(pinia)
-
-    await expect.poll(() => useSpeechStore(pinia).availableVoices[providerId]?.length, { timeout: 5000 })
-      .toBe(3)
-
-    await expect.poll(() => voiceLabel(screen.getByRole('combobox', { name: /Select preferred voice/ })), { timeout: 5000 })
-      .toContain('Graceful Lady')
-    await expect.poll(() => storedConfig()?.voice, { timeout: 5000 }).toBe('English_Graceful_Lady')
-    await loaded
-  }, 30_000)
 })

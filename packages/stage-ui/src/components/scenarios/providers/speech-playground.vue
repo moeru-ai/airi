@@ -3,9 +3,10 @@ import type { VoiceInfo } from '../../../stores/providers/provider'
 
 import { errorMessageFrom } from '@moeru/std'
 import { FieldCheckbox, FieldCombobox } from '@proj-airi/ui'
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { useVoicePreviewSelection } from '../../../composables/use-voice-preview-selection'
 import { TestDummyMarker } from '../../gadgets'
 
 const props = defineProps<{
@@ -40,36 +41,11 @@ const errorMessage = ref('')
 const audioPlayer = ref<HTMLAudioElement | null>(null)
 const useSSML = ref(false)
 const ssmlText = ref('')
-const selectedVoice = ref(props.voice ?? '')
 
-// The catalog decides which entries exist. A selection the catalog no longer
-// offers falls back to the first entry, so a deleted voice cannot leave the
-// preview on an ID the API rejects. A listed selection is kept, which is what
-// makes a saved voice survive a reopen.
-watch(
-  () => props.availableVoices,
-  (newVoices) => {
-    if (newVoices.length === 0)
-      return
-    const current = selectedVoice.value
-    if (current && newVoices.some(voice => voice.id === current))
-      return
-    selectedVoice.value = newVoices[0]?.id || ''
-  },
-  { immediate: true },
-)
-
-// A bound selection is the caller's state, so it travels in both directions:
-// a page reload restores the preview, and a user pick reaches the page. An
-// unbound playground keeps the selection to itself.
-watch(selectedVoice, (value) => {
-  if (props.voice !== undefined)
-    emit('update:voice', value)
-})
-
-watch(() => props.voice, (value) => {
-  if (value !== undefined && value !== selectedVoice.value)
-    selectedVoice.value = value
+const { selectedVoice, isFallback: voiceIsFallback, fieldValue: voiceFieldValue, pickVoice } = useVoicePreviewSelection({
+  voices: () => props.availableVoices,
+  savedVoice: () => props.voice,
+  onPick: voice => emit('update:voice', voice),
 })
 
 // A catalog can hold the same display name for many languages, so the option
@@ -92,6 +68,8 @@ const voiceOptions = computed(() => {
     }
   })
 })
+
+const selectedVoiceLabel = computed(() => voiceOptions.value.find(option => option.value === selectedVoice.value)?.label)
 
 // Function to generate speech
 async function handleGenerateTestSpeech() {
@@ -227,11 +205,13 @@ defineExpose({
       </template>
 
       <FieldCombobox
-        v-model="selectedVoice"
+        :model-value="voiceFieldValue"
         :options="voiceOptions"
+        :placeholder="voiceIsFallback ? selectedVoiceLabel : undefined"
         :label="t('settings.pages.providers.provider.elevenlabs.playground.fields.field.voice.label')"
         :description="t('settings.pages.providers.provider.elevenlabs.playground.fields.field.voice.description')"
         layout="horizontal"
+        @update:model-value="pickVoice"
       >
         <template #option="{ option }">
           <span class="truncate">{{ voiceNameById.get(String(option.value)) ?? option.label }}</span>
