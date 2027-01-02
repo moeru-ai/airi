@@ -1,13 +1,17 @@
 import type { SpeechClient } from '../../services/speech/speech-client'
 
+import { defineInvoke } from '@moeru/eventa'
 import { nanoid } from 'nanoid'
 import { defineStore, storeToRefs } from 'pinia'
 import { computed, markRaw, reactive, ref } from 'vue'
 
+import { getChatHistoryItemCopyText } from '../../components/scenarios/chat/utils'
 import { useLlmmarkerParser } from '../../composables/llm-marker-parser'
+import { getSpeechBusContext, voiceGetTurns, voiceInterrupt } from '../../services/speech/bus'
 import { SpeechClient as Speech } from '../../services/speech/speech-client'
 import { useChatSessionStore } from '../chat/session-store'
 import { useAiriCardStore } from '../modules'
+import { useSpeechStore } from '../modules/speech'
 
 export * from './avatar-touch'
 export * from './notebook'
@@ -61,23 +65,34 @@ export const useCharacterStore = defineStore('character', () => {
   const reactions = ref<CharacterSparkNotifyReaction[]>([])
   const streamingReactions = ref<Map<string, StreamingReactionState>>(new Map())
   const sessions = useChatSessionStore()
+  const speechStore = useSpeechStore()
 
-  async function emitTextOutput(text: string, options?: { sessionId?: string }) {
-    const speech = new Speech({ sessionId: options?.sessionId ?? sessions.activeSessionId, turnId: nanoid() }, 'read-aloud')
+  async function emitTextOutput(text: string, options?: { sessionId?: string, recorded?: boolean, segments?: string[] }) {
+    const speech = new Speech({ sessionId: options?.sessionId ?? sessions.activeSessionId, turnId: nanoid() }, 'read-aloud', { recorded: options?.recorded })
 
-    const parser = parserFactory({
-      onLiteral: async (literal) => {
-        if (literal)
-          await speech.write(literal)
-      },
-      onSpecial: async (special) => {
-        if (special)
-          await speech.special(special)
-      },
-    })
+    if (options?.segments && options.segments.length > 0) {
+      for (const segment of options.segments) {
+        if (!segment)
+          continue
+        await speech.write(segment)
+        await speech.flush()
+      }
+    }
+    else {
+      const parser = parserFactory({
+        onLiteral: async (literal) => {
+          if (literal)
+            await speech.write(literal)
+        },
+        onSpecial: async (special) => {
+          if (special)
+            await speech.special(special)
+        },
+      })
 
-    await parser.consume(text)
-    await parser.end()
+      await parser.consume(text)
+      await parser.end()
+    }
 
     await speech.end()
     void speech.finish().catch(error => console.error('Speech output failed', error))
@@ -150,6 +165,64 @@ export const useCharacterStore = defineStore('character', () => {
     }
   }
 
+  const interruptVoice = defineInvoke(getSpeechBusContext(), voiceInterrupt)
+  const getTurns = defineInvoke(getSpeechBusContext(), voiceGetTurns)
+  let replayRequestGeneration = 0
+
+  async function replaySpeech(text: string, targetSessionId = sessions.activeSessionId) {
+    if (!text.trim() || !targetSessionId)
+      return
+
+    const generation = ++replayRequestGeneration
+    const replaySessionId = targetSessionId
+    let interruptedTurnIds = new Set<string>()
+
+    try {
+      const activeTurns = await getTurns(undefined, { signal: AbortSignal.timeout(200) })
+      const turnsToInterrupt = activeTurns?.filter(turn => turn.sessionId === replaySessionId)
+      if (turnsToInterrupt && turnsToInterrupt.length > 0) {
+        interruptedTurnIds = new Set(turnsToInterrupt.map(turn => turn.turnId))
+        await interruptVoice({ turns: turnsToInterrupt, cause: 'replay' }, { signal: AbortSignal.timeout(500) })
+      }
+
+      if (generation !== replayRequestGeneration)
+        return
+
+      if (interruptedTurnIds.size > 0) {
+        const currentTurns = await getTurns(undefined, { signal: AbortSignal.timeout(200) })
+        if (currentTurns?.some(turn => turn.sessionId === replaySessionId && !interruptedTurnIds.has(turn.turnId)))
+          return
+      }
+    }
+    catch {
+      // Proceed even if voice host is detached or response times out
+    }
+
+    if (generation !== replayRequestGeneration)
+      return
+
+    const segments = speechStore.resolveReplaySegments(text)
+    await emitTextOutput(text, { sessionId: replaySessionId, recorded: false, segments })
+  }
+
+  async function replayLastSpeech(): Promise<boolean> {
+    const targetSessionId = sessions.activeSessionId
+    if (!targetSessionId)
+      return false
+
+    const lastAssistant = [...sessions.messages].reverse().find(m => m.role === 'assistant')
+    if (!lastAssistant)
+      return false
+
+    const text = getChatHistoryItemCopyText(lastAssistant)
+
+    if (!text.trim())
+      return false
+
+    await replaySpeech(text, targetSessionId)
+    return true
+  }
+
   /**
    * Stores a spoken spark notify reaction in the current chat session of the active character.
    * The chat then shows the reaction, and later turns send it to the model.
@@ -195,5 +268,7 @@ export const useCharacterStore = defineStore('character', () => {
     clearReactions,
 
     emitTextOutput,
+    replaySpeech,
+    replayLastSpeech,
   }
 })

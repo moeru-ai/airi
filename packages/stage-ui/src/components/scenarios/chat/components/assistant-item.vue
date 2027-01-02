@@ -11,6 +11,7 @@ import type { ChatToolCallRendererRegistry, ChatToolCallWidgetRegistry } from '.
 
 import { translateMetadata } from '@proj-airi/i18n'
 import { isStageCapacitor, isStageWeb } from '@proj-airi/stage-shared'
+import { getActivePinia } from 'pinia'
 import { computed, toRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -21,6 +22,10 @@ import ResponseCitations from './response-citations.vue'
 import ChatResponsePart from './response-part.vue'
 import ChatToolCallGroup from './tool-call-group.vue'
 
+import { useChatSessionStore } from '../../../../stores/chat/session-store'
+import { useAiriCardStore } from '../../../../stores/modules/airi-card'
+import { useSpeechStore } from '../../../../stores/modules/speech'
+import { useProviderConfigStore } from '../../../../stores/providers/config'
 import { approvalOutcomeOf, approvalStates, askApproval } from '../../../../tools/approval'
 import { MarkdownRenderer } from '../../../markdown'
 import { chatBubbleCards, replyPartOf } from '../bubble-cards'
@@ -39,6 +44,8 @@ const props = withDefaults(defineProps<{
   label: string
   replyTarget?: ChatHistoryReplyPayload
   canReply?: boolean
+  canReplay?: boolean
+  scrollContainer?: HTMLElement | null
   showPlaceholder?: boolean
   /** The reply is still being written. */
   streaming?: boolean
@@ -61,6 +68,7 @@ const props = withDefaults(defineProps<{
   sessionId?: string
 }>(), {
   canReply: false,
+  canReplay: true,
   canDelete: true,
   canRerun: true,
   showPlaceholder: false,
@@ -75,6 +83,7 @@ const emit = defineEmits<{
   (e: 'copy'): void
   (e: 'delete'): void
   (e: 'reply'): void
+  (e: 'replay'): void
   (e: 'toolCallRerun', payload: ToolCallRerunRequest): void
 }>()
 
@@ -329,6 +338,38 @@ useBubbleGrowth({
   opensEmpty: () => showLoader.value,
 })
 const copyText = computed(() => getChatHistoryItemCopyText(props.message as ChatHistoryItem))
+const isSpeechAvailable = computed(() => {
+  const pinia = getActivePinia()
+  if (!pinia)
+    return false
+
+  try {
+    const speechStore = useSpeechStore(pinia)
+    if (!speechStore.enabled)
+      return false
+
+    const chatSession = useChatSessionStore(pinia)
+    const cardStore = useAiriCardStore(pinia)
+
+    const activeSessionId = chatSession.activeSessionId
+    const [characterId] = activeSessionId ? chatSession.characterMembersOf(activeSessionId) : []
+    const targetCharacterId = characterId ?? cardStore.activeCardId
+    const providerId = targetCharacterId
+      ? cardStore.getModules(targetCharacterId).speech?.provider
+      : speechStore.activeSpeechProvider
+    if (!providerId || providerId === 'speech-noop' || providerId === 'official-provider-speech-streaming')
+      return false
+    if (providerId === 'openai-compatible-audio-speech') {
+      const providerConfig = useProviderConfigStore(pinia).getProviderConfig(providerId)
+      if (providerConfig?.streamAudio !== false && providerConfig?.streamPcm === true)
+        return false
+    }
+    return true
+  }
+  catch {
+    return false
+  }
+})
 </script>
 
 <template>
@@ -336,11 +377,13 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
     <ChatActionMenu
       :copy-text="copyText"
       :can-reply="canReply"
+      :can-replay="canReplay && isSpeechAvailable && !streaming && !showPlaceholder && !!copyText.trim()"
       :can-delete="canDelete && !showPlaceholder"
       :press-feedback-enabled="variant === 'mobile'"
       @copy="emit('copy')"
       @delete="emit('delete')"
       @reply="emit('reply')"
+      @replay="emit('replay')"
     >
       <template #default>
         <div

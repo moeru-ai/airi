@@ -981,7 +981,7 @@ describe('openAI-compatible PCM speech', () => {
     })
 
     const first = await output.synthesize(request, new AbortController().signal)
-    const second = await output.synthesize({ ...request, segmentId: 'segment-2', sequence: 1 }, new AbortController().signal)
+    const second = await output.synthesize({ ...request, segmentId: 'segment-2', sequence: 1, text: 'World' }, new AbortController().signal)
 
     expect(first).toBeInstanceOf(Blob)
     expect(second).toBeInstanceOf(Blob)
@@ -1109,7 +1109,7 @@ describe('openAI-compatible PCM speech', () => {
     })
 
     const first = await output.synthesize(request, new AbortController().signal)
-    const second = await output.synthesize({ ...request, segmentId: 'segment-2', sequence: 1 }, new AbortController().signal)
+    const second = await output.synthesize({ ...request, segmentId: 'segment-2', sequence: 1, text: 'World' }, new AbortController().signal)
 
     expect(first).toBeInstanceOf(Blob)
     expect(second).toBeInstanceOf(Blob)
@@ -1216,5 +1216,19 @@ describe('speechFieldsKeyOf', () => {
     expect(speechFieldsKeyOf(['voice'])).toBe('voice')
     expect(speechFieldsKeyOf(['model', 'voice'])).toBe('model-voice')
     expect(speechFieldsKeyOf([])).toBeUndefined()
+  })
+})
+
+describe('createOutput speech audio cache', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('exposes audioCache instance on speech store', () => {
+    const store = useSpeechStore()
+    expect(store.audioCache).toBeDefined()
+    expect(typeof store.audioCache.get).toBe('function')
+    expect(typeof store.audioCache.set).toBe('function')
+    expect(store.audioCache.size).toBe(0)
   })
 })
