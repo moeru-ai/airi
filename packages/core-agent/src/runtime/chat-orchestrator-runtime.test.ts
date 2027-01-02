@@ -2059,7 +2059,7 @@ describe('responses generated turn ownership', () => {
   it('keeps portable history and opaque continuation together for the selected adapter', async () => {
     const harness = createHarness()
     const responsesProvider: GenerationProvider = {
-      generation: model => ({ protocol: 'responses', webSearch: false, model: responses({ model, baseURL: 'https://example.com/' }), config: { model, baseURL: 'https://example.com/' } }),
+      generation: model => ({ protocol: 'responses', model: responses({ model, baseURL: 'https://example.com/' }), config: { model, baseURL: 'https://example.com/' } }),
     }
     const [generatedTurn] = chatMessagesToTurns([{ role: 'assistant', content: 'answer' }])
     if (generatedTurn.type !== 'assistant')
@@ -2148,7 +2148,6 @@ it('runs consecutive orchestrator turns through the real Responses adapter', asy
   const provider: GenerationProvider = {
     generation: model => ({
       protocol: 'responses',
-      webSearch: false,
       model: responses({ model, baseURL: 'https://example.test/v1/', fetch: fetchImpl }),
       config: { model, baseURL: 'https://example.test/v1/' },
     }),

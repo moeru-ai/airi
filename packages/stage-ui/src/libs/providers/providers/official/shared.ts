@@ -1,3 +1,4 @@
+import type { HostedWebSearch } from '@proj-airi/provider-inference'
 import type { HttpOptions } from '@xsai/shared'
 
 import { createOpenAICompatibleProvider } from '@proj-airi/provider-inference'
@@ -151,7 +152,7 @@ export function withCredentialsFetch(): HttpOptions['fetch'] {
 
 export function createOfficialOpenAIProvider(options: {
   protocol?: 'chat-completions' | 'responses'
-  webSearch?: (baseURL: string | URL) => boolean
+  webSearch?: (baseURL: string | URL) => HostedWebSearch | undefined
 } = {}) {
   return createOpenAICompatibleProvider({
     apiKey: '',

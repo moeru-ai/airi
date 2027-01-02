@@ -11,7 +11,7 @@ import { NetworkFailure } from './failure'
 import { createContinuationScope, supportsContentArray, supportsTools } from './request-context'
 import { RequestSwitch } from './request-switch'
 import { streamResponses } from './responses'
-import { streamTextProtocol } from './text-stream'
+import { hostedSearchOf, streamTextProtocol } from './text-stream'
 
 export { modelKey } from './request-context'
 
@@ -95,8 +95,8 @@ async function streamOnce({
   const currentProvider = initialStep?.chatProvider ?? chatProvider
   // Resolve before async tool loading so all decisions use this request's configuration.
   const request = currentProvider.generation(currentModel)
-  if (options?.contextDispatch && request.protocol === 'responses' && request.webSearch)
-    throw new Error('Task-scoped Responses cannot resume provider-managed tools')
+  if (options?.contextDispatch && hostedSearchOf(request))
+    throw new Error('Task-scoped requests cannot resume provider-managed tools')
   const supportedTools = supportsTools(currentModel, request, options)
   const contentArraySupported = supportsContentArray(currentModel, request, options)
   if (request.protocol === 'chat-completions' && !contentArraySupported && options?.prepareStringContent)
@@ -111,12 +111,15 @@ async function streamOnce({
   const mergedTools = supportedTools ? [...builtinTools, ...customTools] : []
   const tools = mergedTools.length > 0 ? mergedTools : undefined
 
+  // Auxiliary tasks turn provider tools off, and a model without tool support cannot search either.
+  // A task working set dispatches only locally managed tools, so its requests never search.
+  const searchAllowed = supportedTools && options?.providerTools !== false && !options?.contextDispatch
   const scope = createContinuationScope(request.config, { ...options, providerId: initialStep?.providerId ?? options?.providerId })
 
   const streamResult = request.protocol === 'responses'
     ? streamResponses({
         request,
-        webSearch: supportedTools && options?.providerTools !== false && request.webSearch,
+        searchAllowed,
         conversation,
         scope,
         options,
@@ -126,6 +129,7 @@ async function streamOnce({
     : request.protocol === 'chat-completions'
       ? streamChatCompletions({
           request,
+          searchAllowed,
           conversation,
           scope,
           options,
@@ -133,7 +137,16 @@ async function streamOnce({
           initialStep,
           supportsContentArray: contentArraySupported,
         })
-      : streamTextProtocol({ request, conversation, scope, options, tools, initialStep, supportsContentArray: true })
+      : streamTextProtocol({
+          request,
+          searchAllowed,
+          conversation,
+          scope,
+          options,
+          tools,
+          initialStep,
+          supportsContentArray: true,
+        })
 
   const reader = streamResult.stream.getReader()
   try {

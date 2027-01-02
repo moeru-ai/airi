@@ -2348,7 +2348,7 @@ pages:
               field:
                 web-search:
                   label: 联网搜索
-                  description: 允许支持的 OpenAI 模型按需搜索。使用你的 API key，可能产生搜索费用。需要 Responses API。
+                  description: 需要最新信息时，模型会自己联网搜索。搜索走你的 API key，可能产生搜索费用。需要使用 Responses API，并连接提供商自己的地址。
                 api-protocol:
                   label: API 协议
                   description: 选择此提供商和模型支持的 API。
@@ -2535,6 +2535,12 @@ pages:
         title: 浏览器内（本地）
       browser-local-audio-speech:
         title: 浏览器内（本地）
+      alibaba-bailian:
+        description: bailian.console.aliyun.com
+        title: 阿里云百炼（中国内地）
+      alibaba-bailian-intl:
+        description: modelstudio.console.alibabacloud.com
+        title: 阿里云百炼（国际站）
       alibaba-cloud-model-studio:
         fields:
           field:

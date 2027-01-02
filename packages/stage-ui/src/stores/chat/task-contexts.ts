@@ -82,7 +82,7 @@ async function routeIdentity({ providerId, request, headers: overrides }: TaskPr
   const endpoint = new URL(baseURL)
   if (!['https:', 'http:'].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash)
     throw new TaskContextError('provider-url', 'Task working sets require a stateless provider URL without embedded credentials or query')
-  if (request.protocol === 'responses' && request.webSearch)
+  if (request.protocol !== 'chat-completions' && request.webSearch)
     throw new TaskContextError('provider-tools', 'Task-scoped Responses cannot resume provider-managed tools')
 
   const headers = new Headers(configured)

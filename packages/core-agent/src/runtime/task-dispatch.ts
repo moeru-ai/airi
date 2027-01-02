@@ -61,7 +61,7 @@ export function createTaskDispatch(options: StreamOptions | undefined) {
         throw new Error('Final provider request does not match a stateless task working set')
       }
       const tools = modelOptions.tools ?? []
-      const hostedTools = responses?.tools ?? []
+      const hostedTools = [...responses?.tools ?? [], ...modelOptions.providerOptions?.messages?.tools ?? []]
       guard.onDispatch?.(tools.length > 0 || hostedTools.length > 0)
       if (hostedTools.length > 0 || !tools.every(isExecutable))
         throw new Error('Task working sets can dispatch only locally managed tools')

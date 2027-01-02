@@ -1,4 +1,4 @@
-import type { GenerationRequest } from '@proj-airi/provider-inference'
+import type { GenerationRequest, HostedTool } from '@proj-airi/provider-inference'
 import type { LanguageModel, LanguageModelOptions, Message, StepEndDoneEvent, StepResult, TextEvent, Tool, Usage } from '@xsai/text'
 
 import type { AssistantTurn, Conversation } from '../messages/types'
@@ -16,7 +16,7 @@ import { RequestSwitch } from './request-switch'
 import { createTaskDispatch, trackLocalToolExecutors } from './task-dispatch'
 import { createAiriStreamEventMapper } from './xsai-events'
 
-function buildProviderOptions(request: GenerationRequest, webSearch: boolean): LanguageModelOptions['providerOptions'] {
+function buildProviderOptions(request: GenerationRequest, webSearch: HostedTool | undefined): LanguageModelOptions['providerOptions'] {
   if (request.protocol === 'responses') {
     return {
       ...request.config.providerOptions,
@@ -24,11 +24,39 @@ function buildProviderOptions(request: GenerationRequest, webSearch: boolean): L
         ...request.config.providerOptions?.responses,
         include: ['reasoning.encrypted_content'],
         store: false,
-        ...(webSearch ? { tools: [{ type: 'web_search' }] } : {}),
+        ...(webSearch ? { tools: [webSearch] } : {}),
       },
     }
   }
+  if (request.protocol === 'messages' && webSearch) {
+    return {
+      ...request.config.providerOptions,
+      messages: { ...request.config.providerOptions?.messages, tools: [webSearch] },
+    }
+  }
   return request.config.providerOptions
+}
+
+/** The hosted search tool of a request. Chat Completions turns search on with body fields instead of a tool. */
+export function hostedSearchOf(request: GenerationRequest): HostedTool | undefined {
+  return request.protocol === 'chat-completions' ? undefined : request.webSearch
+}
+
+/**
+ * Tool names must be unique in one request. A hosted tool with a name, such as the Messages `web_search` server tool,
+ * replaces a local tool of the same name, because the provider runs the same job itself.
+ */
+function withoutHostedNames(tools: Tool[] | undefined, hosted: HostedTool | undefined): Tool[] | undefined {
+  const name = hosted?.name
+  if (typeof name !== 'string' || !tools)
+    return tools
+  const kept = tools.filter(tool => tool.name !== name)
+  return kept.length > 0 ? kept : undefined
+}
+
+/** The model of a request step. A Chat Completions request searches only through its search model. */
+function modelOf(request: GenerationRequest, searchAllowed: boolean): LanguageModel {
+  return request.protocol === 'chat-completions' && searchAllowed ? request.searchModel ?? request.model : request.model
 }
 
 function toStepResult(event: StepEndDoneEvent): StepResult {
@@ -81,7 +109,8 @@ export interface StreamTextProtocolResult {
  */
 export function streamTextProtocol(input: {
   request: GenerationRequest
-  webSearch?: boolean
+  /** Whether the request can use the hosted search of its provider. */
+  searchAllowed?: boolean
   conversation: Conversation
   scope: string
   supportsContentArray: boolean
@@ -89,7 +118,8 @@ export function streamTextProtocol(input: {
   tools?: Tool[]
   initialStep?: ResolvedStep
 }): StreamTextProtocolResult {
-  const initialWebSearch = input.request.protocol === 'responses' && Boolean(input.webSearch)
+  const initialSearchAllowed = Boolean(input.searchAllowed)
+  const initialWebSearch = initialSearchAllowed ? hostedSearchOf(input.request) : undefined
   const initialMessages = input.options?.prepareConversation
     ? []
     : conversationToV1Messages(input.conversation, {
@@ -114,10 +144,10 @@ export function streamTextProtocol(input: {
 
   const dispatch = createTaskDispatch(input.options)
   const guardModel = (model: LanguageModel) => dispatch ? dispatch.wrap(model) : model
-  const initialTools = trackLocalToolExecutors(input.tools, input.options)
+  const initialTools = trackLocalToolExecutors(withoutHostedNames(input.tools, initialWebSearch), input.options)
   let stepCount = 0
 
-  const stream = streamText(guardModel(input.request.model), {
+  const stream = streamText(guardModel(modelOf(input.request, initialSearchAllowed)), {
     input: initialMessages,
     headers: input.options?.headers,
     signal: input.options?.abortSignal,
@@ -144,6 +174,7 @@ export function streamTextProtocol(input: {
       let stepRequest: GenerationRequest = input.request
       let stepHeaders = input.options?.headers
       let stepTools: Tool[] | undefined = initialTools
+      let stepSearchAllowed = initialSearchAllowed
       let stepWebSearch = initialWebSearch
       let contentArraySupported = input.supportsContentArray
       let stepTemperature = input.options?.temperature
@@ -166,11 +197,9 @@ export function streamTextProtocol(input: {
         stepRequest = nextRequest
         stepHeaders = next.headers
         const toolsSupported = supportsTools(next.model, nextRequest, input.options)
-        stepTools = toolsSupported && next.tools?.length ? trackLocalToolExecutors(next.tools, input.options) : undefined
-        stepWebSearch = nextRequest.protocol === 'responses'
-          && toolsSupported
-          && input.options?.providerTools !== false
-          && nextRequest.webSearch
+        stepSearchAllowed = toolsSupported && input.options?.providerTools !== false && !input.options?.contextDispatch
+        stepWebSearch = stepSearchAllowed ? hostedSearchOf(nextRequest) : undefined
+        stepTools = toolsSupported && next.tools?.length ? trackLocalToolExecutors(withoutHostedNames(next.tools, stepWebSearch), input.options) : undefined
         contentArraySupported = supportsContentArray(next.model, nextRequest, input.options)
         stepTemperature = next.temperature
         stepTopP = next.topP
@@ -254,7 +283,7 @@ export function streamTextProtocol(input: {
       }, input.scope)
 
       return {
-        model: guardModel(stepRequest.model),
+        model: guardModel(modelOf(stepRequest, stepSearchAllowed)),
         headers: stepHeaders,
         ...(stepInput !== undefined ? { input: stepInput } : {}),
         tools: stepTools,

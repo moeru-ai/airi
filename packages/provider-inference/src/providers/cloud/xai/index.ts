@@ -4,19 +4,23 @@ import xaiData from '@xsai-ext/providers-data/xai'
 
 import { z } from 'zod'
 
+import { xaiProtocols } from '../../../generation'
+import { generationConfigFields, generationConfigSchema, generationProviderOptions } from '../../../generation-fields'
 import { catalogReasoning } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
-const xaiConfigSchema = z.object({
+const defaultBaseURL = 'https://api.x.ai/v1/'
+
+const xaiConfigSchema = generationConfigSchema(xaiProtocols).extend({
   apiKey: z
     .string('API Key'),
   baseUrl: z
     .string('Base URL')
     .optional()
-    .default('https://api.x.ai/v1/'),
+    .default(defaultBaseURL),
 })
 
 type XAIConfig = z.input<typeof xaiConfigSchema>
@@ -30,10 +34,11 @@ export const providerXAI = defineProvider<XAIConfig, 'xai'>({
   description: 'x.ai',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.xai.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning } },
+  capabilities: { chat: { generation: xaiProtocols, reasoning } },
   icon: 'i-lobe-icons:xai',
 
-  createProviderConfig: ({ t }) => xaiConfigSchema.extend({
+  createProviderConfig: ({ t, config }) => xaiConfigSchema.extend({
+    ...generationConfigFields(xaiProtocols, { t, config }, defaultBaseURL),
     apiKey: xaiConfigSchema.shape.apiKey.meta({
       labelLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.api-key.label'),
       descriptionLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.api-key.description'),
@@ -49,7 +54,8 @@ export const providerXAI = defineProvider<XAIConfig, 'xai'>({
   createProvider(config) {
     return createCatalogProvider(xaiData, {
       apiKey: config.apiKey,
-      baseURL: config.baseUrl ?? 'https://api.x.ai/v1/',
+      baseURL: config.baseUrl ?? defaultBaseURL,
+      ...generationProviderOptions(xaiProtocols, config),
       reasoning,
     })
   },

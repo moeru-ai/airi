@@ -39,7 +39,7 @@ describe.each(['chat-completions', 'responses'] as const)('%s output token limit
     }
     return {
       generation: model => protocol === 'responses'
-        ? { protocol, webSearch: false, model: responses({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } }
+        ? { protocol, model: responses({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } }
         : { protocol, model: chat({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } },
     }
   }

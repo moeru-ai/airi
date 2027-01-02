@@ -10,7 +10,7 @@ import { streamTextProtocol } from './text-stream'
 /** Projects one context snapshot and streams a Responses generation via `@xsai/text`. */
 export function streamResponses(input: {
   request: Extract<GenerationRequest, { protocol: 'responses' }>
-  webSearch?: boolean
+  searchAllowed?: boolean
   conversation: Conversation
   scope: string
   options?: StreamOptions

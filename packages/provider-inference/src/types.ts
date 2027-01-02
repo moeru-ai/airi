@@ -3,6 +3,7 @@ import type { SpeechModel, TranscriptionModel } from '@xsai/audio'
 import type { EmbeddingModel } from '@xsai/embed'
 import type { ModelCatalog } from '@xsai/model'
 import type { LanguageModel, LanguageModelOptions } from '@xsai/text'
+import type { ResponsesProviderTool } from '@xsai/text-responses'
 import type { MaybePromise } from 'clustr'
 import type { $ZodType } from 'zod/v4/core'
 
@@ -19,11 +20,54 @@ export interface GenerationRequestConfig {
 /** Request configuration for the Responses protocol. */
 export type ResponsesConfig = GenerationRequestConfig
 
+/** A tool that the provider runs on its own servers, for example `{ type: 'web_search' }`. */
+export type HostedTool = ResponsesProviderTool
+
+/**
+ * The hosted web search of a provider. Only its own endpoints receive the declaration.
+ * Each protocol declares search in its own way. A protocol without an entry has no hosted search.
+ */
+export interface HostedWebSearch {
+  /** Base URLs of the provider's own endpoints. Proxies and custom endpoints do not inherit the declaration. */
+  endpoints: readonly string[]
+  /** Server tools that Responses and Messages requests declare. */
+  tools?: { readonly responses?: HostedTool, readonly messages?: HostedTool }
+  /** Body fields that turn on search in a Chat Completions request, for example `{ enable_search: true }`. */
+  chatBody?: Readonly<Record<string, unknown>>
+}
+
+/** A Chat Completions request. */
+export interface ChatCompletionsGenerationRequest {
+  protocol: 'chat-completions'
+  model: LanguageModel
+  config: GenerationRequestConfig
+  /**
+   * The same model with the search fields of the provider in its body. Chat Completions has no per-request search
+   * declaration, so Core Agent picks this model only where provider tools are allowed.
+   */
+  searchModel?: LanguageModel
+}
+
+/** A Responses request. */
+export interface ResponsesGenerationRequest {
+  protocol: 'responses'
+  model: LanguageModel
+  config: GenerationRequestConfig
+  /** The hosted search tool to declare. Absent when search is off or the endpoint has no search. */
+  webSearch?: HostedTool
+}
+
+/** A Messages request. */
+export interface MessagesGenerationRequest {
+  protocol: 'messages'
+  model: LanguageModel
+  config: GenerationRequestConfig
+  /** The hosted search tool to declare. Absent when search is off or the endpoint has no search. */
+  webSearch?: HostedTool
+}
+
 /** A resolved request selects exactly one wire protocol before context projection. */
-export type GenerationRequest
-  = { protocol: 'chat-completions', model: LanguageModel, config: GenerationRequestConfig }
-    | { protocol: 'responses', model: LanguageModel, config: GenerationRequestConfig, webSearch: boolean }
-    | { protocol: 'messages', model: LanguageModel, config: GenerationRequestConfig }
+export type GenerationRequest = ChatCompletionsGenerationRequest | ResponsesGenerationRequest | MessagesGenerationRequest
 
 /** A provider that owns protocol selection and model capabilities. */
 export interface GenerationProvider {
@@ -61,7 +105,8 @@ export type GenerationCapabilities = {
     /** The preferred protocol is first in the selector. */
     supportedProtocols: readonly [Protocol, ...GenerationRequest['protocol'][]]
     defaultProtocol: Protocol
-    nativeTools?: { responses: readonly 'web-search'[] }
+    /** Hosted search of the provider. It is on by default, and the user can turn it off. */
+    webSearch?: HostedWebSearch
   }
 }[GenerationRequest['protocol']]
 

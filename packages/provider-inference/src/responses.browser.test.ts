@@ -81,7 +81,6 @@ it('validates Responses through its own endpoint and rejects HTTP 400', async ()
   const provider: GenerationProvider = {
     generation: model => ({
       protocol: 'responses',
-      webSearch: false,
       model: responses({
         model,
         baseURL: 'https://provider.test/v1/',

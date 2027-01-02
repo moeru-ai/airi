@@ -87,9 +87,10 @@ export const providerOfficialChat = defineProvider<OfficialChatConfig, typeof OF
   }),
   createProvider(config) {
     const protocol = config.api ?? openAIProtocols.defaultProtocol
+    // The gateway routes `web_search` to a search-capable upstream and settles the search cost in Flux.
     return createOfficialOpenAIProvider({
       protocol,
-      webSearch: () => protocol === 'responses',
+      webSearch: () => openAIProtocols.webSearch,
     })
   },
 

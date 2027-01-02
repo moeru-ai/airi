@@ -10,6 +10,8 @@ import { streamTextProtocol } from './text-stream'
 /** Projects one context snapshot and streams a Chat Completions generation via `@xsai/text`. */
 export function streamChatCompletions(input: {
   request: Extract<GenerationRequest, { protocol: 'chat-completions' }>
+  /** Whether the request can use the search model of its provider. */
+  searchAllowed?: boolean
   scope: string
   conversation: Conversation
   supportsContentArray: boolean

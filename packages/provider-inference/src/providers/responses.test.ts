@@ -3,9 +3,11 @@ import { z } from 'zod'
 
 import { compatibleProtocols, generationProtocolOptions, openAIProtocols } from '../generation'
 import { getGenerationProvider, isGenerationProvider, withReasoning } from '../types'
+import { providerAnthropic } from './cloud/anthropic'
 import { providerOpenAI } from './cloud/openai'
 import { providerOpenAICompatible } from './cloud/openai-compatible'
 import { providerOpenRouterAI } from './cloud/openrouter-ai'
+import { providerXAI } from './cloud/xai'
 
 describe('generation selection', () => {
   it('builds protocol options from the shared protocol registry in provider order', () => {
@@ -19,19 +21,29 @@ describe('generation selection', () => {
     ])
   })
 
-  it('defaults OpenAI to Responses without inferring search from model names', async () => {
+  it('defaults OpenAI to Responses with hosted search, without a model-name allowlist', async () => {
     const provider = await providerOpenAI.createProvider({ apiKey: 'test' })
     if (!isGenerationProvider(provider))
       throw new Error('Expected generation')
-    expect(provider.generation('gpt-4.1')).toMatchObject({ protocol: 'responses', webSearch: false })
-    expect(provider.generation('custom-model')).toMatchObject({ protocol: 'responses', webSearch: false })
+    expect(provider.generation('gpt-4.1')).toMatchObject({ protocol: 'responses', webSearch: { type: 'web_search' } })
+    expect(provider.generation('future-model')).toMatchObject({ protocol: 'responses', webSearch: { type: 'web_search' } })
   })
 
-  it('honors explicit search without a model-name allowlist', async () => {
-    const provider = await providerOpenAI.createProvider({ apiKey: 'test', webSearch: true })
-    if (!isGenerationProvider(provider))
-      throw new Error('Expected generation')
-    expect(provider.generation('future-model')).toMatchObject({ protocol: 'responses', webSearch: true })
+  it('declares the hosted search tool of each provider on its own Responses endpoint', async () => {
+    const xai = getGenerationProvider(await providerXAI.createProvider({ apiKey: 'test' }))
+    expect(xai?.generation('grok-4.3')).toMatchObject({ protocol: 'responses', webSearch: { type: 'web_search' }, config: { baseURL: 'https://api.x.ai/v1/' } })
+
+    const openRouter = getGenerationProvider(await providerOpenRouterAI.createProvider({ apiKey: 'test', api: 'responses' }))
+    expect(openRouter?.generation('openai/gpt-5.1')).toMatchObject({ protocol: 'responses', webSearch: { type: 'openrouter:web_search' } })
+
+    const claude = getGenerationProvider(await providerAnthropic.createProvider({ apiKey: 'test' }))
+    expect(claude?.generation('claude-opus-5-5')).toMatchObject({ protocol: 'messages', webSearch: { type: 'web_search_20250305', name: 'web_search' } })
+    const claudeOff = getGenerationProvider(await providerAnthropic.createProvider({ apiKey: 'test', webSearch: false }))
+    expect(claudeOff?.generation('claude-opus-5-5')).not.toHaveProperty('webSearch', expect.anything())
+
+    // Other endpoints do not speak these tool names, so a proxy gets no search.
+    const proxied = getGenerationProvider(await providerXAI.createProvider({ apiKey: 'test', baseUrl: 'https://proxy.example.com/v1' }))
+    expect(proxied?.generation('grok-4.3')).not.toHaveProperty('webSearch', expect.anything())
   })
 
   it('honors an explicit Chat Completions choice', async () => {
@@ -46,7 +58,9 @@ describe('generation selection', () => {
       const provider = await providerOpenAI.createProvider({ apiKey: 'test', ...config })
       if (!isGenerationProvider(provider))
         throw new Error('Expected generation')
-      expect(provider.generation('gpt-4.1')).toMatchObject({ protocol: 'responses', webSearch: false })
+      const request = provider.generation('gpt-4.1')
+      expect(request.protocol).toBe('responses')
+      expect(request).not.toHaveProperty('webSearch', expect.anything())
     }
   })
 
@@ -90,7 +104,7 @@ it('declares protocol and search settings without rendering a settings page', as
   const schema = await providerOpenAI.createProviderConfig({ t: key => key, config: { api: 'chat-completions' } })
   if (!(schema instanceof z.ZodObject))
     throw new Error('Expected an object configuration schema')
-  expect(schema.parse({ apiKey: 'test' })).toMatchObject({ api: 'responses', webSearch: false })
+  expect(schema.parse({ apiKey: 'test' })).toMatchObject({ api: 'responses', webSearch: true })
   expect(schema.shape.webSearch.meta()).toMatchObject({ disabled: true })
   const custom = await providerOpenAI.createProviderConfig({ t: key => key, config: { baseUrl: 'https://custom.test/v1', api: 'responses' } })
   if (!(custom instanceof z.ZodObject))

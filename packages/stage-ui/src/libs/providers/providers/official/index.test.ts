@@ -31,7 +31,7 @@ describe('official chat provider', () => {
 
     expect(provider.generation('auto')).toMatchObject({
       protocol: 'responses',
-      webSearch: true,
+      webSearch: { type: 'web_search' },
       config: { model: 'auto' },
     })
   })

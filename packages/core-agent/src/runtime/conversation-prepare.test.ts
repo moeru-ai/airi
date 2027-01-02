@@ -16,7 +16,7 @@ import { streamFrom } from './llm-service'
 describe.each(['chat-completions', 'responses'] as const)('%s request context', (protocol) => {
   const createProvider = (fetch: Fetch): GenerationProvider => ({
     generation: model => protocol === 'responses'
-      ? { protocol, webSearch: false, model: responses({ model, baseURL: 'https://example.com/v1/', fetch }), config: { model, baseURL: 'https://example.com/v1/' } }
+      ? { protocol, model: responses({ model, baseURL: 'https://example.com/v1/', fetch }), config: { model, baseURL: 'https://example.com/v1/' } }
       : { protocol, model: chat({ model, baseURL: 'https://example.com/v1/', fetch }), config: { model, baseURL: 'https://example.com/v1/' } },
   })
 

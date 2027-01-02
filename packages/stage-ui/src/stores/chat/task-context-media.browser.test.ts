@@ -100,7 +100,7 @@ it.each(['chat-completions', 'responses'] as const)('sends exact owned image byt
     return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } })
   }
   const provider: GenerationProvider = { generation: model => protocol === 'responses'
-    ? { protocol, webSearch: false, model: responses({ model, baseURL: 'https://task-media-fixture.invalid/v1/', fetch: fetchFixture }), config: { model, baseURL: 'https://task-media-fixture.invalid/v1/' } }
+    ? { protocol, model: responses({ model, baseURL: 'https://task-media-fixture.invalid/v1/', fetch: fetchFixture }), config: { model, baseURL: 'https://task-media-fixture.invalid/v1/' } }
     : { protocol, model: chat({ model, baseURL: 'https://task-media-fixture.invalid/v1/', fetch: fetchFixture }), config: { model, baseURL: 'https://task-media-fixture.invalid/v1/' } } }
   await streamFrom({ model: 'fixture', chatProvider: provider, conversation: projected, options: { supportsTools: false } })
 

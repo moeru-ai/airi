@@ -60,10 +60,16 @@ const provider = await definition.createProvider({
 User-configured providers send Responses requests directly to their configured endpoint with their own API key. They do not require AIRI backend changes or Flux billing.
 The official provider defaults to Responses and lets the user select Chat Completions.
 
-OpenAI has a `webSearch` switch, disabled by default. The selected protocol must be Responses.
-Explicitly enabling search sends the hosted tool on the official OpenAI endpoint. The provider validates model support.
-Custom endpoints do not inherit this tool declaration. Model names never determine search support.
-Search uses the configured OpenAI key and does not require an AIRI login or Tavily key.
+A provider declares its hosted search in `GenerationCapabilities.webSearch`: its own endpoints and one entry per protocol.
+Responses and Messages declare a server tool. Chat Completions declares body fields.
+OpenAI and xAI declare `web_search` on Responses. OpenRouter declares `openrouter:web_search` on Responses.
+Anthropic declares `web_search_20250305` on Messages. Alibaba Cloud Bailian declares `enable_search` on Chat Completions and `web_search` on Responses.
+Search is on by default. Each of these providers has a `webSearch` switch that turns it off.
+A protocol without an entry has no search. OpenRouter stays on Chat Completions until the user selects Responses.
+A custom endpoint or a proxy does not receive the declaration. Model names never determine search support.
+Search uses the configured key of the provider and does not require an AIRI login or a Tavily key.
+`generationConfigFields` gives these providers the same protocol selector and search switch.
+Gemini has no hosted search on its Chat Completions endpoint. It needs the native Gemini protocol first.
 
 ## Model metadata
 

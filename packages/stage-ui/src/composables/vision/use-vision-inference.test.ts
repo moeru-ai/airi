@@ -14,7 +14,6 @@ const provider: GenerationProvider = {
   generation: model => ({
     protocol: 'responses',
     model: chat({ model, apiKey: 'test-key', baseURL: 'https://example.com/v1/' }),
-    webSearch: false,
     config: { model, apiKey: 'test-key', baseURL: 'https://example.com/v1/' },
   }),
 }

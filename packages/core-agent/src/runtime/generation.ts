@@ -1,5 +1,6 @@
 import type { GenerationRequest } from '@proj-airi/provider-inference'
 import type { Message, StepResult, ToolResultPartContent } from '@xsai/text'
+import type { MessagesCitation } from '@xsai/text-messages'
 import type { ResponsesAnnotation } from '@xsai/text-responses'
 
 import type { ProjectionEntry } from '../messages/turns'
@@ -10,7 +11,8 @@ import { nanoid } from 'nanoid'
 
 import { readRound } from '../messages/turns'
 
-const NON_PORTABLE_RESPONSES_TYPES = new Set(['reasoning', 'compaction', 'web_search_call'])
+// Native items that stay only in the continuation of their protocol: Responses items, and the Messages blocks of server tools.
+const NON_PORTABLE_PROVIDER_TYPES = new Set(['reasoning', 'compaction', 'web_search_call', 'server_tool_use', 'web_search_tool_result'])
 
 function readCitations(annotations?: ResponsesAnnotation[]): Citation[] | undefined {
   if (!annotations?.length)
@@ -26,6 +28,19 @@ function readCitations(annotations?: ResponsesAnnotation[]): Citation[] | undefi
     }]
   })
   return citations.length > 0 ? citations : undefined
+}
+
+/**
+ * Messages cites a search result for a whole text block, not for a range of it.
+ * https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool#citations
+ */
+function readMessagesCitations(citations: MessagesCitation[] | undefined, text: string): Citation[] | undefined {
+  const sources = (citations ?? []).flatMap((entry): Citation[] => {
+    if (entry.type !== 'web_search_result_location' || typeof entry.url !== 'string')
+      return []
+    return [{ url: entry.url, title: typeof entry.title === 'string' ? entry.title : entry.url, startIndex: 0, endIndex: text.length }]
+  })
+  return sources.length > 0 ? sources : undefined
 }
 
 function readToolResultContent(output: string | ToolResultPartContent[]): InputSegment[] {
@@ -54,7 +69,11 @@ export function v1MessageToProjectionEntries(message: Message, idPrefix: string)
       try {
         switch (part.type) {
           case 'text':
-            segments.push({ type: 'text', text: part.text, citations: readCitations(part.providerMetadata?.responses?.citations) })
+            segments.push({
+              type: 'text',
+              text: part.text,
+              citations: readCitations(part.providerMetadata?.responses?.citations) ?? readMessagesCitations(part.providerMetadata?.messages?.citations, part.text),
+            })
             break
           case 'refusal':
             segments.push({ type: 'refusal', text: part.refusal })
@@ -67,7 +86,7 @@ export function v1MessageToProjectionEntries(message: Message, idPrefix: string)
             break
           case 'provider': {
             const value = part.value as { type?: unknown } | null | undefined
-            if (value && typeof value === 'object' && typeof value.type === 'string' && NON_PORTABLE_RESPONSES_TYPES.has(value.type))
+            if (value && typeof value === 'object' && typeof value.type === 'string' && NON_PORTABLE_PROVIDER_TYPES.has(value.type))
               break
             throw new Error(`Unsupported provider output item: ${typeof value?.type === 'string' ? value.type : 'unknown'}`)
           }

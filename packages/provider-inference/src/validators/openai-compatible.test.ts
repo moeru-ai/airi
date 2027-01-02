@@ -158,7 +158,6 @@ describe('createOpenAICompatibleValidators', () => {
     const responseProvider: ProviderInstance = {
       generation: model => ({
         protocol: 'responses',
-        webSearch: false,
         model: responses({ model, baseURL: config.baseUrl, apiKey: config.apiKey, fetch: requestFetch }),
         config: { model, baseURL: config.baseUrl, apiKey: config.apiKey },
       }),
@@ -178,7 +177,6 @@ describe('createOpenAICompatibleValidators', () => {
     const selectedProvider: ProviderInstance = {
       generation: model => ({
         protocol: 'responses',
-        webSearch: false,
         model: responses({ model, baseURL: config.baseUrl, fetch: requestFetch }),
         config: { model, baseURL: config.baseUrl },
       }),
