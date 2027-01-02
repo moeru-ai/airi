@@ -1,6 +1,7 @@
 /** Registers the stable desktop observation, action, and verification tools. */
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import type { ImageContent, TextContent } from '@modelcontextprotocol/sdk/types.js'
 
 import type { BusinessVerificationContract } from '../contracts/agent-execution'
 import type {
@@ -24,8 +25,8 @@ import { z } from 'zod'
 
 import { attachBusinessVerificationContract } from '../contracts/agent-execution'
 import { captureDesktopGrounding, formatGroundingForAgent } from '../desktop-grounding'
-import { captureScreenshotWithDeadline, hasPngHeaderAndEndChunk } from '../utils/screenshot'
-import { textContent } from './content'
+import { captureScreenshotWithDeadline, hasValidScreenshotImage } from '../utils/screenshot'
+import { canInlineScreenshot, formatOversizedScreenshotNote, imageContent, textContent } from './content'
 import { registerToolWithDescriptor, requireDescriptor } from './tool-descriptors/register-helper'
 
 interface ComputerActInput {
@@ -334,19 +335,18 @@ export function registerDesktopGroundingTools(params: {
       }
 
       const text = formatGroundingForAgent(snapshot, { windowsUnavailable: isWayland })
+      const inlineImage = hasPixels && canInlineScreenshot(snapshot.screenshot)
+      const responseText = hasPixels && !inlineImage
+        ? `${text}\n\n${formatOversizedScreenshotNote(snapshot.screenshot)}`
+        : text
 
-      // Include screenshot as image content if available
-      const content: Array<{ type: 'text', text: string } | { type: 'image', data: string, mimeType: 'image/png' }> = [
-        { type: 'text', text },
+      // Include screenshot as image content if it fits inside the inline payload ceiling.
+      const content: Array<TextContent | ImageContent> = [
+        textContent(responseText),
       ]
 
-      if (hasPixels) {
-        content.push({
-          type: 'image',
-          data: snapshot.screenshot.dataBase64,
-          mimeType: 'image/png',
-        })
-      }
+      if (inlineImage)
+        content.push(imageContent(snapshot.screenshot))
 
       return { content }
     }
@@ -401,8 +401,8 @@ export function registerDesktopGroundingTools(params: {
     descriptor: requireDescriptor('computer_verify'),
     schema: {
       check: isWayland
-        ? z.literal('screenshot_ready').describe('Request a screenshot and check its PNG header, final chunk, and dimensions.')
-        : z.enum(['foreground_app', 'window_title', 'screenshot_ready']).describe('Check the foreground application, window title, or PNG returned for a screenshot request.'),
+        ? z.literal('screenshot_ready').describe('Request a screenshot and check its image markers and dimensions.')
+        : z.enum(['foreground_app', 'window_title', 'screenshot_ready']).describe('Check the foreground application, window title, or image returned for a screenshot request.'),
       expected: z.string().min(1).optional().describe('Expected application name or window title. Required for foreground_app and window_title.'),
       executionId: z.string().min(1).optional().describe('Caller-supplied execution id. The result says whether this session trace contains that id. A match does not prove that the new observation is the post-state of that action.'),
     },
@@ -417,7 +417,7 @@ export function registerDesktopGroundingTools(params: {
             preserveRunnerTaint: true,
           }, runtime.config, signal)
           signal.throwIfAborted()
-          const matched = hasPngHeaderAndEndChunk(screenshot)
+          const matched = hasValidScreenshotImage(screenshot)
           return windowStateResult({
             check,
             observed: {

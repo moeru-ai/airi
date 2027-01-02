@@ -21,6 +21,7 @@ import type {
   PointerTracePoint,
   PressKeysActionInput,
   ScreenshotArtifact,
+  ScreenshotMimeType,
   ScreenshotRequest,
   ScrollActionInput,
   TypeTextActionInput,
@@ -42,6 +43,8 @@ import { AuvExecutorError, wrapAuvError } from './auv-errors'
 import { createAuvExecutorRuntime } from './auv-runtime'
 
 const COORDINATE_SPACE = 'logical-screen'
+/** Raw PNG ceiling before falling back to JPEG so base64 stays below MCP stdio limits. */
+export const MAX_AUV_PNG_BYTES = 4 * 1024 * 1024
 type AuvWindowClient = Awaited<ReturnType<RunnerClient['windows']['get']>>
 type AuvActivation = Awaited<ReturnType<RunnerClient['applications']['activate']>>
 interface AuvDeliveryResult {
@@ -110,6 +113,21 @@ function buttonValue(button: ClickActionInput['button']): MouseButton {
 
 function isInside(bounds: Bounds | undefined, x: number, y: number) {
   return Boolean(bounds && x >= bounds.x && y >= bounds.y && x <= bounds.x + bounds.width && y <= bounds.y + bounds.height)
+}
+
+function isCancellationError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted)
+    return true
+
+  let current: unknown = error
+  for (let depth = 0; depth < 8 && typeof current === 'object' && current !== null; depth += 1) {
+    const candidate = current as { name?: unknown, rpcCode?: unknown, cause?: unknown }
+    if (candidate.name === 'AbortError' || candidate.name === 'AuvAbortError' || candidate.rpcCode === 1)
+      return true
+    current = candidate.cause
+  }
+
+  return false
 }
 
 export interface AuvExecutorOptions {
@@ -211,10 +229,36 @@ export function createAuvExecutor(config: ComputerUseConfig, options: AuvExecuto
     if (!captured.capture)
       throw new AuvExecutorError('unknown', 'AUV display capture returned no capture reference')
 
-    const image = await callRunner(session, 'read display capture', runner => runner.captures.image(captured.capture!, {
-      encoding: ImageEncodingValue.PNG as ImageEncoding,
+    const displayBounds = captured.display?.frame ?? selectedDisplay?.frame
+    // Keep logical display bounds so HiDPI captures never exceed the coordinate space.
+    const maxSize = displayBounds && displayBounds.width > 0 && displayBounds.height > 0
+      ? { width: Math.round(displayBounds.width), height: Math.round(displayBounds.height) }
+      : undefined
+    const imageRequestBase = {
+      ...(maxSize ? { maxSize } : {}),
       signal: options.signal,
+    }
+    let image = await callRunner(session, 'read display capture', runner => runner.captures.image(captured.capture!, {
+      encoding: ImageEncodingValue.PNG as ImageEncoding,
+      ...imageRequestBase,
     }))
+    let mimeType: ScreenshotMimeType = 'image/png'
+    if (image.data.byteLength > MAX_AUV_PNG_BYTES) {
+      try {
+        const jpeg = await callRunner(session, 'read display capture as JPEG', runner => runner.captures.image(captured.capture!, {
+          encoding: ImageEncodingValue.JPEG as ImageEncoding,
+          ...imageRequestBase,
+        }))
+        if (jpeg.data.byteLength > 0 && jpeg.data.byteLength < image.data.byteLength) {
+          image = jpeg
+          mimeType = 'image/jpeg'
+        }
+      }
+      catch (error) {
+        if (isCancellationError(error, options.signal))
+          throw error
+      }
+    }
     const frontmostAfter = wayland
       ? undefined
       : await callRunner(session, 'resolve screenshot window', runner => runner.windows.resolve({ frontmost: true }, { signal: options.signal }).catch(() => undefined))
@@ -222,7 +266,6 @@ export function createAuvExecutor(config: ComputerUseConfig, options: AuvExecuto
     const displayIndex = displays.findIndex(display => display.displayId === rawDisplayId)
     const displayId = displayIndex >= 0 ? String(displayIndex + 1) : undefined
     const target = executionTarget(config, session, displayId)
-    const displayBounds = captured.display?.frame ?? selectedDisplay?.frame
     const foregroundBounds = frontmostAfter?.window.frame
     const foregroundCenter = foregroundBounds
       ? { x: foregroundBounds.x + foregroundBounds.width / 2, y: foregroundBounds.y + foregroundBounds.height / 2 }
@@ -234,6 +277,7 @@ export function createAuvExecutor(config: ComputerUseConfig, options: AuvExecuto
       label: request.label,
       screenshotsDir: config.screenshotsDir,
       data: image.data,
+      mimeType,
       note: `AUV display capture (${COORDINATE_SPACE}) at global origin (${displayBounds?.x ?? 0}, ${displayBounds?.y ?? 0}); foreground window ${sourceWindowId || 'unbound'}`,
       executionTarget: target,
       sourceWindowId,

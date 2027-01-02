@@ -8,7 +8,7 @@ import type {
   ScreenshotArtifact,
 } from '../types'
 
-import { imageContent, textContent } from './content'
+import { canInlineScreenshot, formatOversizedScreenshotNote, imageContent, textContent } from './content'
 import { describeExecutionTarget, describeForegroundContext, describePolicy, describeTerminalBackend } from './formatters'
 
 export function buildApprovalResponse(
@@ -114,10 +114,14 @@ export function buildSuccessResponse(params: {
   screenshot?: ScreenshotArtifact
   structuredContent: Record<string, unknown>
 }): CallToolResult {
+  const inlineImage = params.screenshot && canInlineScreenshot(params.screenshot)
+  const summary = params.screenshot && !inlineImage
+    ? `${params.summary} ${formatOversizedScreenshotNote(params.screenshot)}`
+    : params.summary
   return {
     content: [
-      textContent(params.summary),
-      ...(params.screenshot ? [imageContent(params.screenshot)] : []),
+      textContent(summary),
+      ...(inlineImage && params.screenshot ? [imageContent(params.screenshot)] : []),
     ],
     structuredContent: params.structuredContent,
   }

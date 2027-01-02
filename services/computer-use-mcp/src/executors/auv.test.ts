@@ -7,12 +7,30 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { ImageEncoding } from '@auv-js/sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createTestConfig } from '../test-fixtures'
-import { createAuvExecutor } from './auv'
+import { createAuvExecutor, MAX_AUV_PNG_BYTES } from './auv'
 
 const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9pP8WwAAAABJRU5ErkJggg=='
+
+function createJpegFixture(width: number, height: number): Buffer {
+  const sof0 = Buffer.alloc(11)
+  sof0[0] = 0xFF
+  sof0[1] = 0xC0
+  sof0.writeUInt16BE(9, 2)
+  sof0[4] = 8
+  sof0.writeUInt16BE(height, 5)
+  sof0.writeUInt16BE(width, 7)
+  sof0[9] = 3
+  sof0[10] = 1
+  return Buffer.concat([
+    Buffer.from([0xFF, 0xD8]),
+    sof0,
+    Buffer.from([0xFF, 0xD9]),
+  ])
+}
 const temporaryDirectories: string[] = []
 
 function createExecutor(overrides: {
@@ -129,6 +147,13 @@ describe('aUV Windows executor', () => {
       { selector: { case: 'display', value: { displayId: 'display-main' } } },
       expect.objectContaining({ signal: undefined }),
     )
+    expect(calls.image).toHaveBeenCalledWith(
+      { ref: { captureId: 'frame-1' } },
+      expect.objectContaining({
+        encoding: ImageEncoding.PNG,
+        maxSize: { width: 1920, height: 1080 },
+      }),
+    )
     expect(screenshot).toMatchObject({
       dataBase64: pngBase64,
       mimeType: 'image/png',
@@ -139,6 +164,71 @@ describe('aUV Windows executor', () => {
       sourceWindowId: 'window-game',
     })
     await expect(readFile(screenshot.path)).resolves.toEqual(Buffer.from(pngBase64, 'base64'))
+  })
+
+  it('falls back to JPEG at logical bounds when the PNG capture exceeds the raw ceiling (Issue #4039)', async () => {
+    const { executor, calls } = await createExecutor()
+    const oversizedPng = Buffer.alloc(MAX_AUV_PNG_BYTES + 1, 0x41)
+    const compactJpeg = createJpegFixture(1920, 1080)
+    calls.image
+      .mockResolvedValueOnce({ data: oversizedPng, encoding: ImageEncoding.PNG, width: 1920, height: 1080 })
+      .mockResolvedValueOnce({ data: compactJpeg, encoding: ImageEncoding.JPEG, width: 1920, height: 1080 })
+
+    const screenshot = await executor.takeScreenshot({ label: 'hidpi' })
+
+    expect(calls.image).toHaveBeenCalledTimes(2)
+    expect(calls.image).toHaveBeenNthCalledWith(1, { ref: { captureId: 'frame-1' } }, expect.objectContaining({
+      encoding: ImageEncoding.PNG,
+      maxSize: { width: 1920, height: 1080 },
+    }))
+    expect(calls.image).toHaveBeenNthCalledWith(2, { ref: { captureId: 'frame-1' } }, expect.objectContaining({
+      encoding: ImageEncoding.JPEG,
+      maxSize: { width: 1920, height: 1080 },
+    }))
+    expect(screenshot.path.endsWith('.jpg')).toBe(true)
+    expect(screenshot).toMatchObject({
+      dataBase64: compactJpeg.toString('base64'),
+      mimeType: 'image/jpeg',
+      width: 1920,
+      height: 1080,
+      placeholder: false,
+    })
+    await expect(readFile(screenshot.path)).resolves.toEqual(compactJpeg)
+  })
+
+  it('retains the PNG capture when optional JPEG fallback fails with a non-cancellation error', async () => {
+    const { executor, calls } = await createExecutor()
+    const oversizedPng = Buffer.concat([Buffer.from(pngBase64, 'base64'), Buffer.alloc(MAX_AUV_PNG_BYTES)])
+    calls.image
+      .mockResolvedValueOnce({ data: oversizedPng, encoding: ImageEncoding.PNG, width: 1, height: 1 })
+      .mockRejectedValueOnce(new Error('JPEG encoding unsupported'))
+
+    const screenshot = await executor.takeScreenshot({ label: 'jpeg-fallback-error' })
+
+    expect(calls.image).toHaveBeenCalledTimes(2)
+    expect(screenshot.path.endsWith('.png')).toBe(true)
+    expect(screenshot).toMatchObject({
+      mimeType: 'image/png',
+      width: 1,
+      height: 1,
+      placeholder: false,
+    })
+    expect((await readFile(screenshot.path)).equals(oversizedPng)).toBe(true)
+  })
+
+  it('rethrows cancellation when optional JPEG fallback is aborted', async () => {
+    const { executor, calls } = await createExecutor()
+    const controller = new AbortController()
+    const oversizedPng = Buffer.alloc(MAX_AUV_PNG_BYTES + 1, 0x41)
+    calls.image
+      .mockResolvedValueOnce({ data: oversizedPng, encoding: ImageEncoding.PNG, width: 1920, height: 1080 })
+      .mockImplementationOnce(async () => {
+        controller.abort()
+        throw Object.assign(new Error('Capture aborted'), { name: 'AbortError' })
+      })
+
+    await expect(executor.takeScreenshot({ label: 'jpeg-fallback-abort' }, { signal: controller.signal })).rejects.toThrow('Capture aborted')
+    expect(calls.image).toHaveBeenCalledTimes(2)
   })
 
   it('targets clicks, text, keys, and scrolling to a fresh approved window', async () => {
