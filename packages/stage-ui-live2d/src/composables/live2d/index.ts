@@ -1,7 +1,6 @@
 export * from './animation'
 export * from './beat-sync'
 export * from './eye-tracking'
-export * from './fit-model'
 export * from './focus-bias'
 export * from './focus-follow'
 export * from './head-anchor'

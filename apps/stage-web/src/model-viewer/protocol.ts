@@ -1,12 +1,15 @@
+import { defineEventa } from '@moeru/eventa'
+
 import * as v from 'valibot'
 
 /**
- * The messages between the model viewer page and the page that embeds it.
+ * The contract between the model viewer page and the page that embeds it.
  *
- * The embedding page sends commands with `postMessage`. The viewer answers with events.
- * Both carry `channel`, so each side ignores messages from other scripts.
+ * Both sides use the Eventa window-message adapter on `modelViewerChannel`.
+ * The embedding page sends the commands. The viewer sends the events.
+ * An embedding page outside this repository copies the channel and the event ids.
  */
-export const modelViewerChannel = 'airi-model-viewer'
+export const modelViewerChannel = 'airi:model-viewer'
 
 export const modelViewerFormats = ['vrm', 'live2d'] as const
 export type ModelViewerFormat = typeof modelViewerFormats[number]
@@ -24,25 +27,18 @@ export const modelViewerQuerySchema = v.object({
 })
 export type ModelViewerQuery = v.InferOutput<typeof modelViewerQuerySchema>
 
-export const modelViewerCommandSchema = v.object({
-  channel: v.literal(modelViewerChannel),
-  command: v.variant('type', [
-    v.object({ type: v.literal('set-background'), color: hexColorSchema }),
-    v.object({ type: v.literal('set-framing'), framing: v.picklist(modelViewerFramings) }),
-    v.object({ type: v.literal('play-expression'), name: v.pipe(v.string(), v.minLength(1)) }),
-    v.object({ type: v.literal('play-mouth-test') }),
-  ]),
-})
-export type ModelViewerCommand = v.InferOutput<typeof modelViewerCommandSchema>['command']
+// Commands come from another site, so the viewer validates each payload.
+export const modelViewerBackgroundSchema = v.object({ color: hexColorSchema })
+export const modelViewerFramingSchema = v.object({ framing: v.picklist(modelViewerFramings) })
+export const modelViewerExpressionSchema = v.object({ name: v.pipe(v.string(), v.minLength(1)) })
 
-export type ModelViewerEvent
-  = | { type: 'progress', ratio: number }
-    | { type: 'ready', expressions: string[] }
-    /** A Live2D model registers its expressions after it shows, so the list can change after `ready`. */
-    | { type: 'expressions', expressions: string[] }
-    | { type: 'failed', message: string }
+export const modelViewerSetBackgroundEvent = defineEventa<v.InferOutput<typeof modelViewerBackgroundSchema>>('eventa:event:model-viewer:set-background')
+export const modelViewerSetFramingEvent = defineEventa<v.InferOutput<typeof modelViewerFramingSchema>>('eventa:event:model-viewer:set-framing')
+export const modelViewerPlayExpressionEvent = defineEventa<v.InferOutput<typeof modelViewerExpressionSchema>>('eventa:event:model-viewer:play-expression')
+export const modelViewerPlayMouthTestEvent = defineEventa<void>('eventa:event:model-viewer:play-mouth-test')
 
-export interface ModelViewerEventMessage {
-  channel: typeof modelViewerChannel
-  event: ModelViewerEvent
-}
+export const modelViewerProgressEvent = defineEventa<{ ratio: number }>('eventa:event:model-viewer:progress')
+export const modelViewerReadyEvent = defineEventa<{ expressions: string[] }>('eventa:event:model-viewer:ready')
+/** A Live2D model registers its expressions after it shows, so the list can change after ready. */
+export const modelViewerExpressionsEvent = defineEventa<{ expressions: string[] }>('eventa:event:model-viewer:expressions')
+export const modelViewerFailedEvent = defineEventa<{ message: string }>('eventa:event:model-viewer:failed')
