@@ -14,6 +14,7 @@ import { cloudImageThumbnails } from '../../libs/chat-sync/image-thumbnail'
 import { useAuthStore } from '../auth'
 import { useAiriCardStore } from '../modules/airi-card'
 import { useProfilesStore } from '../profiles'
+import { useSyncPreferencesStore } from '../sync-preferences'
 
 let pinia: ReturnType<typeof createPinia>
 
@@ -131,6 +132,8 @@ beforeEach(() => {
   pinia = createPinia()
   setActivePinia(pinia)
   localStorage.clear()
+  // The user chose at sign-in to sync the characters with their chats.
+  useSyncPreferencesStore(pinia).choose({ characters: true, settings: true, secrets: false })
   app = createApp(defineComponent({ setup() {
     useAuthStore()
     useAiriCardStore().cards.set('default', {

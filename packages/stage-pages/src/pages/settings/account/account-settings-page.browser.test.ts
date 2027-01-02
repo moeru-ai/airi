@@ -124,20 +124,23 @@ async function openDeletion(email = 'person@example.com') {
 }
 
 describe('sync section', () => {
-  it('shows each sync on by default and saves a change on this device', async () => {
+  it('shows characters and settings on and API keys off by default, and saves a change on this device', async () => {
     const { screen } = await renderSignedIn()
     const switches = screen.getByRole('switch')
     const settings = screen.getByRole('switch', { name: /^Settings/ })
+    const secrets = screen.getByRole('switch', { name: /^API keys/ })
 
     await expect.element(settings).toHaveAttribute('aria-checked', 'true')
-    expect(switches.elements()).toHaveLength(2)
-    for (const item of switches.elements())
-      expect(item.getAttribute('aria-checked')).toBe('true')
+    expect(switches.elements()).toHaveLength(3)
+    await expect.element(screen.getByRole('switch', { name: /^Characters and chats/ })).toHaveAttribute('aria-checked', 'true')
+    await expect.element(secrets).toHaveAttribute('aria-checked', 'false')
 
     await settings.click()
 
     await expect.element(settings).toHaveAttribute('aria-checked', 'false')
     await expect.poll(() => getProfileSettingValue('sync.preferences')).toEqual({ settings: false })
+    // A change on this page records the choice, so the sync starts without the sync choice dialog.
+    await expect.poll(() => getProfileSettingValue('sync.chosen')).toBe(true)
   })
 })
 
