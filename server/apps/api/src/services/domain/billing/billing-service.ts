@@ -6,7 +6,7 @@ import type { ConfigKVService } from '../../adapters/config-kv'
 import type { CapacitorResetPolicy, FluxUsageInput } from './flux-posting'
 
 import { useLogger } from '@guiiai/logg'
-import { and, eq, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm'
 import { minValue, number, parse, pipe, safeInteger } from 'valibot'
 
 import { nanoid } from '../../../utils/id'
@@ -69,8 +69,8 @@ export function createBillingService(
     policy: CapacitorResetPolicy,
     operationId: string,
     usageId?: string,
+    now: Date = new Date(),
   ) {
-    const now = new Date()
     const wallet = refillCapacitor(stored, policy, now)
     if (wallet.refilled) {
       await tx.insert(fluxTxSchema.fluxTransaction).values({
@@ -193,7 +193,8 @@ export function createBillingService(
      * Stores the period that `resolve` returns. `null` means no active capacitor, so the capacitor expires now.
      * The refill rule then decides the grant: a later period start refills the bucket,
      * and the same or an earlier start keeps the spent amount.
-     * A smaller quota caps the bucket.
+     * A smaller quota caps the bucket; a larger quota inside an already-filled active period
+     * adds the quota increase so spent Flux is preserved without stranding the user on the old cap.
      *
      * An advisory lock per user serializes syncs while `resolve` reads the payment channel.
      * The wallet row stays unlocked during that read, so debits are not blocked.
@@ -206,8 +207,6 @@ export function createBillingService(
       const synced = await db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`)
         const period = await resolve()
-        const now = new Date()
-
         if (period)
           await initializeWallet(tx, userId, initialFlux)
         const [wallet] = await tx.select().from(fluxSchema.userFlux).where(and(
@@ -217,6 +216,7 @@ export function createBillingService(
         if (!wallet)
           return period
 
+        const now = new Date()
         if (!period) {
           if (wallet.capacitorExpiresAt !== null && wallet.capacitorExpiresAt > now)
             await tx.update(fluxSchema.userFlux).set({ capacitorExpiresAt: now, updatedAt: now }).where(eq(fluxSchema.userFlux.userId, userId))
@@ -224,8 +224,61 @@ export function createBillingService(
         }
 
         const operationId = `capacitor:${nanoid()}`
+        const candidate = {
+          ...wallet,
+          capacitorQuota: period.quota,
+          capacitorExpiresAt: period.expiresAt,
+          capacitorPeriodStart: period.periodStart,
+        }
+        const willRefill = refillCapacitor(candidate, policy, now).refilled
+        let nextFlux = Math.min(wallet.capacitorFlux, period.quota)
+        const sameBillingPeriod = wallet.capacitorPeriodStart !== null
+          && wallet.capacitorPeriodStart.getTime() === period.periodStart.getTime()
+        if (
+          !willRefill
+          && sameBillingPeriod
+          && wallet.capacitorQuota > 0
+          && period.quota > wallet.capacitorQuota
+          && wallet.capacitorExpiresAt !== null
+          && wallet.capacitorExpiresAt > now
+          && wallet.capacitorFilledAt !== null
+        ) {
+          // Bound mid-period quota increases by the highest total already granted in the current
+          // refill window so a decrease-then-increase cycle or stale sync never re-grants spent Flux.
+          const [latestRefill] = await tx
+            .select({
+              amount: fluxTxSchema.fluxTransaction.amount,
+              createdAt: fluxTxSchema.fluxTransaction.createdAt,
+            })
+            .from(fluxTxSchema.fluxTransaction)
+            .where(and(
+              eq(fluxTxSchema.fluxTransaction.userId, userId),
+              eq(fluxTxSchema.fluxTransaction.pool, 'capacitor'),
+              eq(fluxTxSchema.fluxTransaction.description, 'capacitor_refill'),
+            ))
+            .orderBy(desc(fluxTxSchema.fluxTransaction.createdAt))
+            .limit(1)
+          let grantedInWindow = wallet.capacitorQuota
+          if (latestRefill) {
+            const increases = await tx
+              .select({ amount: fluxTxSchema.fluxTransaction.amount })
+              .from(fluxTxSchema.fluxTransaction)
+              .where(and(
+                eq(fluxTxSchema.fluxTransaction.userId, userId),
+                eq(fluxTxSchema.fluxTransaction.pool, 'capacitor'),
+                eq(fluxTxSchema.fluxTransaction.description, 'capacitor_quota_increase'),
+                gte(fluxTxSchema.fluxTransaction.createdAt, latestRefill.createdAt),
+              ))
+            const totalGranted = latestRefill.amount + increases.reduce((sum, row) => sum + row.amount, 0)
+            grantedInWindow = Math.max(grantedInWindow, totalGranted)
+          }
+          const delta = period.quota - grantedInWindow
+          if (delta > 0)
+            nextFlux = Math.min(period.quota, Math.max(0, wallet.capacitorFlux) + delta)
+        }
+
         const capacitor = {
-          capacitorFlux: Math.min(wallet.capacitorFlux, period.quota),
+          capacitorFlux: nextFlux,
           capacitorQuota: period.quota,
           capacitorExpiresAt: period.expiresAt,
           capacitorPeriodStart: period.periodStart,
@@ -244,7 +297,20 @@ export function createBillingService(
             metadata: { source: 'capacitor.quota_cap', quota: period.quota },
           })
         }
-        await settleOutstanding(tx, { ...wallet, ...capacitor }, policy, `${operationId}:settle`)
+        else if (capacitor.capacitorFlux > wallet.capacitorFlux) {
+          await tx.insert(fluxTxSchema.fluxTransaction).values({
+            userId,
+            operationId: `${operationId}:quota_increase`,
+            type: 'credit',
+            pool: 'capacitor',
+            amount: capacitor.capacitorFlux - wallet.capacitorFlux,
+            balanceBefore: wallet.capacitorFlux,
+            balanceAfter: capacitor.capacitorFlux,
+            description: 'capacitor_quota_increase',
+            metadata: { source: 'capacitor.quota_increase', previousQuota: wallet.capacitorQuota, quota: period.quota },
+          })
+        }
+        await settleOutstanding(tx, { ...wallet, ...capacitor }, policy, `${operationId}:settle`, undefined, now)
         return period
       })
       await updateRedisCache(userId)
