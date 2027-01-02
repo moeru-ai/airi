@@ -36,32 +36,38 @@ export interface HostedWebSearch {
   chatBody?: Readonly<Record<string, unknown>>
 }
 
+/** A Chat Completions request. */
+export interface ChatCompletionsGenerationRequest {
+  protocol: 'chat-completions'
+  model: LanguageModel
+  config: GenerationRequestConfig
+  /**
+   * The same model with the search fields of the provider in its body. Chat Completions has no per-request search
+   * declaration, so Core Agent picks this model only where provider tools are allowed.
+   */
+  searchModel?: LanguageModel
+}
+
+/** A Responses request. */
+export interface ResponsesGenerationRequest {
+  protocol: 'responses'
+  model: LanguageModel
+  config: GenerationRequestConfig
+  /** The hosted search tool to declare. Absent when search is off or the endpoint has no search. */
+  webSearch?: HostedTool
+}
+
+/** A Messages request. */
+export interface MessagesGenerationRequest {
+  protocol: 'messages'
+  model: LanguageModel
+  config: GenerationRequestConfig
+  /** The hosted search tool to declare. Absent when search is off or the endpoint has no search. */
+  webSearch?: HostedTool
+}
+
 /** A resolved request selects exactly one wire protocol before context projection. */
-export type GenerationRequest
-  = {
-    protocol: 'chat-completions'
-    model: LanguageModel
-    config: GenerationRequestConfig
-    /**
-     * The same model with the search fields of the provider in its body. Chat Completions has no per-request search
-     * declaration, so Core Agent picks this model only where provider tools are allowed.
-     */
-    searchModel?: LanguageModel
-  }
-    | {
-      protocol: 'responses'
-      model: LanguageModel
-      config: GenerationRequestConfig
-      /** The hosted search tool to declare. Absent when search is off or the endpoint has no search. */
-      webSearch?: HostedTool
-    }
-    | {
-      protocol: 'messages'
-      model: LanguageModel
-      config: GenerationRequestConfig
-      /** The hosted search tool to declare. Absent when search is off or the endpoint has no search. */
-      webSearch?: HostedTool
-    }
+export type GenerationRequest = ChatCompletionsGenerationRequest | ResponsesGenerationRequest | MessagesGenerationRequest
 
 /** A provider that owns protocol selection and model capabilities. */
 export interface GenerationProvider {
