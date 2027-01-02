@@ -62,6 +62,7 @@
     "@xsai/text": "catalog:",
     "@xsai/text-chat": "catalog:",
     "@xsai/text-responses": "catalog:",
+    "date-fns": "catalog:",
     "es-toolkit": "catalog:",
     "nanoid": "catalog:",
     "rehype-parse": "catalog:",

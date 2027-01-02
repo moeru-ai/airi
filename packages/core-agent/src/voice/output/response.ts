@@ -3,14 +3,73 @@ import type { Outcome } from '@proj-airi/stream-kit'
 
 import type { TurnRef } from '../turn'
 
+import { errorMessageFrom } from '@moeru/std'
 import { createSpeechPipeline } from '@proj-airi/pipelines-audio'
 import { createPushStream } from '@proj-airi/stream-kit'
+import { HttpError, XSAIError } from '@xsai/shared'
+import { differenceInMilliseconds, toDate } from 'date-fns'
 import { Semaphore } from 'es-toolkit'
 import { nanoid } from 'nanoid/non-secure'
 
 import { errorFromCause, errorMessageFromValue } from '../../utils/error'
 import { toSpeechText } from './speech-transformation'
 import { MarkdownSegmenter } from './speech-transformation/segmenter'
+
+/** Complete clips have not reached playback yet, so a rejected request can repeat without repeating local audio. */
+const synthesisRetry = {
+  /** Two retries keep temporary outages from ending a producer. Normal requests have no added delay. */
+  backoffMs: [300, 600],
+  /** A longer provider wait fails the producer instead of leaving its reserved playback slot pending. */
+  maxRetryAfterMs: 30_000,
+}
+
+function synthesisRetryDelayMs(cause: unknown, attempt: number): number | undefined {
+  const backoffMs = synthesisRetry.backoffMs[attempt]
+  if (backoffMs === undefined)
+    return undefined
+
+  if (HttpError.isInstance(cause)) {
+    if (![408, 425, 429, 500, 502, 503, 504].includes(cause.status))
+      return undefined
+
+    // Use the provider's wait when browsers expose it. Otherwise use the short
+    // local backoff. Error text cannot override an explicit permanent status.
+    const retryAfter = cause.headers.get('retry-after')?.trim()
+    if (!retryAfter)
+      return backoffMs
+    const seconds = Number(retryAfter)
+    const delayMs = Number.isFinite(seconds) ? seconds * 1000 : differenceInMilliseconds(toDate(retryAfter), new Date())
+    if (!Number.isFinite(delayMs))
+      return backoffMs
+    return delayMs <= synthesisRetry.maxRetryAfterMs ? Math.max(delayMs, 0) : undefined
+  }
+
+  // Fetch rejects transport failures as TypeError, and xsAI wraps them as network-error.
+  // Do not retry unrelated TypeErrors, aborts, or arbitrary provider messages that contain a status.
+  if (XSAIError.isInstance(cause) && cause.code === 'network-error')
+    return backoffMs
+  if (cause instanceof TypeError && /failed to fetch|fetch failed|network error/i.test(errorMessageFrom(cause) ?? ''))
+    return backoffMs
+  return undefined
+}
+
+function waitForSynthesisRetry(delayMs: number, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason)
+      return
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, delayMs)
+    signal.addEventListener('abort', onAbort, { once: true })
+    function onAbort() {
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+  })
+}
 
 /** Each synthesized part carries optional display text. Audio ownership transfers to playback. */
 export interface SpeechAudio {
@@ -47,7 +106,7 @@ export type SpeechOutput = {
   /** BCP 47 code of the voice. The words around a formula or a price select its language first. */
   readonly language?: string
 } & ({
-  /** The provider synthesizes each text segment. A PCM stream starts playback before the segment audio is complete. */
+  /** The provider synthesizes each text segment. A PCM stream starts playback before the segment audio is complete. Rejected requests retry twice before skipping or failing. */
   readonly synthesize: SpeechPipelineOptions<SpeechAudio['audio']>['tts']
 } | {
   /** The provider consumes text and emits audio parts concurrently. Its adapter owns decoding and source coordinates. */
@@ -238,6 +297,10 @@ export class SpeechStream {
     const slots = new Semaphore(SYNTHESIS_SLOTS)
     const pipeline = createSpeechPipeline<SpeechAudio['audio']>({
       ttsMaxConcurrent: SYNTHESIS_SLOTS,
+      /**
+       * Triggering workflow:
+       * SpeechStream.start -> speech pipeline -> provider attempts -> response observers and ordered playback.
+       */
       tts: async (request, signal) => {
         const { segmentId } = request
         response.emit({ type: 'tts-request', segmentId, text: request.text, reason: request.reason })
@@ -245,8 +308,22 @@ export class SpeechStream {
         await slots.acquire()
         let held = false
         try {
-          const audio = await output.synthesize(request, synthesisSignal)
-          const aborted = signal.aborted || this.signal.aborted || response.signal.aborted
+          let audio: SpeechAudio['audio'] | null
+          // Attempts share one normalized segment and cancellation scope. Only their terminal result reaches observers.
+          for (let attempt = 0; ; attempt++) {
+            synthesisSignal.throwIfAborted()
+            try {
+              audio = await output.synthesize(request, synthesisSignal)
+              break
+            }
+            catch (cause) {
+              const delayMs = synthesisSignal.aborted ? undefined : synthesisRetryDelayMs(cause, attempt)
+              if (delayMs === undefined)
+                throw cause
+              await waitForSynthesisRetry(delayMs, synthesisSignal)
+            }
+          }
+          const aborted = synthesisSignal.aborted
           response.emit({ type: 'tts-result', segmentId, status: aborted ? 'cancelled' : audio ? 'audio' : 'no-audio' })
           if (aborted && audio instanceof ReadableStream)
             void audio.cancel('Speech synthesis cancelled').catch(() => {})
