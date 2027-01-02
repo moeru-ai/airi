@@ -2,7 +2,7 @@ import type { GenerationRequest } from '@proj-airi/provider-inference'
 import type { LanguageModelExpected } from 'xsai-chromium-prompt'
 
 import { errorMessageFrom } from '@moeru/std'
-import { checkPromptAvailability, createLanguageModel } from 'xsai-chromium-prompt'
+import { checkPromptAvailability, checkPromptExistSync, createLanguageModel } from 'xsai-chromium-prompt'
 import { z } from 'zod'
 
 import { defineProvider } from '../registry'
@@ -26,6 +26,7 @@ export const providerPromptAPICompatible = defineProvider<OpenAICompatibleConfig
   description: 'With the Prompt API, you can send natural language requests to the foundation model in Chrome.',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.prompt-api.description'),
   tasks: ['chat'],
+  isAvailableBy: checkPromptExistSync,
   icon: 'i-simple-icons:googlechrome',
   iconColor: 'i-logos:chrome',
   requiresCredentials: false,
