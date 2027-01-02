@@ -1,4 +1,6 @@
-import { integer, text } from 'drizzle-orm/pg-core'
+import type { MarketTerms } from '@proj-airi/server-sdk-shared/v2'
+
+import { integer, jsonb, text } from 'drizzle-orm/pg-core'
 
 /**
  * The columns of a synced document that can come from the market, for example a character card or a voice. The
@@ -27,5 +29,7 @@ export function marketDirectoryColumns() {
     marketLatestVersion: integer('market_latest_version'),
     /** The market file of `market_version`. A published market file never changes. */
     marketFileUrl: text('market_file_url'),
+    /** The usage terms of `market_version`, or `null` for a row written before Cloud sent terms. */
+    marketTerms: jsonb('market_terms').$type<MarketTerms>(),
   }
 }

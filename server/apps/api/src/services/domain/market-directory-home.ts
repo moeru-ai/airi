@@ -26,15 +26,20 @@ export async function downloadUrlOf(objectStore: ObjectStore, objectKey: string 
 }
 
 /** The source of a directory row, or `undefined` for a row that the user added. */
-export function marketSourceOfRow(row: Pick<DisplayModelRow, 'marketItemId' | 'marketVersion' | 'marketLatestVersion'>): MarketSource | undefined {
+export function marketSourceOfRow(row: Pick<DisplayModelRow, 'marketItemId' | 'marketVersion' | 'marketLatestVersion' | 'marketTerms'>): MarketSource | undefined {
   if (row.marketItemId === null || row.marketVersion === null)
     return undefined
-  return { itemId: row.marketItemId, version: row.marketVersion, ...(row.marketLatestVersion === null ? {} : { latestVersion: row.marketLatestVersion }) }
+  return {
+    itemId: row.marketItemId,
+    version: row.marketVersion,
+    ...(row.marketLatestVersion === null ? {} : { latestVersion: row.marketLatestVersion }),
+    ...(row.marketTerms === null ? {} : { terms: row.marketTerms }),
+  }
 }
 
 /** The columns that record the source of a row. */
 export function marketSourceColumnsOf(source: MarketSource, eventId: string) {
-  return { marketItemId: source.itemId, marketVersion: source.version, marketLatestVersion: source.latestVersion ?? null, marketEventId: eventId }
+  return { marketItemId: source.itemId, marketVersion: source.version, marketLatestVersion: source.latestVersion ?? null, marketTerms: source.terms ?? null, marketEventId: eventId }
 }
 
 /**
