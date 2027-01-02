@@ -340,6 +340,42 @@ describe('client', () => {
     expect(onError).toHaveBeenCalledWith(expect.any(Error))
   })
 
+  it('reports a synchronous listener failure and still delivers the event to later listeners', async () => {
+    const connector = new FakeConnector()
+    const onError = vi.fn()
+    const client = new Client({
+      autoConnect: false,
+      connector,
+      handshake: 'manual',
+      name: 'test-extension',
+      onError,
+    })
+
+    try {
+      const connected = client.connect()
+      connector.open()
+      await connected
+
+      const failure = new Error('listener failed')
+      const listener = vi.fn()
+      client.onEvent('input:text', () => {
+        throw failure
+      })
+      client.onEvent('input:text', listener)
+
+      const input = serverEvent('input:text', { text: 'hello' })
+      connector.emit(input)
+      await flushAsyncTasks()
+
+      expect(listener).toHaveBeenCalledWith(input)
+      expect(onError).toHaveBeenCalledExactlyOnceWith(failure)
+      expect(client.lastError).toBe(failure)
+    }
+    finally {
+      client.close()
+    }
+  })
+
   it('dispatches typed events and answers transport heartbeat pings with pong', async () => {
     const connector = new FakeConnector()
     const listener = vi.fn()

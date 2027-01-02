@@ -553,7 +553,7 @@ export class Client<C = undefined> {
     }
 
     const results = await Promise.allSettled(
-      Array.from(listeners).map(listener => Promise.resolve(listener(message as WebSocketBaseEvent<string, unknown>))),
+      Array.from(listeners).map(async listener => listener(message as WebSocketBaseEvent<string, unknown>)),
     )
 
     for (const result of results) {
