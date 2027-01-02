@@ -2,7 +2,8 @@ import type { LipSync } from '@proj-airi/model-driver-lipsync'
 import type { Ref } from 'vue'
 
 import { createLipSyncTap } from '@proj-airi/model-driver-lipsync/runtime'
-import { onScopeDispose, shallowRef, watch } from 'vue'
+import { withTimeout } from 'es-toolkit'
+import { onScopeDispose, ref, shallowRef, watch } from 'vue'
 
 type Disconnect = () => void | Promise<void>
 type ConnectSpeech = (node: AudioNode) => Disconnect
@@ -13,6 +14,8 @@ interface Source {
   connect: ConnectSpeech
   reset?: Promise<void>
 }
+
+const resetTimeoutMs = 2000
 
 /**
  * The playback host owns one worklet across model changes. Return no connector to disable analysis.
@@ -25,6 +28,14 @@ export function useLipSync(
 ): LipSync {
   const running = shallowRef(context.state === 'running')
   const ready = shallowRef<Source>()
+  const generation = ref(0)
+  let recovery: 'idle' | 'replacing' | 'waiting' = 'idle'
+
+  // Queue setup once even if the worklet fails during disconnect and reports multiple errors.
+  function requestSetup() {
+    generation.value++
+  }
+
   const onStateChange = () => {
     running.value = context.state === 'running'
   }
@@ -32,27 +43,48 @@ export function useLipSync(
   onScopeDispose(() => context.removeEventListener('statechange', onStateChange))
 
   // Warm up before the first syllable. A closed, suspended or replaced source retires pending setup too.
-  watch(() => running.value ? getConnector() : undefined, async (connect, _, onCleanup) => {
+  watch([() => running.value ? getConnector() : undefined, generation], async ([connect], [previousConnector], onCleanup) => {
     if (!connect)
       return
 
-    let cancelled = false
+    // If a replacement fails before its first frame, wait for the next utterance.
+    if (connect !== previousConnector) {
+      recovery = 'idle'
+    }
+    else if (recovery === 'replacing') {
+      recovery = 'waiting'
+      return
+    }
+    else {
+      recovery = 'replacing'
+    }
+
+    const lifetime = new AbortController()
+    const { signal } = lifetime
     onCleanup(() => {
-      cancelled = true
+      lifetime.abort()
       const previous = ready.value
       ready.value = undefined
       previous?.tap.dispose()
     })
     try {
       const tap = await createLipSyncTap(context)
-      if (cancelled)
+      if (signal.aborted) {
         tap.dispose()
-      else
-        ready.value = { tap, connect }
+        return
+      }
+
+      // A processor can stop between resets. Some Chromium versions report this as an error event.
+      tap.node.addEventListener('processorerror', requestSetup, { signal })
+      tap.node.addEventListener('error', requestSetup, { signal })
+      ready.value = { tap, connect }
     }
     catch (error) {
-      if (!cancelled)
-        console.error('[lip-sync] Failed to load the worklet.', error)
+      if (signal.aborted)
+        return
+
+      recovery = 'waiting'
+      console.error('[lip-sync] Failed to load the worklet.', error)
     }
   }, { immediate: true })
 
@@ -63,21 +95,27 @@ export function useLipSync(
   async function release(source: Source, disconnect: Disconnect) {
     try {
       await disconnect()
-      if (source === ready.value)
-        await source.tap.reset()
+      if (source !== ready.value)
+        return
+
+      // A lost acknowledgement leaves this node waiting forever. Never reconnect it to another clip.
+      await withTimeout(source.tap.reset, resetTimeoutMs)
     }
     catch (error) {
-      if (source === ready.value) {
-        ready.value = undefined
-        source.tap.dispose()
-      }
+      if (source === ready.value)
+        requestSetup()
       console.error('[lip-sync] Failed to release speech.', error)
     }
   }
 
-  watch([ready, speaking], async ([source, active], _, onCleanup) => {
-    if (!source || !active)
+  watch([ready, speaking], async ([source, active], [, wasActive], onCleanup) => {
+    if (!active)
       return
+    if (!source) {
+      if (!wasActive && recovery === 'waiting')
+        requestSetup()
+      return
+    }
 
     const { tap, connect } = source
     let cancelled = false
@@ -106,6 +144,8 @@ export function useLipSync(
     const frame = current?.latest
     if (!frame || !frame.tick)
       return undefined
+
+    recovery = 'idle'
 
     // Match the decoder's speech and closure thresholds so quiet noise leaves the idle pose intact.
     // Once speech starts, keep control of the mouth through pauses until playback ends.

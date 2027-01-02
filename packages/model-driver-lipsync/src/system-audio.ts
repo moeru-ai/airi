@@ -1,12 +1,10 @@
 import { createLipSyncTap } from './runtime'
 
-/** Input settings for Live2D lip sync from system audio. */
 export interface SystemAudioLipSyncOptions {
   /** Minimum normalized input level that can drive mouth movement. */
   inputVolumeThreshold: number
 }
 
-/** One visualization and motion sample from system audio. */
 export interface SystemAudioLipSyncOutput {
   mouthOpen: number
   mouthForm: number
