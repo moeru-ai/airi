@@ -158,27 +158,42 @@ export function createOpenAIRealtimeSpeechModel(options: RealtimeSpeechModelOpti
 
     return new Promise<Response>((resolve, reject) => {
       const chunks: Uint8Array[] = []
-      let settled = false
+      const listeners = new AbortController()
 
       function onAbort() {
         finish({ error: signal?.reason instanceof Error ? signal.reason : new DOMException('Speech cancelled', 'AbortError') })
       }
 
-      function finish(result: { error: Error } | { response: Response }) {
-        if (settled)
+      function finish(result: { error: unknown } | { response: Response }) {
+        if (listeners.signal.aborted)
           return
-        settled = true
-        signal?.removeEventListener('abort', onAbort)
-        socket.close()
+        // Detach all listeners before closing so that the first result wins.
+        listeners.abort()
         if ('error' in result)
           reject(result.error)
         else
           resolve(result.response)
+
+        try {
+          socket.close()
+        }
+        catch {
+          // A close failure cannot change the result of the request.
+        }
       }
 
-      signal?.addEventListener('abort', onAbort, { once: true })
+      function guard<T extends Event>(handle: (event: T) => void) {
+        return (event: T) => {
+          try {
+            handle(event)
+          }
+          catch (error) {
+            finish({ error })
+          }
+        }
+      }
 
-      socket.addEventListener('open', () => {
+      function onOpen() {
         socket.send(JSON.stringify({
           type: 'session.update',
           session: {
@@ -203,9 +218,9 @@ export function createOpenAIRealtimeSpeechModel(options: RealtimeSpeechModelOpti
             input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: request.input }] }],
           },
         }))
-      })
+      }
 
-      socket.addEventListener('message', (message: MessageEvent) => {
+      function onMessage(message: MessageEvent) {
         let event: RealtimeServerEvent
         try {
           event = JSON.parse(String(message.data)) as RealtimeServerEvent
@@ -240,10 +255,14 @@ export function createOpenAIRealtimeSpeechModel(options: RealtimeSpeechModelOpti
           return
         }
         finish({ response: new Response(toWavFromPCM16(pcm, REALTIME_SAMPLE_RATE), { headers: { 'Content-Type': 'audio/wav' } }) })
-      })
+      }
 
-      socket.addEventListener('error', () => finish({ error: new Error('OpenAI Realtime connection failed. Check the API key and base URL.') }))
-      socket.addEventListener('close', (event: CloseEvent) => finish({ error: new Error(`OpenAI Realtime closed the connection before the audio was complete (code ${event.code}${event.reason ? `: ${event.reason}` : ''})`) }))
+      const listenerOptions = { signal: listeners.signal }
+      signal?.addEventListener('abort', onAbort, listenerOptions)
+      socket.addEventListener('open', guard(onOpen), listenerOptions)
+      socket.addEventListener('message', guard(onMessage), listenerOptions)
+      socket.addEventListener('error', () => finish({ error: new Error('OpenAI Realtime connection failed. Check the API key and base URL.') }), listenerOptions)
+      socket.addEventListener('close', (event: CloseEvent) => finish({ error: new Error(`OpenAI Realtime closed the connection before the audio was complete (code ${event.code}${event.reason ? `: ${event.reason}` : ''})`) }), listenerOptions)
     })
   }
 }
