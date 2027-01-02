@@ -101,24 +101,38 @@ export const providerGoogleGeminiTranscription = defineProvider<GoogleGeminiTran
           const cancel = new AbortController()
           const signal = init?.signal ? AbortSignal.any([init.signal, cancel.signal]) : cancel.signal
 
+          let closed = false
+          let settled: Promise<void> | undefined
           const stream = new ReadableStream<Uint8Array>({
             start(controller) {
-              transcribeLive({
+              settled = transcribeLive({
                 apiKey,
                 baseUrl,
                 model: model || DEFAULT_MODEL,
                 audio,
                 signal,
-                onSnapshot: snapshot => controller.enqueue(sseEncoder.encode(`data: ${JSON.stringify(snapshot satisfies TranscriptionEvent)}\n\n`)),
+                onSnapshot: (snapshot) => {
+                  if (closed)
+                    return
+                  controller.enqueue(sseEncoder.encode(`data: ${JSON.stringify(snapshot satisfies TranscriptionEvent)}\n\n`))
+                },
               }).then(() => {
+                if (closed)
+                  return
+                closed = true
                 controller.enqueue(sseEncoder.encode(`data: ${JSON.stringify({ delta: '', type: 'transcript.text.done' } satisfies TranscriptionEvent)}\n\n`))
                 controller.close()
               }, (error: unknown) => {
+                if (closed)
+                  return
+                closed = true
                 controller.error(error)
               })
             },
             cancel: (reason) => {
+              closed = true
               cancel.abort(reason)
+              return settled
             },
           })
 

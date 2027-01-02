@@ -274,6 +274,252 @@ describe('providerGoogleGeminiTranscription', () => {
     expect(events.at(-1)).toEqual({ type: 'transcript.text.done', delta: '' })
   })
 
+  it('stops pumping audio and clears timers when the caller aborts mid-stream', async () => {
+    let audioCancelled = false
+    let pulls = 0
+    const buffered = Promise.withResolvers<void>()
+    const audio = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1
+        if (pulls === 1) {
+          // Less than one 100 ms chunk so bytes stay buffered inside the chunker.
+          controller.enqueue(pcm(1000))
+          return
+        }
+        buffered.resolve()
+      },
+      cancel() {
+        audioCancelled = true
+      },
+    }, { highWaterMark: 0 })
+    const session = fakeLiveSession()
+    const abortController = new AbortController()
+    const provider = await createProvider('test-key')
+    const request = provider.transcription('gemini-transcribe-live-1')
+
+    const response = await request.fetch(new URL('https://example.com'), {
+      method: 'POST',
+      body: audio,
+      signal: abortController.signal,
+    })
+    const reading = response.text()
+    reading.catch(() => {})
+
+    await buffered.promise
+    abortController.abort(new DOMException('Stopped by caller', 'AbortError'))
+
+    await expect(reading).rejects.toThrow('Stopped by caller')
+    expect(audioCancelled).toBe(true)
+    expect(audio.locked).toBe(false)
+    expect(session.sendRealtimeInput).not.toHaveBeenCalled()
+    expect(session.close).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('stops pumping audio and clears timers when the server closes early mid-stream', async () => {
+    let audioCancelled = false
+    let pulls = 0
+    let callbacks!: LiveCallbacks
+    const buffered = Promise.withResolvers<void>()
+    const audio = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1
+        if (pulls === 1) {
+          controller.enqueue(pcm(1000))
+          return
+        }
+        buffered.resolve()
+      },
+      cancel() {
+        audioCancelled = true
+      },
+    }, { highWaterMark: 0 })
+    const session = fakeLiveSession({
+      onConnect: (connected) => {
+        callbacks = connected
+      },
+    })
+    const provider = await createProvider('test-key')
+    const request = provider.transcription('gemini-transcribe-live-1')
+
+    const response = await request.fetch(new URL('https://example.com'), {
+      method: 'POST',
+      body: audio,
+    })
+    const reading = response.text()
+    reading.catch(() => {})
+
+    await buffered.promise
+    callbacks.onclose!({ code: 1011, reason: 'Internal error' } as CloseEvent)
+
+    await expect(reading).rejects.toThrow('Gemini Live transcription closed (1011): Internal error')
+    expect(audioCancelled).toBe(true)
+    expect(audio.locked).toBe(false)
+    expect(session.sendRealtimeInput).not.toHaveBeenCalled()
+    expect(session.close).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('does not flush when EOF races with a server error in the same turn', async () => {
+    let pulls = 0
+    let streamController!: ReadableStreamDefaultController<Uint8Array>
+    let callbacks!: LiveCallbacks
+    const buffered = Promise.withResolvers<void>()
+    const audio = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        streamController = controller
+        pulls += 1
+        if (pulls === 1) {
+          controller.enqueue(pcm(1000))
+          return
+        }
+        buffered.resolve()
+      },
+    }, { highWaterMark: 0 })
+    const session = fakeLiveSession({
+      onConnect: (connected) => {
+        callbacks = connected
+      },
+    })
+    const provider = await createProvider('test-key')
+    const request = provider.transcription('gemini-transcribe-live-1')
+
+    const response = await request.fetch(new URL('https://example.com'), {
+      method: 'POST',
+      body: audio,
+    })
+    const reading = response.text()
+    reading.catch(() => {})
+
+    await buffered.promise
+    // Close audio and emit a server error in the same turn, before `finally` runs.
+    streamController.close()
+    callbacks.onerror!({ message: 'Socket lost' } as ErrorEvent)
+
+    await expect(reading).rejects.toThrow('Gemini Live transcription failed: Socket lost')
+    expect(session.sendRealtimeInput).not.toHaveBeenCalled()
+    expect(session.close).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('clears the armed final transcript timer when aborted after audioStreamEnd', async () => {
+    const audioEndSent = Promise.withResolvers<void>()
+    const session = fakeLiveSession({
+      onAudioEnd: () => {
+        audioEndSent.resolve()
+      },
+    })
+    const abortController = new AbortController()
+    const provider = await createProvider('test-key')
+    const request = provider.transcription('gemini-transcribe-live-1')
+
+    const response = await request.fetch(new URL('https://example.com'), {
+      method: 'POST',
+      body: streamOf(pcm(CHUNK_BYTES)),
+      signal: abortController.signal,
+    })
+    const reading = response.text()
+    reading.catch(() => {})
+
+    await audioEndSent.promise
+    expect(vi.getTimerCount()).toBe(1)
+
+    abortController.abort(new DOMException('Cancelled while waiting', 'AbortError'))
+
+    await expect(reading).rejects.toThrow('Cancelled while waiting')
+    expect(session.close).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('ignores completion and late messages when the response stream cancels', async () => {
+    let callbacks!: LiveCallbacks
+    const audioEndSent = Promise.withResolvers<void>()
+    const session = fakeLiveSession({
+      onConnect: (connected) => {
+        callbacks = connected
+      },
+      onAudioEnd: () => {
+        audioEndSent.resolve()
+      },
+    })
+    const provider = await createProvider('test-key')
+    const request = provider.transcription('gemini-transcribe-live-1')
+
+    const response = await request.fetch(new URL('https://example.com'), {
+      method: 'POST',
+      body: streamOf(pcm(CHUNK_BYTES)),
+    })
+    const reader = response.body!.getReader()
+
+    await audioEndSent.promise
+    // Resolve `transcribeLive` and cancel the SSE stream before the completion microtask runs.
+    callbacks.onmessage(serverMessage({ inputTranscription: { text: 'done' }, turnComplete: true }))
+    await reader.cancel('Consumer stopped')
+    await Promise.resolve()
+
+    expect(() => callbacks.onmessage(serverMessage({ inputTranscription: { text: 'late' } }))).not.toThrow()
+    expect(session.close).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('closes promptly without waiting when audio cancellation stays pending', async () => {
+    const [branch, sibling] = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(pcm(1000))
+      },
+    }).tee()
+    const connected = Promise.withResolvers<void>()
+    const session = fakeLiveSession({
+      onConnect: () => {
+        connected.resolve()
+      },
+    })
+    const abortController = new AbortController()
+    const provider = await createProvider('test-key')
+    const request = provider.transcription('gemini-transcribe-live-1')
+
+    const response = await request.fetch(new URL('https://example.com'), {
+      method: 'POST',
+      body: branch,
+      signal: abortController.signal,
+    })
+    const reading = response.text()
+    reading.catch(() => {})
+
+    await connected.promise
+    abortController.abort(new DOMException('Stopped', 'AbortError'))
+
+    await expect(reading).rejects.toThrow('Stopped')
+    expect(branch.locked).toBe(false)
+    expect(session.sendRealtimeInput).not.toHaveBeenCalled()
+    expect(session.close).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+    await sibling.cancel()
+  })
+
+  it('cancels the audio stream without connecting or blocking when the signal is already aborted', async () => {
+    const [branch, sibling] = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(pcm(1000))
+      },
+    }).tee()
+    const abortController = new AbortController()
+    abortController.abort(new DOMException('Already stopped', 'AbortError'))
+    const provider = await createProvider('test-key')
+    const request = provider.transcription('gemini-transcribe-live-1')
+
+    const response = await request.fetch(new URL('https://example.com'), {
+      method: 'POST',
+      body: branch,
+      signal: abortController.signal,
+    })
+
+    await expect(response.text()).rejects.toThrow('Already stopped')
+    expect(live.connect).not.toHaveBeenCalled()
+    expect(branch.locked).toBe(false)
+    await sibling.cancel()
+  })
+
   it('keeps the options of each model when several are created', async () => {
     fakeLiveSession()
     const first = await createProvider('first-key')
