@@ -6,6 +6,7 @@ import type { StreamEvent, StreamOptions } from '../types/llm'
 import type { ChatOrchestratorSessionPort } from './chat-orchestrator-runtime'
 
 import { ContextUpdateStrategy } from '@proj-airi/server-shared/types'
+import { tool as defineTool } from '@xsai/text'
 import { chat } from '@xsai/text-chat'
 import { responses } from '@xsai/text-responses'
 import { describe, expect, it, vi } from 'vitest'
@@ -2127,6 +2128,47 @@ describe('responses generated turn ownership', () => {
     expect(harness.settled).toEqual([{ sessionId: 'session-1', turnId: 'user-id', status: 'cancelled' }])
     expect(harness.foregroundResets).toHaveLength(1)
   })
+})
+
+it('stores the Host report and tool receipt before the next chat turn', async () => {
+  const harness = createHarness()
+  const requests: { messages: Message[] }[] = []
+  const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const raw = input instanceof Request ? await input.clone().text() : String(init?.body ?? '{}')
+    requests.push(JSON.parse(raw))
+    const first = requests.length === 1
+    const delta = first
+      ? { content: 'Unverified prose', tool_calls: [{ index: 0, id: 'lookup', type: 'function', function: { name: 'read', arguments: '{}' } }] }
+      : { content: 'Next reply' }
+    const chunk = { choices: [{ index: 0, delta, finish_reason: first ? 'tool_calls' : 'stop' }] }
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+  }
+  const chatProvider: GenerationProvider = {
+    generation: model => ({ protocol: 'chat-completions', model: chat({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } }),
+  }
+  harness.stream.mockImplementation((model, provider, conversation, options) => streamFrom({ model, chatProvider: provider, conversation, options }))
+  const execute = vi.fn(() => 'Receipt 42')
+  await harness.runtime.ingest('Verify the task', {
+    model: 'test',
+    chatProvider,
+    tools: [defineTool({ name: 'read', inputSchema: { type: 'object', properties: {} }, execute })],
+    checkCompletion: async () => ({ status: 'verified', text: 'Task verified' }),
+  })
+  expect(requests).toHaveLength(1)
+  const saved = harness.sessionMessages['session-1'].at(-1)
+  expect(saved).toMatchObject({
+    role: 'assistant',
+    content: 'Task verified',
+    generationTranscript: { taskOutcome: 'verified' },
+  })
+  expect(JSON.stringify(saved)).not.toContain('Unverified prose')
+  await harness.runtime.ingest('What happened?', { model: 'test', chatProvider })
+  expect(requests).toHaveLength(2)
+  expect(execute).toHaveBeenCalledTimes(1)
+  const history = JSON.stringify(requests[1].messages)
+  expect(history).toContain('Receipt 42')
+  expect(history).toContain('Task verified')
+  expect(history).not.toContain('Unverified prose')
 })
 
 it('runs consecutive orchestrator turns through the real Responses adapter', async () => {

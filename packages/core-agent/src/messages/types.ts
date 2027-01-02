@@ -54,8 +54,10 @@ export interface AssistantTurn {
   runId?: string
   /** Failed or cancelled generations reject before the caller receives a turn. */
   status: 'completed'
+  /** Host evidence for a scoped task, independent of generation status. */
+  taskOutcome?: 'verified' | 'blocked' | 'incomplete'
   /** A saved turn can stop at its decision-step budget without certifying the user's task as complete. */
-  stopReason?: { type: 'step-limit', maxSteps: number, completedSteps: number }
+  stopReason?: { type: 'step-limit', maxSteps: number, completedSteps: number, reason?: 'stalled' }
   rounds: GenerationRound[]
 }
 

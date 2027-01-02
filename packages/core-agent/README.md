@@ -8,7 +8,15 @@
 
 `AssistantTurn` owns an ordered `rounds` array. One round represents one model invocation and all tool executions it requested, including parallel calls. Its content references tool invocations; each invocation owns its call and result once. The provider call id correlates results within that round. Tool reruns use the AIRI invocation id to distinguish repeated provider call ids. A run id refers to a real scheduler execution, not the number of rounds. Imported history has no model-call metadata when that information is unavailable.
 
-`StreamOptions.maxSteps` limits model decision rounds. It defaults to 30. One decision round can contain any number of tool calls. The runtime settles every call in the final allowed round. It then stores `AssistantTurn.stopReason` and emits `StreamEvent` with `type: 'step-limit'`. The checkpoint does not report business completion. A later request can continue from its exact tool receipts. Set a larger value for tasks that need more model decisions. Do not add a tool-count limit to enforce this policy.
+The runtime checks progress every 30 model decisions after all calls in the round settle. A caller can still set an explicit upper bound with `StreamOptions.maxSteps`. One generation keeps its checkpoint state across protocol switches. Tool calls within a round share one decision.
+
+Host tools report evidence through `reportDecisionEvidence` on the execution options. Only the first occurrence of an observation digest counts within the turn. Tool text, call IDs and summaries cannot renew the budget. A `step-checkpoint` event reports `continue` or `replan`. Three rounds without fresh evidence trigger early replanning when the Host reports a result. Without Host signals the first review occurs at round 30.
+
+The next provider request receives a temporary instruction to try a different check. Fresh evidence resumes normal execution. A new blocker gives the recovery attempt three more rounds without counting as progress. Three more rounds without new information settle the turn with `stopReason.reason` set to `stalled`. The checkpoint preserves tool receipts and leaves the task unverified.
+
+For a scoped task, pass a read-only verifier in `StreamOptions.checkCompletion`. The runtime checks the task after all tools in a round settle and before the next model request. It also checks any final answer. A `verified` or `blocked` result ends the turn immediately. The runtime keeps the tool receipts and publishes the verifier's text with `AssistantTurn.taskOutcome`. An unavailable verifier blocks completion.
+
+Return `incomplete` with a positive remaining count while more work or a receipt lookup is possible. A premature final answer requests a new decision within the same budget. After the first correction, subsequent requests retain a short completion rule. The host supplies the current targets. Calls without a verifier keep normal streaming.
 
 `ProviderContinuation` stores each protocol's own SDK message type: Chat `Message[]` or Responses `ItemParam[]`.
 
@@ -94,7 +102,7 @@ An omitted limit or `-1` keeps all history. `0` sends only the current input and
 
 After all SDK steps settle, `onGeneratedTurn` receives the new `AssistantTurn`. Each round records its model call, tool invocations, and native continuation data. The model call has the provider, the context window, the usage, and the finish reason. SDK input snapshots define round boundaries; message roles do not define runtime rounds.
 
-The generated turn contains settled rounds. It is stored under the existing `generationTranscript` history key. A step-limited turn keeps `stopReason: { type: 'step-limit', maxSteps, completedSteps }`. Its provider projection adds `goalState: 'not-verified'`. Continuation does not treat the checkpoint as a completed task. Live deltas still use the existing stream event contract. An interrupted execution does not store a generated turn. If it produced visible output, local Chat history preserves that output with `interrupted: true` so the user can read and retry it.
+The generated turn contains settled rounds. It is stored under the existing `generationTranscript` history key. A step-limited turn keeps `stopReason: { type: 'step-limit', maxSteps, completedSteps }`. Its provider projection adds `goalState: 'not-verified'` unless an independent completion check verified the task. Live deltas still use the existing stream event contract. An interrupted execution does not store a generated turn. If it produced visible output, local Chat history preserves that output with `interrupted: true` so the user can read and retry it.
 
 A stored assistant message has `createdAt` from when it started and `completedAt` from when it stopped receiving output, at its end or at its interruption. Windows that do not run the generation use `completedAt`, for example to time how long a reply shows.
 
