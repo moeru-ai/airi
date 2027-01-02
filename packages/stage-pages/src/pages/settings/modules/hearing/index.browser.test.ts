@@ -1,7 +1,7 @@
 import en from '@proj-airi/i18n/locales/en'
 import zhHans from '@proj-airi/i18n/locales/zh-Hans'
 
-import { seedProfileSetting } from '@proj-airi/stage-shared/storage'
+import { getProfileSettingValue, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { pushToTalkTriggerKey } from '@proj-airi/stage-ui/composables/push-to-talk-trigger'
 import { OFFICIAL_CHAT_PROVIDER_ID } from '@proj-airi/stage-ui/libs/providers/providers/official/constants'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
@@ -17,6 +17,7 @@ import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import HearingPage from './index.vue'
+import TranscriberPage from './transcriber.vue'
 
 import 'virtual:uno.css'
 
@@ -26,15 +27,15 @@ afterEach(() => {
   cleanup()
   pinias.splice(0).forEach(pinia => disposePinia(pinia))
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 /**
  * Renders the Hearing overview in a host that declares whether it has a Push to Talk trigger. `undefined` provides nothing.
  * The page renders selects on a wide screen and row lists on a narrow one, so each test sets its width.
  */
-async function renderHearing(trigger: boolean | undefined, width = 1280, { locale = 'en', messages = en }: { locale?: string, messages?: typeof en } = {}) {
+async function renderHearing(trigger: boolean | undefined, width = 1280, { locale = 'en', messages = en, pinia = createPinia() }: { locale?: string, messages?: typeof en, pinia?: ReturnType<typeof createPinia> } = {}) {
   await page.viewport(width, 800)
-  const pinia = createPinia()
   pinias.push(pinia)
   const router = createRouter({
     history: createMemoryHistory(),
@@ -46,6 +47,21 @@ async function renderHearing(trigger: boolean | undefined, width = 1280, { local
     global: {
       plugins: [pinia, router, createI18n({ legacy: false, locale, messages: { [locale]: messages }, missingWarn: false, fallbackWarn: false })],
       provide: trigger === undefined ? {} : { [pushToTalkTriggerKey as symbol]: trigger },
+    },
+  })
+}
+
+async function renderTranscriber(pinia = createPinia()) {
+  pinias.push(pinia)
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:path(.*)*', component: { template: '<div />' } }],
+  })
+  await router.push('/settings/modules/hearing/transcriber')
+
+  return render(TranscriberPage, {
+    global: {
+      plugins: [pinia, router, createI18n({ legacy: false, locale: 'en', messages: { en }, missingWarn: false, fallbackWarn: false })],
     },
   })
 }
@@ -177,5 +193,56 @@ describe('hearing input mode', () => {
 
     await expect.element(screen.getByTestId('hearing-input-mode')).toBeVisible()
     expect(screen.getByTestId('hearing-input-mode-stranded').query()).toBeNull()
+  })
+})
+
+describe('hearing provider changes', () => {
+  it('keeps the latest provider model when earlier model requests finish later', async () => {
+    seedProfileSetting('hearing.active-provider', 'browser-web-speech-api')
+    seedProfileSetting('hearing.active-model', 'browser-model')
+    seedProfileSetting('hearing.active-custom-model', 'browser-model')
+    seedProfileSetting('hearing-provider-model.openrouter-audio-transcription', 'openrouter-model')
+    seedProfileSetting('hearing-provider-model.comet-api-transcription', 'comet-model')
+    seedProfileSetting('providers.configured', {
+      'openrouter-audio-transcription': {
+        id: 'openrouter-audio-transcription',
+        definitionId: 'openrouter-audio-transcription',
+        config: { apiKey: 'test-key', baseUrl: 'https://openrouter.test/api/v1' },
+        status: 'configured',
+        configuredBy: 'user',
+      },
+      'comet-api-transcription': {
+        id: 'comet-api-transcription',
+        definitionId: 'comet-api-transcription',
+        config: { apiKey: 'test-key', baseUrl: 'https://comet.test/v1' },
+        status: 'configured',
+        configuredBy: 'user',
+      },
+    })
+    const pinia = createPinia()
+    await renderTranscriber(pinia)
+    const hearingStore = useHearingStore(pinia)
+    const providersStore = useProviderStore(pinia)
+    const requests: Array<{ url: string, resolve: (response: Response) => void }> = []
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(input => new Promise((resolve) => {
+      requests.push({
+        url: input instanceof Request ? input.url : String(input),
+        resolve,
+      })
+    })))
+
+    hearingStore.activeTranscriptionProvider = 'openrouter-audio-transcription'
+    await vi.waitFor(() => expect(requests.some(request => request.url.includes('openrouter.test'))).toBe(true))
+    hearingStore.activeTranscriptionProvider = 'comet-api-transcription'
+    await vi.waitFor(() => expect(requests.some(request => request.url.includes('comet.test'))).toBe(true))
+
+    requests.find(request => request.url.includes('comet.test'))?.resolve(Response.json({ data: [{ id: 'comet-model' }] }))
+    await vi.waitFor(() => expect(providersStore.getModelsForProvider('comet-api-transcription').map(model => model.id)).toContain('comet-model'))
+    requests.find(request => request.url.includes('openrouter.test'))?.resolve(Response.json({ data: [{ id: 'openrouter-model' }] }))
+    await vi.waitFor(() => expect(providersStore.getModelsForProvider('openrouter-audio-transcription').map(model => model.id)).toContain('openrouter-model'))
+
+    expect(hearingStore.activeTranscriptionModel).toBe('comet-model')
+    expect(getProfileSettingValue('hearing-provider-model.browser-web-speech-api')).toBe('browser-model')
+    expect(getProfileSettingValue('hearing-provider-model.openrouter-audio-transcription')).toBe('openrouter-model')
   })
 })

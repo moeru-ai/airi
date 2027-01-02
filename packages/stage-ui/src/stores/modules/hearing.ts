@@ -10,7 +10,14 @@ import { errorMessageFrom } from '@moeru/std'
 import { toMediaStream } from '@proj-airi/audio/browser'
 import { encodeWav, Pcm16Encoder } from '@proj-airi/audio/encoding'
 import { streamWebSpeechAPITranscription } from '@proj-airi/provider-inference'
-import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
+import {
+  defineProfileSetting,
+  defineProfileSettingFamily,
+  getProfileSettingValue,
+  removeProfileSettingPrefix,
+  setProfileSettingValue,
+  useProfileSetting,
+} from '@proj-airi/stage-shared/storage'
 import { refManualReset } from '@vueuse/core'
 import { generateTranscription } from '@xsai/audio'
 import { defineStore, storeToRefs } from 'pinia'
@@ -41,6 +48,7 @@ defineProfileSetting('hearing', 'rephrase-enabled', { syncGroup: 'preferences' }
 defineProfileSetting('hearing', 'rephrase-provider', { syncGroup: 'preferences' })
 defineProfileSetting('hearing', 'rephrase-model', { syncGroup: 'preferences' })
 defineProfileSetting('hearing', 'speaker-recognition-enabled', { syncGroup: 'preferences' })
+const providerModelSettingKey = defineProfileSettingFamily('hearing-provider-model', { syncGroup: 'preferences' })
 
 type TranscriptionAnalyticsErrorCode = 'permission_denied' | 'device_unavailable' | 'input_unavailable' | 'provider_error' | 'unknown'
 
@@ -377,6 +385,8 @@ export const useHearingStore = defineStore('hearing-store', () => {
   const activeTranscriptionProvider = useProfileSetting('hearing.active-provider', '', persistenceOptions)
   const activeTranscriptionModel = useProfileSetting('hearing.active-model', '', persistenceOptions)
   const activeCustomModelName = useProfileSetting('hearing.active-custom-model', '', persistenceOptions)
+  const activeModelProvider = refManualReset<string>('')
+  activeModelProvider.value = activeTranscriptionProvider.value
   const transcriptionModelSearchQuery = refManualReset<string>('')
   const inputMode = useProfileSetting<HearingInputMode>('hearing.input-mode', 'always-on', persistenceOptions)
   const autoSendEnabled = useProfileSetting<boolean>('hearing.auto-send-enabled', false, persistenceOptions)
@@ -392,6 +402,19 @@ export const useHearingStore = defineStore('hearing-store', () => {
   const rephraseProvider = useProfileSetting('hearing.rephrase-provider', '', persistenceOptions)
   const rephraseModel = useProfileSetting('hearing.rephrase-model', '', persistenceOptions)
   const verboseJsonNotSupported = ref(false)
+
+  const providerModelStorage = {
+    get(providerId: string) {
+      const stored = getProfileSettingValue<string>(providerModelSettingKey(encodeURIComponent(providerId)))
+      return typeof stored === 'string' ? stored : null
+    },
+    save(providerId: string, model: string) {
+      setProfileSettingValue(providerModelSettingKey(encodeURIComponent(providerId)), model)
+    },
+    clear() {
+      removeProfileSettingPrefix('hearing-provider-model.')
+    },
+  }
 
   watch(activeTranscriptionProvider, () => {
     verboseJsonNotSupported.value = false
@@ -428,6 +451,24 @@ export const useHearingStore = defineStore('hearing-store', () => {
     // The server can delist an account-owned provider. Hide it until the server lists it again.
     if (catalog.available !== undefined)
       await providersStore.setProviderAvailabilityOverride(provider, catalog.available)
+  }
+
+  /** Saves the previous provider's model and restores this provider's saved model on the leader. */
+  async function restoreProviderModel(provider: string) {
+    if (activeTranscriptionProvider.value !== provider)
+      return false
+
+    if (activeModelProvider.value === provider)
+      return true
+
+    if (activeModelProvider.value)
+      providerModelStorage.save(activeModelProvider.value, activeTranscriptionModel.value)
+
+    const model = provider ? providerModelStorage.get(provider) ?? '' : ''
+    activeTranscriptionModel.value = model
+    activeCustomModelName.value = model
+    activeModelProvider.value = provider
+    return true
   }
 
   async function getModelsForProvider(provider: string) {
@@ -473,6 +514,9 @@ export const useHearingStore = defineStore('hearing-store', () => {
     speakerRecognitionEnabled.reset()
     rephraseProvider.reset()
     rephraseModel.reset()
+
+    providerModelStorage.clear()
+    activeModelProvider.reset()
   }
 
   /** Clears a selection whose provider settings were removed. Other hearing preferences stay unchanged. */
@@ -480,6 +524,7 @@ export const useHearingStore = defineStore('hearing-store', () => {
     if (!activeTranscriptionProvider.value || providersStore.isProviderAvailableWithoutConfiguration(activeTranscriptionProvider.value))
       return
 
+    activeModelProvider.reset()
     activeTranscriptionProvider.value = ''
     activeTranscriptionModel.value = ''
     activeCustomModelName.value = ''
@@ -761,6 +806,8 @@ export const useHearingStore = defineStore('hearing-store', () => {
     activeProviderModelError,
     configured,
 
+    restoreProviderModel,
+
     transcription,
     createTranscriber,
     holdTranscriptionProvider,
@@ -771,7 +818,7 @@ export const useHearingStore = defineStore('hearing-store', () => {
   }
 }, {
   synced: {
-    actions: ['clearUnavailableProviderSelection'],
+    actions: ['clearUnavailableProviderSelection', 'restoreProviderModel'],
     state: true,
   },
 })

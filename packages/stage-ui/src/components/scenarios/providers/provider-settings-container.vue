@@ -1,10 +1,14 @@
 <script setup lang="ts">
-// No props needed for this container component
+defineProps<{
+  disabled?: boolean
+}>()
 </script>
 
 <template>
-  <div
+  <fieldset
+    :disabled="disabled"
     :class="[
+      'm-0 min-w-0 border-0',
       'flex flex-col gap-6',
       'rounded-xl',
       'bg-neutral-50',
@@ -13,5 +17,5 @@
     ]"
   >
     <slot />
-  </div>
+  </fieldset>
 </template>
