@@ -3,9 +3,9 @@ import type { Fetch } from '@xsai/shared'
 
 import type { AssistantTurn } from '../messages/types'
 
+import { tool } from '@xsai/text'
 import { chat } from '@xsai/text-chat'
 import { messages } from '@xsai/text-messages'
-import { tool } from '@xsai/text'
 import { expect, it } from 'vitest'
 
 import { readTurns } from '../messages/turns'
