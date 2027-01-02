@@ -1,6 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
+import type { BrowserWindow } from 'electron'
 
-import { resizeBoundsByDelta, setWindowAlwaysOnTop } from './window'
+import { shell } from 'electron'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { protectPrivilegedWindowNavigation, resizeBoundsByDelta, setAppLinkRouteOpener, setWindowAlwaysOnTop } from './window'
 
 const mocks = vi.hoisted(() => ({
   isMacOS: false,
@@ -98,5 +101,47 @@ describe('resizeBoundsByDelta', () => {
 
     expect(resizeBoundsByDelta(bounds, { deltaX: 1000, deltaY: 1000, direction: 'nw', minWidth: 300, minHeight: 250 }))
       .toEqual({ x: 200, y: 350, width: 300, height: 250 })
+  })
+})
+
+describe('protectPrivilegedWindowNavigation', () => {
+  function guardedWindow() {
+    let openHandler: ((details: { url: string }) => { action: string }) | undefined
+    const window = {
+      webContents: {
+        setWindowOpenHandler: vi.fn((handler: typeof openHandler) => {
+          openHandler = handler
+        }),
+        on: vi.fn(),
+        getURL: vi.fn(() => 'file:///index.html'),
+      },
+    }
+    protectPrivilegedWindowNavigation(window as unknown as BrowserWindow)
+    return { openUrl: (url: string) => openHandler?.({ url }) }
+  }
+
+  beforeEach(() => {
+    vi.mocked(shell.openExternal).mockClear()
+  })
+
+  it('opens an app link inside AIRI', () => {
+    const openRoute = vi.fn()
+    setAppLinkRouteOpener(openRoute)
+
+    const result = guardedWindow().openUrl('https://airi.moeru.ai/settings/flux')
+
+    expect(result).toEqual({ action: 'deny' })
+    expect(openRoute).toHaveBeenCalledWith('/settings/flux')
+    expect(shell.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('opens other links in the system browser', () => {
+    const openRoute = vi.fn()
+    setAppLinkRouteOpener(openRoute)
+
+    guardedWindow().openUrl('https://airi.moeru.ai/docs/')
+
+    expect(openRoute).not.toHaveBeenCalled()
+    expect(shell.openExternal).toHaveBeenCalledWith('https://airi.moeru.ai/docs/')
   })
 })

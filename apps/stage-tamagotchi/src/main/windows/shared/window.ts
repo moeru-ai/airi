@@ -6,6 +6,7 @@ import type { I18n } from '../../libs/i18n'
 import type { ServerChannel } from '../../services/airi/channel-server'
 
 import { isRendererUnavailable } from '@proj-airi/electron-vueuse/main'
+import { resolveAppLinkRoute } from '@proj-airi/stage-shared'
 import { shell } from 'electron'
 import { isMacOS, isWindows } from 'std-env'
 
@@ -39,8 +40,25 @@ export function transparentWindowConfig(): BrowserWindowConstructorOptions {
   }
 }
 
+/** Opens the route of an app link inside AIRI. It is unset until the app sets it at startup. */
+let openAppLinkRoute: ((route: string) => void) | undefined
+
+/**
+ * Sets where an app link opens, for every window that {@link protectPrivilegedWindowNavigation} guards.
+ *
+ * Use when:
+ * - The app starts, once, before any window takes input
+ *
+ * Expects:
+ * - `open` receives a route that `resolveAppLinkRoute` returned, for example `/settings/flux`
+ */
+export function setAppLinkRouteOpener(open: (route: string) => void): void {
+  openAppLinkRoute = open
+}
+
 /**
  * Blocks renderer navigation while allowing safe links to open in the system browser.
+ * An app link, such as `https://airi.moeru.ai/settings/flux`, opens inside AIRI instead.
  *
  * Use when:
  * - Creating an Electron window that receives the shared privileged preload
@@ -53,6 +71,12 @@ export function transparentWindowConfig(): BrowserWindowConstructorOptions {
  */
 export function protectPrivilegedWindowNavigation(window: BrowserWindow): void {
   function openSafeExternalUrl(rawUrl: string): void {
+    const appRoute = resolveAppLinkRoute(rawUrl)
+    if (appRoute && openAppLinkRoute) {
+      openAppLinkRoute(appRoute)
+      return
+    }
+
     try {
       const url = new URL(rawUrl)
       if (url.protocol === 'http:' || url.protocol === 'https:' || url.protocol === 'mailto:')
