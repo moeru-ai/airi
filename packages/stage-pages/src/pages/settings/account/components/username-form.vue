@@ -11,24 +11,24 @@ import { useI18n } from 'vue-i18n'
 
 import { readUsername, suggestUsername } from '../username'
 
-/** The error codes of the Auth service for a handle, each with its message key. */
-const ERROR_MESSAGE_KEYS = {
-  USERNAME_IS_ALREADY_TAKEN: 'settings.pages.account.profile.username.error.taken',
-  USERNAME_TOO_SHORT: 'settings.pages.account.profile.username.error.rules',
-  USERNAME_TOO_LONG: 'settings.pages.account.profile.username.error.rules',
-  INVALID_USERNAME: 'settings.pages.account.profile.username.error.rules',
-  USERNAME_CHANGE_TOO_SOON: 'settings.pages.account.profile.username.error.tooSoon',
-} as const
-
-type UsernameErrorCode = keyof typeof ERROR_MESSAGE_KEYS
-
-function messageKeyOf(code: string | undefined): string | null {
-  return code && code in ERROR_MESSAGE_KEYS ? ERROR_MESSAGE_KEYS[code as UsernameErrorCode] : null
-}
-
 const refreshOn401 = { customFetchImpl: authedFetch }
 
 const { t } = useI18n()
+
+/** The message for each error code of the Auth service about a handle. */
+const errorMessages: Record<string, () => string> = {
+  USERNAME_IS_ALREADY_TAKEN: () => t('settings.pages.account.profile.username.error.taken'),
+  USERNAME_TOO_SHORT: () => t('settings.pages.account.profile.username.error.rules'),
+  USERNAME_TOO_LONG: () => t('settings.pages.account.profile.username.error.rules'),
+  INVALID_USERNAME: () => t('settings.pages.account.profile.username.error.rules'),
+  USERNAME_CHANGE_TOO_SOON: () => t('settings.pages.account.profile.username.error.tooSoon'),
+}
+
+function messageOf(error: { code?: string, message?: string }): string {
+  const known = error.code ? errorMessages[error.code] : undefined
+  return known?.() ?? error.message ?? t('settings.pages.account.profile.username.error.fallback')
+}
+
 const authStore = useAuthStore()
 const { user } = storeToRefs(authStore)
 
@@ -66,8 +66,7 @@ watchDebounced(normalizedDraft, async (value) => {
     if (value !== normalizedDraft.value)
       return
     if (error) {
-      const key = messageKeyOf(error.code)
-      problem.value = key ? t(key) : (error.message ?? t('settings.pages.account.profile.username.error.fallback'))
+      problem.value = messageOf(error)
       return
     }
     if (data?.available)
@@ -97,8 +96,7 @@ async function handleSave(event: Event) {
   try {
     const { error } = await authClient.updateUser({ username: next, fetchOptions: refreshOn401 })
     if (error) {
-      const key = messageKeyOf(error.code)
-      problem.value = key ? t(key) : (error.message ?? t('settings.pages.account.profile.username.error.fallback'))
+      problem.value = messageOf(error)
       return
     }
     // The session answer carries the new handle, so the field shows what the server stored.
