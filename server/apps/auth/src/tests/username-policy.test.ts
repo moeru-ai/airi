@@ -13,7 +13,7 @@ import { createTestDatabase } from './mock-db'
 
 describe('isUsernameAllowed', () => {
   it('accepts lower-case letters, digits, and single underscores inside', () => {
-    for (const name of ['abc', 'user_name', 'a1b2', 'name2027', '123'])
+    for (const name of ['abc', 'ada_lovelace', 'a1b2', 'name2027', '123'])
       expect(isUsernameAllowed(name), name).toBe(true)
   })
 
