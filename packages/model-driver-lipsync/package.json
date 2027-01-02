@@ -5,9 +5,7 @@
   "private": true,
   "exports": {
     ".": "./src/index.ts",
-    "./live2d": "./src/live2d/index.ts",
-    "./runtime": "./src/runtime/index.ts",
-    "./shared": "./src/shared/index.ts",
+    "./runtime": "./src/runtime.ts",
     "./system-audio": "./src/system-audio.ts"
   },
   "scripts": {

@@ -9,6 +9,7 @@
   * contract Stage.vue expects from every renderer.
 */
 
+import type { LipSync } from '@proj-airi/model-driver-lipsync'
 import type { SkinnedMesh, Texture } from 'three'
 
 import type { GazeOffset, MMDAnimationManager, MorphController } from '../../composables/mmd'
@@ -36,7 +37,7 @@ import {
   WebGLRenderer,
 } from 'three'
 import { OrbitControls } from 'three-stdlib'
-import { onMounted, onUnmounted, ref, toRef, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 
 import {
   createGazeController,
@@ -45,9 +46,9 @@ import {
   EYE_PITCH_LIMIT,
   EYE_YAW_LIMIT,
   loadMMDAnimationClip,
+  MMDLipSync,
   useMMDBlink,
   useMMDEmote,
-  useMMDLipSync,
 } from '../../composables/mmd'
 import { Emotion, EMOTION_VALUES } from '../../constants/emotions'
 import { useMMD } from '../../stores/mmd'
@@ -61,8 +62,7 @@ import {
 } from '../../utils/mmd-materials'
 
 const props = withDefaults(defineProps<{
-  /** The context that creates the lip sync node. It must be the context of the played speech. */
-  audioContext?: AudioContext
+  lipSync?: LipSync
   modelSrc?: string
   modelId?: string
   paused?: boolean
@@ -72,13 +72,9 @@ const props = withDefaults(defineProps<{
    * readback answers for the whole stage.
    */
   backgroundUrl?: string | null
-  /** Connects the lip sync node to the played speech and returns the disconnection. */
-  connectSpeech?: (node: AudioNode) => () => void
-  speechActive?: boolean
   enableOrbitControls?: boolean
 }>(), {
   paused: false,
-  speechActive: false,
   enableOrbitControls: false,
 })
 
@@ -134,12 +130,7 @@ const registeredMotions = new Set<string>()
 const clock = new Clock()
 let rafHandle = 0
 
-// Lip-sync owns Vue lifecycle hooks, so it must be created during setup.
-const lipSync = useMMDLipSync(
-  toRef(props, 'audioContext'),
-  toRef(props, 'connectSpeech'),
-  toRef(props, 'speechActive'),
-)
+const lipSync = new MMDLipSync()
 const blink = useMMDBlink()
 let gaze: ReturnType<typeof createGazeController> | undefined
 
@@ -377,7 +368,7 @@ function renderLoop() {
     // over any VMD mouth/expression keyframes.
     emote?.update(delta)
     blink.update(morphs, delta)
-    lipSync.update(morphs, delta)
+    lipSync.update(morphs, props.lipSync?.()?.vowels, delta)
     // Gaze rotates eye/head bones, also after the helper.
     gaze?.update(resolveGazeOffset(), delta)
   }
@@ -387,7 +378,7 @@ function renderLoop() {
 }
 
 function disposeModel() {
-  lipSync.restoreBase()
+  lipSync.clear()
   const runtimeDisposedByManager = animation !== undefined
   if (animation) {
     animation.dispose()

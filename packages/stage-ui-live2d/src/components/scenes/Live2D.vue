@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { LipSync } from '@proj-airi/model-driver-lipsync'
 import type { PresenceBubbleState } from '@proj-airi/stage-shared'
 
 import type { Live2DEyeFocusSource, Live2DTouch } from '../../composables/live2d'
@@ -31,9 +32,7 @@ const props = withDefaults(defineProps<{
   backgroundUrl?: string | null
 
   paused?: boolean
-  audioContext?: AudioContext
-  connectSpeech?: (node: AudioNode) => () => void
-  speechActive?: boolean
+  lipSync?: LipSync
   themeColorsHue?: number
   themeColorsHueDynamic?: boolean
   /** Drives the bubble above the character. */
@@ -41,7 +40,6 @@ const props = withDefaults(defineProps<{
 }>(), {
   presence: () => presenceBubbleIdle,
   paused: false,
-  speechActive: false,
   themeColorsHue: 220.44,
   themeColorsHueDynamic: false,
 })
@@ -260,9 +258,7 @@ defineExpose({
         :model-src="modelSrc"
         :model-id="modelId"
         :app="app"
-        :audio-context="audioContext"
-        :connect-speech="connectSpeech"
-        :speech-active="speechActive"
+        :lip-sync="lipSync"
         :width="width"
         :height="height"
         :paused="paused"

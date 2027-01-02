@@ -34,9 +34,10 @@ This keeps ordinary remounts and HMR from immediately forcing deep VRM disposal,
 
 ## Lip-Sync Boundary
 
-`ThreeScene` receives the `AudioContext` and current audio source from its caller. The package does not import the Stage audio store.
+`ThreeScene` accepts an optional mouth pose sampler through `:lip-sync="lipSync"`. `VRMModel` calls it once per render frame.
 
-The shared driver produces AEIOU weights. The VRM adapter maps these weights to `aa`, `ee`, `ih`, `oh`, and `ou` expressions.
+The VRM adapter maps the A, I, U, E, O weights to `aa`, `ih`, `ou`, `ee`, and `oh` in order.
+Five zero weights keep the mouth closed. When the sampler returns `undefined`, the mouth blends back to the current expression.
 
 ## Scene Lifecycle
 
