@@ -109,18 +109,18 @@ function handleLocalSetup() {
         </DropdownMenuItem>
       </DropdownMenu>
     </div>
-    <div :class="['mb-2', 'flex', 'flex-1', 'flex-col', 'justify-center', 'text-center', 'md:mb-8']">
+    <div :class="['mb-2', 'flex', 'flex-1', 'flex-col', 'justify-center', 'text-center', 'md:mb-5']">
       <div
         v-motion
         :initial="{ opacity: 0, scale: 0.5 }"
         :enter="{ opacity: 1, scale: 1 }"
         :duration="500"
-        :class="['mb-1', 'flex', 'justify-center', 'md:mb-4', 'md:pt-8', 'lg:pt-16']"
+        :class="['mb-1', 'flex', 'justify-center', 'md:mb-3', 'md:pt-4']"
       >
         <img
           :src="onboardingLogo"
           :class="[
-            'aspect-square h-auto max-h-50 w-auto',
+            'aspect-square h-auto max-h-32 md:max-h-40 w-auto',
             'select-none',
             'object-cover',
           ]"
