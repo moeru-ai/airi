@@ -3,6 +3,7 @@ import type { SpeechModel, TranscriptionModel } from '@xsai/audio'
 import type { EmbeddingModel } from '@xsai/embed'
 import type { ModelCatalog } from '@xsai/model'
 import type { LanguageModel, LanguageModelOptions } from '@xsai/text'
+import type { ResponsesProviderTool } from '@xsai/text-responses'
 import type { MaybePromise } from 'clustr'
 import type { $ZodType } from 'zod/v4/core'
 
@@ -20,9 +21,7 @@ export interface GenerationRequestConfig {
 export type ResponsesConfig = GenerationRequestConfig
 
 /** A Responses tool declaration that the provider runs on its own servers, for example `{ type: 'web_search' }`. */
-export interface HostedTool {
-  type: string
-}
+export type HostedTool = ResponsesProviderTool
 
 /** The hosted web search of a provider. Only its own endpoint receives the tool. */
 export interface HostedWebSearch {

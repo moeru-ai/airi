@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { generationProtocolOptions, resolveWebSearch, webSearchAvailable } from './generation'
 
 /**
- * Config fields of a provider that can use more than one generation protocol and can have hosted search.
+ * Config fields of a provider that can use more than one generation protocol and has hosted search.
  * Every such provider shares them so the settings page shows one protocol selector and one search switch.
  */
 export function generationConfigSchema<const TCapabilities extends GenerationCapabilities>(capabilities: TCapabilities) {
@@ -32,16 +32,12 @@ export function generationConfigFields<const TCapabilities extends GenerationCap
       labelLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.api-protocol.label'),
       descriptionLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.api-protocol.description'),
     }),
-    ...(capabilities.webSearch
-      ? {
-          webSearch: shape.webSearch.meta({
-            type: 'boolean',
-            labelLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.web-search.label'),
-            descriptionLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.web-search.description'),
-            disabled: !webSearchAvailable(capabilities, config, defaultBaseURL),
-          }),
-        }
-      : {}),
+    webSearch: shape.webSearch.meta({
+      type: 'boolean',
+      labelLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.web-search.label'),
+      descriptionLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.web-search.description'),
+      disabled: !webSearchAvailable(capabilities, config, defaultBaseURL),
+    }),
   }
 }
 
