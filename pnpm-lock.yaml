@@ -4266,6 +4266,9 @@ importers:
       '@xsai/text-chat':
         specifier: 'catalog:'
         version: 1.0.0-beta.15(@xsai/text@1.0.0-beta.15)
+      '@xsai/text-messages':
+        specifier: 'catalog:'
+        version: 1.0.0-beta.15(@xsai/text@1.0.0-beta.15)
       '@xsai/text-responses':
         specifier: 'catalog:'
         version: 1.0.0-beta.15(@xsai/text@1.0.0-beta.15)
