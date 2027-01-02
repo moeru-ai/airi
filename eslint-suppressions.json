@@ -546,7 +546,7 @@
   },
   "packages/stage-ui/src/components/scenarios/providers/speech-provider-settings.vue": {
     "ts/no-explicit-any": {
-      "count": 11
+      "count": 9
     }
   },
   "packages/stage-ui/src/components/scenarios/providers/transcription-provider-settings.vue": {

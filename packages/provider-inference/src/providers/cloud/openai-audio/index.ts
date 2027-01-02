@@ -8,6 +8,9 @@ import { defineProvider } from '../../registry'
 import { createOpenAIRealtimeSpeechModel, OPENAI_REALTIME_SPEECH_MODEL, OPENAI_REALTIME_VOICES, resolveOpenAIRealtimeSpeechModel, SHUT_DOWN_SPEECH_MODELS } from './realtime-speech'
 
 const OPENAI_BASE_URL = 'https://api.openai.com/v1/'
+const API_KEY_REQUIRED_ERROR_KEY = 'settings.pages.providers.catalog.edit.validators.openai-compatible.check-config.errors.api-key-required'
+const BASE_URL_REQUIRED_ERROR_KEY = 'settings.pages.providers.catalog.edit.validators.openai-compatible.check-config.errors.base-url-required'
+const BASE_URL_INVALID_ERROR_KEY = 'settings.pages.providers.catalog.edit.validators.openai-compatible.check-config.errors.base-url-invalid'
 
 const openAIAudioConfigSchema = z.object({
   apiKey: z.string(),
@@ -39,14 +42,41 @@ function createAudioConfigSchema<T extends typeof openAIAudioConfigSchema | type
   })
 }
 
+function isValidHttpBaseUrl(baseUrl: string) {
+  // WHATWG `new URL` turns `http:/v1` and `http:///v1` into `http://v1/`.
+  if (!/^https?:\/\/[^/\\]/i.test(baseUrl))
+    return false
+
+  try {
+    const url = new URL(baseUrl)
+    return (url.protocol === 'http:' || url.protocol === 'https:') && Boolean(url.host)
+  }
+  catch {
+    return false
+  }
+}
+
+/**
+ * Appends a trailing slash to the URL path so queries and fragments stay intact.
+ *
+ * @example
+ * normalizeBaseUrl('https://api.example.com/v1?api-version=2024')
+ * // => 'https://api.example.com/v1/?api-version=2024'
+ */
 function normalizeBaseUrl(baseUrl: string | undefined) {
   const value = baseUrl?.trim() ?? ''
-  return value && !value.endsWith('/') ? `${value}/` : value
+  if (!isValidHttpBaseUrl(value))
+    return value
+  const url = new URL(value)
+  if (!url.pathname.endsWith('/'))
+    url.pathname += '/'
+  return url.toString()
 }
 
 function createAudioProvider(config: AudioConfig) {
   return createOpenAICompatibleProvider({
-    apiKey: config.apiKey.trim(),
+    // The settings page reads the static catalogs before the user saves a key.
+    apiKey: config.apiKey?.trim() ?? '',
     baseURL: normalizeBaseUrl(config.baseUrl),
   })
 }
@@ -58,32 +88,34 @@ function createAudioValidators<TConfig extends AudioConfig>() {
         id: 'openai-audio:check-config',
         name: t('settings.pages.providers.catalog.edit.validators.openai-compatible.check-config.title'),
         validator: async (config: TConfig) => {
-          const errors: Array<{ error: unknown }> = []
+          const errors: Array<{ error: unknown, errorKey?: string }> = []
           const apiKey = config.apiKey?.trim() ?? ''
           const baseUrl = config.baseUrl?.trim() ?? ''
 
-          if (!apiKey)
-            errors.push({ error: new Error('API Key is required') })
-          if (!baseUrl)
-            errors.push({ error: new Error('Base URL is required.') })
+          if (!apiKey) {
+            errors.push({
+              error: new Error(t(API_KEY_REQUIRED_ERROR_KEY)),
+              errorKey: API_KEY_REQUIRED_ERROR_KEY,
+            })
+          }
+          if (!baseUrl) {
+            errors.push({
+              error: new Error(t(BASE_URL_REQUIRED_ERROR_KEY)),
+              errorKey: BASE_URL_REQUIRED_ERROR_KEY,
+            })
+          }
 
-          if (baseUrl) {
-            try {
-              const url = new URL(baseUrl)
-              if (!url.host)
-                errors.push({ error: new Error('Base URL is not absolute. Try to include a scheme (http:// or https://).') })
-              else if (!baseUrl.endsWith('/'))
-                errors.push({ error: new Error('Base URL must end with a trailing slash (/).') })
-            }
-            catch {
-              errors.push({ error: new Error('Base URL is not absolute. Try to include a scheme (http:// or https://).') })
-            }
+          if (baseUrl && !isValidHttpBaseUrl(baseUrl)) {
+            errors.push({
+              error: new Error(t(BASE_URL_INVALID_ERROR_KEY)),
+              errorKey: BASE_URL_INVALID_ERROR_KEY,
+            })
           }
 
           return {
             errors,
-            reason: errors.map(item => (item.error as Error).message).join(', '),
-            reasonKey: '',
+            reason: errors.map(item => (item.error as Error).message).join('\n'),
+            reasonKey: errors.length === 1 ? (errors[0].errorKey ?? '') : '',
             valid: errors.length === 0,
           }
         },
@@ -149,7 +181,7 @@ export const providerOpenAIAudioSpeech = defineProvider<OpenAIAudioConfig, 'open
   createProviderConfig: ({ t }) => createAudioConfigSchema(openAIAudioConfigSchema, t),
   createProvider: config => ({
     speech: (model?: string) => createOpenAIRealtimeSpeechModel({
-      apiKey: config.apiKey.trim(),
+      apiKey: config.apiKey?.trim() ?? '',
       baseUrl: normalizeBaseUrl(config.baseUrl) || OPENAI_BASE_URL,
       model: resolveOpenAIRealtimeSpeechModel(model),
     }),

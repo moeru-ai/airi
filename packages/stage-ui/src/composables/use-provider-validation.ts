@@ -82,7 +82,13 @@ export function useProviderValidation(providerId: string) {
   const debounceTime = 500
   const isValidating = ref(0)
   const isValid = ref(false)
+  // True when `isValid` comes from the user's override and not from a passed check.
+  const isForcedValid = ref(false)
+  // True from an edit until its debounced check starts. `isValid` still describes the old config.
+  const isCheckPending = ref(false)
   const validationMessage = ref('')
+  const isCheckPassed = computed(() => isValid.value && !isForcedValid.value && !isCheckPending.value && isValidating.value === 0)
+  const isCheckFailed = computed(() => !isValid.value && !isCheckPending.value && isValidating.value === 0 && Boolean(validationMessage.value))
 
   // Manual chat ping check state (settings pages only)
   const hasManualValidators = computedAsync(
@@ -122,6 +128,8 @@ export function useProviderValidation(providerId: string) {
       return
 
     isValidating.value++
+    isForcedValid.value = false
+    isCheckPending.value = false
     validationMessage.value = ''
     const startValidationTimestamp = performance.now()
     let finalValidationMessage = ''
@@ -213,6 +221,7 @@ export function useProviderValidation(providerId: string) {
   const debouncedValidateConfiguration = useDebounceFn(async () => {
     if (!await shouldValidateConfiguration()) {
       isValid.value = false
+      isCheckPending.value = false
       await providersStore.recordUnfinishedConfig(providerId)
       validationMessage.value = ''
       isValidating.value = 0
@@ -235,6 +244,7 @@ export function useProviderValidation(providerId: string) {
   const credentialsSignature = computed(() => JSON.stringify(credentials.value))
 
   watch(credentialsSignature, () => {
+    isCheckPending.value = true
     debouncedValidateConfiguration()
     // Reset manual test state when credentials actually change
     manualTestPassed.value = false
@@ -245,6 +255,8 @@ export function useProviderValidation(providerId: string) {
     const defaultOptions = providerMetadata.value?.defaultConfig ?? {}
     providers.value[providerId] = { ...defaultOptions }
     isValid.value = false
+    isForcedValid.value = false
+    isCheckPending.value = false
     validationMessage.value = ''
     isValidating.value = 0
     manualTestPassed.value = false
@@ -253,6 +265,7 @@ export function useProviderValidation(providerId: string) {
 
   function forceValid() {
     isValid.value = true
+    isForcedValid.value = true
     validationMessage.value = ''
     manualTestPassed.value = true
     manualTestMessage.value = ''
@@ -268,6 +281,8 @@ export function useProviderValidation(providerId: string) {
     accountId,
     isValidating,
     isValid,
+    isCheckFailed,
+    isCheckPassed,
     validationMessage,
     handleResetSettings,
     forceValid,
